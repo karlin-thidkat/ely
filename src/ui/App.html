@@ -470,11 +470,13 @@
     html += stepHead(1, 'בחרו את המוצרים') + groups.map(function (c) {
       return (c ? '<div class="cat">' + esc(c) + '</div>' : '') + '<div class="pgrid">' + byCat[c].map(productCard).join('') + '</div>';
     }).join('');
-    html += stepHead(2, 'בחרו תחנת חלוקה') + '<div class="opts">' + d.stations.map(function (st) {
+    html += '<div id="station-step">' + stepHead(2, 'בחרו תחנת חלוקה') +
+      (S.ctx.stationError ? '<div class="note bad" style="margin-bottom:10px" role="alert">יש לבחור תחנת חלוקה כדי לאשר את ההזמנה.</div>' : '') +
+      '<div class="opts' + (S.ctx.stationError ? ' opts-err' : '') + '">' + d.stations.map(function (st) {
       var on = st.id === S.ctx.stationId;
       return '<label class="opt' + (on ? ' on' : '') + '"><input type="radio" name="station" value="' + esc(st.id) + '" data-ch="station"' + (on ? ' checked' : '') + '>' +
         '<span><b>' + esc(st.name) + '</b>' + (st.address ? '<span class="small muted">' + esc(st.address) + '</span>' : '') + '</span></label>';
-    }).join('') + '</div>';
+    }).join('') + '</div></div>';
     var c = clientCalc();
     html += stepHead(3, 'סיכום ואישור') + '<div class="card" id="summary"><div class="totals">' +
       '<div><span>קרטונים</span><span>' + c.cartons + '</span></div>' +
@@ -493,7 +495,11 @@
     }
     html += '</div></div>';
     html += '<div class="cartbar"><div class="in"><div><div class="small muted">' + c.cartons + ' קרטונים · סכום משוער</div>' +
-      '<div class="sum">' + money(c.est) + '</div></div><button class="btn primary" data-a="toSummary">לסיכום ואישור</button></div></div>';
+      '<div class="sum">' + money(c.est) + '</div></div>' +
+      ((!o || o.status !== 'CONFIRMED')
+        ? '<button class="btn primary" data-a="confirmOrder"' + (c.cartons ? '' : ' disabled') + '>אישור הזמנה</button>'
+        : '<button class="btn primary" data-a="confirmOrder"' + (o.hasPendingChanges ? '' : ' disabled') + '>אישור שינויים</button>') +
+      '</div></div>';
     if (o && o.status === 'CONFIRMED') {
       html += '<div class="card"><h3>ההזמנה המאושרת כעת</h3>' + linesTable(o.confirmed.lines) +
         '<p class="small">תחנה: ' + esc(o.confirmedStationName) + ' · מסגרת שנתפסה: ' + money(o.holdTotal) + ' · אושרה: ' + esc(o.confirmedAtText) + '</p></div>';
@@ -514,7 +520,6 @@
       '<span class="qty"><input type="number" min="0" max="' + max + '" value="' + q + '" data-ch="qty" data-id="' + p.id + '" aria-label="כמות קרטונים ' + esc(p.name) + '"> קרטון</span>' +
       '<button class="round minus" data-a="qty" data-id="' + p.id + '" data-d="-1" aria-label="הפחתת קרטון ' + esc(p.name) + '"' + (q ? '' : ' disabled') + '>−</button></div></div>';
   }
-  A.toSummary = function () { var el = $('summary'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   function linesTable(lines) {
     if (!lines || !lines.length) return '<p class="muted">אין פריטים</p>';
     return '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטונים</th><th>מחיר לק"ג</th><th>משקל מרבי</th><th>סכום משוער</th></tr></thead><tbody>' +
@@ -537,7 +542,7 @@
   }
   A.qty = function (el) { var id = el.getAttribute('data-id'); setQty(id, (S.ctx.cart[id] || 0) + Number(el.getAttribute('data-d'))); };
   CH.qty = function (el) { setQty(el.getAttribute('data-id'), el.value); };
-  CH.station = function (el) { S.ctx.touched = true; S.ctx.stationId = el.value; renderSale(); scheduleSave(); };
+  CH.station = function (el) { S.ctx.touched = true; S.ctx.stationError = false; S.ctx.stationId = el.value; renderSale(); scheduleSave(); };
   function scheduleSave() {
     S.ctx.dirty = true;
     var st = $('save-state'); if (st) st.textContent = 'שומר…';
@@ -561,12 +566,24 @@
     var d = S.ctx.d;
     Promise.resolve(saveNow()).then(function () { return S.ctx.saving; }).then(function () {
       var o = S.ctx.d.order;
-      if (!S.ctx.stationId) throw { message: 'יש לבחור תחנת חלוקה' };
+      if (!S.ctx.stationId) {
+        S.ctx.stationError = true;
+        renderSale();
+        var st = $('station-step');
+        if (st) st.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
       var c = clientCalc();
       var isNew = !o || o.status !== 'CONFIRMED';
-      var body = isNew
+      var station = (S.ctx.d.stations.filter(function (x) { return x.id === S.ctx.stationId; })[0] || {}).name || '';
+      var summary = '<div class="totals" style="margin-bottom:12px">' +
+        '<div><span>קרטונים</span><span>' + c.cartons + '</span></div>' +
+        (station ? '<div><span>תחנת חלוקה</span><span>' + esc(station) + '</span></div>' : '') +
+        (c.fee ? '<div><span>דמי הזמנה</span><span>' + money(c.fee) + '</span></div>' : '') +
+        '<div class="big"><span>סכום משוער</span><span>' + money(c.est) + '</span></div></div>';
+      var body = summary + (isNew
         ? '<p>תועבר/י לדף תשלום מאובטח של Cardcom. תיתפס מסגרת אשראי של <b>' + money(c.max) + '</b> – לפי המשקל המרבי של כל קרטון. זו אינה גבייה.</p><p class="small muted">החיוב הסופי ייקבע לפי המשקל בפועל, לאחר הזנת המשקלים. פרטי הכרטיס אינם נשמרים באתר.</p>'
-        : '<p>המסגרת הכוללת תותאם ל-<b>' + money(c.max) + '</b> (כעת: ' + money(o.holdTotal) + '). אם נדרשת תפיסה נוספת – השינוי ייכנס לתוקף רק לאחר אישור חברת האשראי.</p>';
+        : '<p>המסגרת הכוללת תותאם ל-<b>' + money(c.max) + '</b> (כעת: ' + money(o.holdTotal) + '). אם נדרשת תפיסה נוספת – השינוי ייכנס לתוקף רק לאחר אישור חברת האשראי.</p>');
       return confirmDialog(isNew ? 'אישור הזמנה' : 'אישור שינויים', body, isNew ? 'המשך לתשלום מאובטח' : 'אישור').then(function (yes) {
         if (!yes) return;
         return busy(el, call('shop.confirm', { saleId: d.sale.id, priceVersion: d.sale.priceVersion })).then(function (r) {
