@@ -13,8 +13,11 @@ var Api = (function () {
   function route(name, role, lock, fn) { R[name] = { role: role, lock: lock, fn: fn }; }
 
   // ---------- ציבורי ----------
-  route('app.boot', 'public', false, function (ctx) {
+  route('app.boot', 'public', false, function (ctx, p) {
+    // withHome: נתוני מסך הבית באותה קריאה – חוסך סבב שלם לשרת בטעינה הראשונה
+    var home = (p.withHome && ctx.user) ? Orders.customerHome(ctx.user) : undefined;
     return {
+      home: home,
       user: ctx.user ? Auth.publicUser(ctx.user) : null,
       businessName: Settings.get('businessName'),
       subtitle: Settings.get('subtitle'),
@@ -130,6 +133,7 @@ var Api = (function () {
         return r.fn(ctx, payload);
       };
       var data = r.lock ? Util.withLock(exec) : exec();
+      Db.flushCache();
       return { ok: true, data: data === undefined ? null : JSON.parse(JSON.stringify(data)) };
     } catch (e) {
       if (e && (e instanceof AppError || e.name === 'AppError')) {

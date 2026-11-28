@@ -22,8 +22,31 @@
   function r2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function chip(text, kind) { return '<span class="chip ' + (kind || '') + '">' + esc(text) + '</span>'; }
+  function getTokenRaw() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
   function getToken() { try { return localStorage.getItem(TOKEN_KEY) || S.mem || ''; } catch (e) { return S.mem || ''; } }
+  // ---------------- מטמון תצוגה בדפדפן ----------------
+  // מסך שכבר נטען מוצג מיד, והנתונים העדכניים נטענים ברקע ומחליפים אותו. כל פעולת כתיבה מנקה את המטמון.
+  var READ_ACTIONS = /^(app\.boot|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
+  var VC_KEY = 'poultry_vc';
+  var VC = (function () { try { return JSON.parse(sessionStorage.getItem(VC_KEY) || '{}'); } catch (e) { return {}; } })();
+  function vcGet(k) { return VC[k]; }
+  function vcSet(k, v) { VC[k] = v; try { sessionStorage.setItem(VC_KEY, JSON.stringify(VC)); } catch (e) { /* ignore */ } }
+  function vcClear() { VC = {}; try { sessionStorage.removeItem(VC_KEY); } catch (e) { /* ignore */ } }
+  /** מציג מיד גרסה שמורה (אם יש) ומרענן מהשרת. render(data, fromCache) */
+  function swr(key, action, payload, render) {
+    var nav = S.navId, cached = vcGet(key);
+    if (cached) render(cached, true);
+    var p = call(action, payload).then(function (d) {
+      vcSet(key, d);
+      if (S.navId === nav) render(d, false);
+      return d;
+    });
+    if (!cached) return p;
+    p.catch(function (e) { if (S.navId === nav) fail(e); });
+    return Promise.resolve();
+  }
   function setToken(t) {
+    if ((t || '') !== (S.mem || getTokenRaw())) vcClear();
     S.mem = t || '';
     try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
   }
@@ -48,7 +71,7 @@
   }
   function call(action, payload) {
     return transport(action, payload || {}, getToken()).then(function (r) {
-      if (r && r.ok) return r.data;
+      if (r && r.ok) { if (!READ_ACTIONS.test(action)) vcClear(); return r.data; }
       var err = (r && r.error) || { code: 'SERVER', message: 'שגיאה' };
       if (err.code === 'AUTH' && S.user) { setToken(''); S.user = null; renderNav(); go('login'); }
       throw err;
@@ -140,7 +163,7 @@
     }).join('') + '<button data-a="logout">יציאה</button>';
   }
   function go(view, params) {
-    S.view = view; S.params = params || {}; S.ctx = {};
+    S.view = view; S.params = params || {}; S.ctx = {}; S.navId = (S.navId || 0) + 1;
     if (!S.user && !PUBLIC[view]) { S.view = 'login'; }
     document.body.classList.toggle('is-auth', !!AUTH_VIEWS[S.view]);
     renderNav();
@@ -359,7 +382,11 @@
     return chip(s.phaseLabel, k);
   }
   VIEWS.home = function () {
-    return call('shop.home').then(function (d) {
+    if (S.preHome) { var pre = S.preHome; S.preHome = null; vcSet('home', pre); return renderHome(pre); }
+    return swr('home', 'shop.home', {}, renderHome);
+  };
+  function renderHome(d) {
+    {
       var html = '<h1>שלום ' + esc(S.user.name) + '</h1>';
       if (!d.sales.length) return setMain(html + '<div class="card">אין כרגע מכירה פתוחה. נעדכן כשתיפתח מכירה חדשה.</div>');
       html += '<div class="grid">' + d.sales.map(function (s) {
@@ -385,12 +412,13 @@
           '<div class="row" style="margin-top:10px">' + actions.join('') + '</div></div>';
       }).join('') + '</div>';
       setMain(html);
-    });
-  };
+    }
+  }
 
   // ---------------- לקוח: מכירה וסל ----------------
   VIEWS.sale = function (p) {
-    return call('shop.sale', { saleId: p.saleId }).then(function (d) {
+    return swr('sale:' + p.saleId, 'shop.sale', { saleId: p.saleId }, function (d, fromCache) {
+      if (!fromCache && S.ctx.touched) return;   // הלקוח כבר התחיל לשנות – לא דורסים
       S.ctx = { d: d, cart: {}, stationId: '', saveTimer: null, saving: null, dirty: false };
       var o = d.order;
       if (o && o.status !== 'CANCELLED') (o.items || []).forEach(function (i) { S.ctx.cart[i.saleProductId] = i.qty; });
@@ -500,6 +528,7 @@
       '<div><span>מסגרת אשראי</span><span>' + money(max) + '</span></div></div>';
   }
   function setQty(id, q) {
+    S.ctx.touched = true;
     var max = S.ctx.d.maxCartonsPerProduct;
     q = Math.max(0, Math.min(max, Math.floor(Number(q) || 0)));
     S.ctx.cart[id] = q;
@@ -508,7 +537,7 @@
   }
   A.qty = function (el) { var id = el.getAttribute('data-id'); setQty(id, (S.ctx.cart[id] || 0) + Number(el.getAttribute('data-d'))); };
   CH.qty = function (el) { setQty(el.getAttribute('data-id'), el.value); };
-  CH.station = function (el) { S.ctx.stationId = el.value; renderSale(); scheduleSave(); };
+  CH.station = function (el) { S.ctx.touched = true; S.ctx.stationId = el.value; renderSale(); scheduleSave(); };
   function scheduleSave() {
     S.ctx.dirty = true;
     var st = $('save-state'); if (st) st.textContent = 'שומר…';
@@ -582,7 +611,7 @@
           ? kg(c.finalWeightKg) + '<div class="small muted">' + esc(c.weightSourceLabel) + '</div>'
           : (w.open ? '<input class="num" type="number" inputmode="decimal" step="0.001" min="0" value="' + (c.weightKg == null ? '' : c.weightKg) + '" data-ch="wsave" data-id="' + c.id + '" aria-label="משקל בפועל לקרטון ' + c.seq + '">' : kg(c.weightKg));
         return '<tr class="' + (miss ? 'hl' : '') + '"><td>' + c.seq + '</td><td>' + esc(c.productName) + '<div class="small muted">' + esc(c.cartonTypeName) + '</div></td>' +
-          '<td>' + kg(c.maxWeightKg) + '</td><td>' + cellW + (c.overMax ? '<div>' + chip('מעל המשקל המרבי – לפי המשקל בפועל', 'warn') + '</div>' : '') + '</td>' +
+          '<td>' + kg(c.maxWeightKg) + '</td><td>' + cellW + '</td>' +
           '<td class="hide-sm">' + money(c.pricePerKg) + '</td><td>' + (c.amount != null ? money(c.amount) : '<span class="muted">' + money(c.maxAmount) + ' (מרבי)</span>') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     html += '<div class="totals" style="margin-top:12px">' + (o.orderFee ? '<div><span>דמי הזמנה</span><span>' + money(o.orderFee) + '</span></div>' : '') +
@@ -681,7 +710,15 @@
     var tab = p.tab || 'dashboard';
     var head = '<h1>ניהול</h1>' + tabs(ADMIN_TABS, tab, 'adminTab') + '<div id="admin-body"><div class="loading">טוען…</div></div>';
     setMain(head);
-    return ADMIN[tab]().then(function (html) { $('admin-body').innerHTML = html; });
+    var key = 'admin:' + tab, nav = S.navId, cached = vcGet(key);
+    if (cached) { $('admin-body').innerHTML = cached.html; S.ctx = JSON.parse(JSON.stringify(cached.ctx || {})); }
+    var p = ADMIN[tab]().then(function (html) {
+      if (S.navId !== nav) return;
+      $('admin-body').innerHTML = html;
+      vcSet(key, { html: html, ctx: S.ctx });
+    });
+    if (!cached) return p;
+    p.catch(function (e) { if (S.navId === nav) fail(e); });
   };
   A.adminTab = function (el) { go('admin', { tab: el.getAttribute('data-t') }); };
   var ADMIN = {};
@@ -860,7 +897,7 @@
   // ---------------- ניהול מכירה ----------------
   var SALE_TABS = [['details', 'פרטים'], ['products', 'מוצרים ומחירים'], ['cartons', 'קרטונים'], ['stations', 'תחנות'], ['orders', 'הזמנות'], ['payments', 'תשלומים']];
   VIEWS.adminSale = function (p) {
-    return call('admin.sales.get', { saleId: p.saleId }).then(function (v) { S.ctx.v = v; S.ctx.tab = p.tab || 'details'; renderAdminSale(); });
+    return swr('asale:' + p.saleId, 'admin.sales.get', { saleId: p.saleId }, function (v) { S.ctx.v = v; S.ctx.tab = S.ctx.tab || p.tab || 'details'; renderAdminSale(); });
   };
   function renderAdminSale() {
     var v = S.ctx.v, s = v.sale, c = v.counts;
@@ -1148,8 +1185,9 @@
     renderBrand();
     if (BOOT.sessionToken) setToken(BOOT.sessionToken);
     if (BOOT.page === 'mockpay') return go('mockpay', BOOT.params);
-    call('app.boot').then(function (b) {
+    call('app.boot', { withHome: !BOOT.page && !!getToken() }).then(function (b) {
       S.user = b.user; S.app = b;
+      if (b.home) { S.preHome = b.home; delete b.home; }
       BOOT.businessName = b.businessName;
       renderBrand();
       document.title = b.businessName || document.title;

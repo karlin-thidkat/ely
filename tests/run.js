@@ -511,6 +511,7 @@ test('missing sheet columns are added automatically (no outage after a schema ch
   const headers = sh.data[0];
   const idx = headers.indexOf('notes');
   sh.data.forEach((row) => row.splice(idx, 1));                // simulate an old sheet without the column
+  delete store.cache['dbm:Stations'];                         // next read goes to the sheet
   g.Db.reset();
   const st = J(g.Db.all('Stations'));
   assert.ok(st.length && st.every((s) => 'notes' in s));
@@ -552,6 +553,26 @@ test('Google sign-in: ID token verified server-side; existing email needs its pa
     delete store.props.GOOGLE_CLIENT_ID;
     g.Config.reset();
   }
+});
+
+test('cache: display reads come from CacheService, writes go to the sheet and refresh the cache', () => {
+  const ss = store.spreadsheets[store.props.DB_SPREADSHEET_ID];
+  const sh = ss.getSheetByName('Settings');
+  let sheetReads = 0;
+  const orig = sh.getDataRange.bind(sh);
+  sh.getDataRange = () => { sheetReads++; return orig(); };
+  try {
+    g.Util.withLock(() => g.Settings.setRaw('businessName', 'שם בדיקה', g.Actor.system));
+    g.Db.reset();
+    assert.strictEqual(ok('app.boot').businessName, 'שם בדיקה', 'read sees the value just written');
+    const before = sheetReads;
+    g.Db.reset();
+    ok('app.boot');
+    assert.strictEqual(sheetReads, before, 'second display read did not touch the sheet');
+    g.Util.withLock(() => g.Settings.setRaw('businessName', 'מכירת עופות', g.Actor.system));
+    g.Db.reset();
+    assert.strictEqual(ok('app.boot').businessName, 'מכירת עופות');
+  } finally { sh.getDataRange = orig; }
 });
 
 console.log(results.join('\n'));

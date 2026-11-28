@@ -107,6 +107,7 @@ var Util = (function () {
       Db.reset();
       return fn();
     } finally {
+      try { Db.flushCache(); } catch (e) { /* ignore */ }
       lockDepth--;
       try { SpreadsheetApp.flush(); } catch (e) { /* ignore */ }
       lock.releaseLock();

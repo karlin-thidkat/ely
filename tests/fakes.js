@@ -114,8 +114,10 @@ function createEnv(opts) {
   const CacheService = {
     getScriptCache: () => ({
       get: (k) => (k in store.cache ? store.cache[k] : null),
-      put: (k, v) => { store.cache[k] = String(v); },
-      remove: (k) => { delete store.cache[k]; }
+      put: (k, v) => { if (String(v).length > 100000) throw new Error('Argument too large'); store.cache[k] = String(v); },
+      remove: (k) => { delete store.cache[k]; },
+      getAll: (keys) => { const o = {}; keys.forEach((k) => { if (k in store.cache) o[k] = store.cache[k]; }); return o; },
+      putAll: (obj) => { Object.keys(obj).forEach((k) => { if (String(obj[k]).length > 100000) throw new Error('Argument too large'); store.cache[k] = String(obj[k]); }); }
     })
   };
   let locked = false;

@@ -56,11 +56,13 @@ var Web = (function () {
   function post(e) {
     var p = e.parameter || {};
     if (p.hook) return cardcomHook(e);
+    var t0 = Date.now();
     var req = null;
     try { req = JSON.parse((e.postData && e.postData.contents) || ''); } catch (x) { req = null; }
     var result = (req && typeof req.a === 'string')
       ? Api.handle(req.a, req.p, req.t)
       : { ok: false, error: { code: 'BAD_REQUEST', message: 'בקשה לא תקינה' } };
+    result.ms = Date.now() - t0;   // זמן עיבוד בשרת (לאבחון ביצועים)
     return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
   }
 

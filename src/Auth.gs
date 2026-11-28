@@ -51,9 +51,12 @@ var Auth = (function () {
   function resolve(token) {
     if (!token || typeof token !== 'string' || token.length < 32 || token.length > 128) return null;
     var h = Util.sha256Hex(token);
-    var s = Db.first('Sessions', function (x) { return x.tokenHash === h; });
+    var find = function () { return Db.first('Sessions', function (x) { return x.tokenHash === h; }); };
+    var s = find();
+    if (!s && Db.isCached('Sessions')) { Db.reload('Sessions'); s = find(); }   // התחברות טרייה שעוד לא במטמון
     if (!s || s.revoked || s.expiresAt < Time.now()) return null;
     var c = Db.get('Customers', s.customerId);
+    if (!c && Db.isCached('Customers')) { Db.reload('Customers'); c = Db.get('Customers', s.customerId); }
     if (!c || c.status === 'BLOCKED') return null;
     // מנהל שהוסר מ-ADMIN_EMAILS מאבד הרשאה מיד
     if (c.role === 'admin' && roleFor(c.email) !== 'admin') c.role = 'customer';

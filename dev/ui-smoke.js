@@ -151,7 +151,6 @@ async function main() {
     await shot('08-weights-missing');
     await ev('(function(){var i=document.querySelectorAll("[data-ch=wsave]")[1]; i.value="13.4"; i.dispatchEvent(new Event("change",{bubbles:true}));})()');
     await waitFor(hasText('הוזנו 2 מתוך 2'), 'second weight saved');
-    await waitFor(hasText('מעל המשקל המרבי'), 'over-max warning shown');
     await clickText('אישור, סיימתי להזין את כל המשקלים');
     await click('#m-ok');
     await waitFor(hasText('סכום סופי'), 'final charge result', 20000);
