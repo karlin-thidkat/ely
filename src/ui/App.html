@@ -224,7 +224,11 @@
         '<button role="tab" aria-selected="' + (tab === 'login') + '" class="' + (tab === 'login' ? 'on' : '') + '" ' + navAttr('login', { next: S.params.next }) + '>כניסה</button>' +
         '<button role="tab" aria-selected="' + (tab === 'register') + '" class="' + (tab === 'register' ? 'on' : '') + '" ' + navAttr('register', { next: S.params.next }) + '>הרשמה</button></div>';
     }
-    return html + '<div class="card auth-card">' + inner + '</div></div>';
+    html += '<div class="card auth-card">' + inner + '</div></div>';
+    if (!window.SIDE_URL) return html;
+    // עמודת המיתוג (חותם + פס) לצד הטופס – כמו בנייר המכתבים; בטלפון מוצג רק החותם
+    return '<div class="auth-wrap">' + html + '<aside class="auth-side"><img src="' + esc(window.SIDE_URL) +
+      '" alt="השחיטה המיוחדת שע״י איגוד רבני קארלין · צדקת רבי יוחנן"></aside></div>';
   }
   // ---------------- התחברות עם Google (Sign In With Google) ----------------
   // הכפתור הרשמי של Google. Google מחזירה אסימון זהות חתום, והשרת מאמת אותו מולה. אין סוד בצד הלקוח.

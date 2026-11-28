@@ -113,6 +113,12 @@
 
   /* מסך כניסה */
   .auth { max-width: 520px; margin: 0 auto; padding-top: 18px; }
+  .auth-wrap { display: flex; justify-content: center; align-items: flex-start; gap: 56px; }
+  .auth-wrap .auth { margin: 0; flex: 1 1 auto; width: 100%; max-width: 520px; min-width: 0; }
+  .auth-side { flex: none; width: 190px; position: sticky; top: 24px; padding-top: 18px; }
+  .auth-side img { width: 100%; height: auto; display: block; }
+  @media (min-width: 861px) { .auth-wrap .auth-hero img { display: none; } }
+  @media (max-width: 860px) { .auth-side { display: none; } .auth-wrap .auth { margin: 0 auto; } }
   .auth-hero { text-align: center; margin-bottom: 18px; }
   .auth-hero img { width: 120px; height: 120px; object-fit: contain; margin-bottom: 4px; }
   .auth-hero h1 { font-size: 38px; margin: 4px 0 2px; }

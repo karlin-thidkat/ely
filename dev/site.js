@@ -13,7 +13,8 @@ const file = (name) => fs.readFileSync(path.join(UI, name + '.html'), 'utf8');
  * @param {object} o
  * @param {string} o.apiUrl     כתובת השרת (Apps Script /exec)
  * @param {string} [o.title]    כותרת ראשונית (מתעדכנת לשם העסק אחרי הטעינה)
- * @param {string} [o.logoUrl]  כתובת הלוגו (assets/logo.png)
+ * @param {string} [o.logoUrl]  כתובת הלוגו (assets/logo.webp)
+ * @param {string} [o.sideUrl]  עמודת מיתוג לצד מסך הכניסה (assets/brand-column.webp)
  * @param {string} [o.extraHead] HTML נוסף ל-<head> (לשרת התצוגה המקומי בלבד)
  */
 function buildSite(o) {
@@ -25,7 +26,8 @@ function buildSite(o) {
     .replace('<head>', () => '<head>' + head)
     .replace("<?!= include('ui/Styles'); ?>", () => file('Styles'))
     .replace(/<script>window\.BOOT = <\?!= bootJson \?>;<\/script>/, () => '<script>window.API_URL = ' + JSON.stringify(o.apiUrl) + ';' +
-      (o.logoUrl ? ' window.LOGO_URL = ' + JSON.stringify(o.logoUrl) + ';' : '') + '</script>')
+      (o.logoUrl ? ' window.LOGO_URL = ' + JSON.stringify(o.logoUrl) + ';' : '') +
+      (o.sideUrl ? ' window.SIDE_URL = ' + JSON.stringify(o.sideUrl) + ';' : '') + '</script>')
     .replace("<?!= include('ui/App'); ?>", () => file('App'));
   if (/<\?/.test(html)) throw new Error('Unprocessed Apps Script template tag left in site');
   return html;

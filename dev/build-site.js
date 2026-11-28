@@ -13,18 +13,22 @@ const cfg = JSON.parse(fs.readFileSync(path.join(root, 'site.config.json'), 'utf
 const apiUrl = process.env.API_URL || cfg.apiUrl;
 const out = path.join(root, 'site');
 fs.mkdirSync(out, { recursive: true });
-// לוגו ותמונות: כל מה שבתיקייה assets/ מועתק לאתר; assets/logo.png מוצג בכותרת ובמסך הכניסה
+// לוגו ותמונות: כל מה שבתיקייה assets/ מועתק לאתר. logo – בכותרת ובמסך הכניסה; brand-column – עמודה לצד מסך הכניסה
 const assets = path.join(root, 'assets');
-let logoUrl = '';
+const pick = (...names) => names.find((n) => fs.existsSync(path.join(assets, n)));
+let logoUrl = '', sideUrl = '';
 if (fs.existsSync(assets)) {
   fs.cpSync(assets, path.join(out, 'assets'), { recursive: true });
-  if (fs.existsSync(path.join(assets, 'logo.png'))) logoUrl = 'assets/logo.png';
+  const logo = pick('logo.webp', 'logo.png');
+  const side = pick('brand-column.webp', 'brand-column.png');
+  if (logo) logoUrl = 'assets/' + logo;
+  if (side) sideUrl = 'assets/' + side;
 }
 // דפים סטטיים נוספים (למשל privacy.html) מועתקים כמו שהם לשורש האתר
 const pages = path.join(root, 'pages');
 if (fs.existsSync(pages)) {
   fs.readdirSync(pages).filter((f) => f.endsWith('.html')).forEach((f) => fs.copyFileSync(path.join(pages, f), path.join(out, f)));
 }
-fs.writeFileSync(path.join(out, 'index.html'), buildSite({ apiUrl, title: cfg.title, logoUrl }));
+fs.writeFileSync(path.join(out, 'index.html'), buildSite({ apiUrl, title: cfg.title, logoUrl, sideUrl }));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 console.log('Built site/index.html → API ' + apiUrl);

@@ -104,9 +104,11 @@ const server = http.createServer(async (req, res) => {
         const tok = as === 'admin' ? loginAs('admin@example.test', 'Admin1234') : loginAs('customer@example.test', 'Demo1234');
         extraHead = '<script>try{localStorage.setItem("poultry_session",' + JSON.stringify(tok) + ')}catch(e){}</script>';
       }
-      const logoUrl = fs.existsSync(path.join(ASSETS, 'logo.png')) ? 'assets/logo.png' : '';
+      const pick = (...n) => n.find((f) => fs.existsSync(path.join(ASSETS, f)));
+      const logo = pick('logo.webp', 'logo.png'), side = pick('brand-column.webp', 'brand-column.png');
+      const logoUrl = logo ? 'assets/' + logo : '', sideUrl = side ? 'assets/' + side : '';
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      return res.end(buildSite({ apiUrl: API, logoUrl, extraHead }));
+      return res.end(buildSite({ apiUrl: API, logoUrl, sideUrl, extraHead }));
     }
     res.writeHead(404); res.end('not found');
   } catch (e) {
