@@ -59,23 +59,42 @@ var Reports = (function () {
       }));
 
     var detail = [];
-    var byStation = {}, byProduct = {};
+    var byProduct = {};
     orders.filter(function (o) { return o.status === 'CONFIRMED'; }).forEach(function (o) {
       (o.items || []).forEach(function (i) {
         var p = cat.prods[i.saleProductId] || {};
         var ct = cat.cts[p.saleCartonTypeId] || {};
         detail.push([o.id, o.customerName, stations[o.stationId] || '', p.name, ct.name, i.qty, p.pricePerKg, ct.maxWeightKg,
           Util.money(i.qty * Util.money(ct.maxWeightKg * p.pricePerKg))]);
-        var sk = (stations[o.stationId] || '') + '|' + p.name;
-        byStation[sk] = byStation[sk] || { station: stations[o.stationId] || '', product: p.name, qty: 0, orders: {} };
-        byStation[sk].qty += i.qty; byStation[sk].orders[o.id] = 1;
         byProduct[p.id] = byProduct[p.id] || { name: p.name, ct: ct.name, price: p.pricePerKg, qty: 0, orders: {} };
         byProduct[p.id].qty += i.qty; byProduct[p.id].orders[o.id] = 1;
       });
     });
     writeSheet(ss, SHEETS[1], ['הזמנה', 'לקוח', 'תחנה', 'מוצר', 'סוג קרטון', 'כמות קרטונים', 'מחיר לק"ג', 'משקל מרבי לקרטון', 'סכום מרבי'], detail);
-    writeSheet(ss, SHEETS[2], ['תחנה', 'מוצר', 'כמות קרטונים', 'מספר הזמנות'],
-      Object.keys(byStation).sort().map(function (k) { var x = byStation[k]; return [x.station, x.product, x.qty, Object.keys(x.orders).length]; }));
+    // ריכוז לפי תחנות: לכל תחנה – שורה לכל לקוח ומוצר (לחלוקה), ואחריהן סה"כ לתחנה לפי מוצר
+    var stationRows = [];
+    var byStationCust = {};
+    orders.filter(function (o) { return o.status === 'CONFIRMED'; }).forEach(function (o) {
+      var st = stations[o.stationId] || '';
+      (byStationCust[st] = byStationCust[st] || []).push(o);
+    });
+    Object.keys(byStationCust).sort(function (a, b) { return a.localeCompare(b, 'he'); }).forEach(function (st) {
+      var stOrders = byStationCust[st].sort(function (a, b) { return String(a.customerName).localeCompare(String(b.customerName), 'he'); });
+      var totals = {}, totalOrder = [], stCartons = 0;
+      stOrders.forEach(function (o) {
+        (o.items || []).forEach(function (i) {
+          var p = cat.prods[i.saleProductId] || {};
+          stationRows.push([st, o.customerName, p.name, i.qty]);
+          if (totals[p.name] === undefined) { totals[p.name] = 0; totalOrder.push(p.name); }
+          totals[p.name] += i.qty;
+          stCartons += i.qty;
+        });
+      });
+      totalOrder.forEach(function (name) { stationRows.push([st, 'סה"כ לתחנה', name, totals[name]]); });
+      stationRows.push([st, 'סה"כ קרטונים בתחנה (' + (stOrders.length === 1 ? 'הזמנה אחת' : stOrders.length + ' הזמנות') + ')', '', stCartons]);
+      stationRows.push(['', '', '', '']);
+    });
+    writeSheet(ss, SHEETS[2], ['תחנה', 'לקוח', 'מוצר', 'כמות קרטונים'], stationRows);
 
     var cartonsAll = Db.where('OrderCartons', function (c) { return c.saleId === saleId && c.status !== 'REMOVED'; });
     var weightByProduct = {};
