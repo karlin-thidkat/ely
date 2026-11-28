@@ -227,6 +227,11 @@
   function logoImg(cls) { return window.LOGO_URL ? '<img class="' + (cls || '') + '" src="' + esc(window.LOGO_URL) + '" alt="">' : ''; }
   function renderBrand() {
     var a = appInfo();
+    if (window.LOGO_URL && !document.querySelector('.wm')) {
+      var wm = document.createElement('img');
+      wm.className = 'wm'; wm.alt = ''; wm.src = window.LOGO_URL; wm.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(wm);
+    }
     $('brand').innerHTML = logoImg() + '<span><span class="brand-name">' + esc(a.businessName || '') + '</span>' +
       (a.subtitle ? '<span class="brand-sub" style="display:block">' + esc(a.subtitle) + '</span>' : '') + '</span>';
     var links = [];
@@ -385,34 +390,66 @@
     if (S.preHome) { var pre = S.preHome; S.preHome = null; vcSet('home', pre); return renderHome(pre); }
     return swr('home', 'shop.home', {}, renderHome);
   };
+  function countdown(ms) {
+    var diff = Number(ms) - Date.now();
+    if (!(diff > 0)) return '';
+    var d = Math.floor(diff / 86400000), h = Math.floor((diff % 86400000) / 3600000), m = Math.floor((diff % 3600000) / 60000);
+    if (d > 0) return (d === 1 ? 'יום' : d + ' ימים') + (h ? ' ו-' + (h === 1 ? 'שעה' : h + ' שעות') : '');
+    if (h > 0) return (h === 1 ? 'שעה' : h + ' שעות') + (m ? ' ו-' + m + ' דקות' : '');
+    return m + ' דקות';
+  }
+  function orderSteps(s, o) {
+    if (!o || o.status !== 'CONFIRMED') return '';
+    var closed = ['closed', 'weights', 'completed'].indexOf(s.phase) >= 0;
+    var wDone = o.weightsStatus === 'FINISHED' || o.weightsStatus === 'DEFAULTED';
+    var steps = [
+      ['הזמנה אושרה', 'done'],
+      ['סגירת המכירה', closed ? 'done' : 'now'],
+      ['הזנת משקלים', wDone ? 'done' : (o.weightsStatus === 'OPEN' ? 'now' : '')],
+      ['חיוב סופי', o.paymentStatus === 'CHARGED' ? 'done' : (o.paymentStatus === 'CHARGE_FAILED' ? 'bad' : (o.paymentStatus === 'CHARGING' ? 'now' : ''))]
+    ];
+    return '<div class="steps">' + steps.map(function (x) { return '<div class="st ' + x[1] + '">' + esc(x[0]) + '</div>'; }).join('') + '</div>';
+  }
   function renderHome(d) {
-    {
-      var html = '<h1>שלום ' + esc(S.user.name) + '</h1>';
-      if (!d.sales.length) return setMain(html + '<div class="card">אין כרגע מכירה פתוחה. נעדכן כשתיפתח מכירה חדשה.</div>');
-      html += '<div class="grid">' + d.sales.map(function (s) {
-        var o = s.myOrder;
-        var lines = '<div class="small muted">' + (s.phase === 'upcoming' ? 'תיפתח: ' + esc(s.openAtText) : 'סגירה: ' + esc(s.closeAtText)) +
-          (s.distributionAtText ? '<br>חלוקה: ' + esc(s.distributionAtText) : '') + '</div>';
-        var actions = [];
-        if (s.phase === 'open') actions.push('<button class="btn primary" ' + navAttr('sale', { saleId: s.id }) + '>' + (o && o.status === 'CONFIRMED' ? 'צפייה ועריכה' : 'להזמנה') + '</button>');
-        else if (o && o.status !== 'DRAFT' && s.phase !== 'upcoming') actions.push('<button class="btn" ' + navAttr('sale', { saleId: s.id }) + '>צפייה בהזמנה</button>');
-        if (o && o.weightsStatus === 'OPEN') actions.push('<button class="btn primary" ' + navAttr('weights', { orderId: o.id }) + '>הזנת משקלים</button>');
-        if (o && (o.weightsStatus === 'FINISHED' || o.weightsStatus === 'DEFAULTED')) actions.push('<button class="btn" ' + navAttr('weights', { orderId: o.id }) + '>משקלים וחיוב</button>');
-        if (o && o.paymentStatus === 'CHARGE_FAILED') actions.push('<button class="btn danger" ' + navAttr('payupdate', { orderId: o.id }) + '>עדכון אמצעי תשלום</button>');
-        var st = '';
-        if (o) {
-          st = '<div class="row" style="margin:8px 0">' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : (o.status === 'DRAFT' ? 'warn' : '')) +
-            (o.hasPendingChanges ? chip('שינויים שלא אושרו', 'warn') : '') +
-            (o.weightsStatus ? chip(o.weightsStatusLabel, o.weightsStatus === 'OPEN' ? 'warn' : 'ok') : '') +
-            (o.paymentStatus && o.paymentStatus !== 'HELD' ? chip(o.paymentStatusLabel, o.paymentStatus === 'CHARGED' ? 'ok' : (o.paymentStatus === 'CHARGE_FAILED' ? 'bad' : '')) : '') + '</div>';
-          if (o.status === 'CONFIRMED') st += '<div class="small">' + o.confirmed.cartons + ' קרטונים · סכום משוער ' + money(o.confirmed.estTotal) + '</div>';
-          if (o.finalAmount != null) st += '<div class="small">סכום סופי: <b>' + money(o.finalAmount) + '</b></div>';
-        }
-        return '<div class="card"><div class="row space"><h3 style="margin:0">' + esc(s.name) + '</h3>' + phaseChip(s) + '</div>' + lines + st +
-          '<div class="row" style="margin-top:10px">' + actions.join('') + '</div></div>';
-      }).join('') + '</div>';
-      setMain(html);
+    var a = appInfo();
+    var first = String(S.user.name || '').split(' ')[0];
+    var open = d.sales.filter(function (s) { return s.phase === 'open'; })[0];
+    var hero = '<section class="hero"><div>' +
+      (a.subtitle ? '<div class="hero-kicker">' + esc(a.subtitle) + '</div>' : '') +
+      '<h1>שלום ' + esc(first) + '</h1>';
+    if (open) {
+      var cd = countdown(open.closeAt), mine = open.myOrder;
+      hero += '<p>המכירה <b>' + esc(open.name) + '</b> פתוחה להזמנות' + (cd ? '<span class="count">נסגרת בעוד ' + esc(cd) + '</span>' : '') + '</p>' +
+        '<button class="btn gold" ' + navAttr('sale', { saleId: open.id }) + '>' + (mine && mine.status === 'CONFIRMED' ? 'צפייה ועריכה' : 'להזמנה') + '</button>';
+    } else {
+      hero += '<p>אין כרגע מכירה פתוחה. נעדכן במייל כשתיפתח מכירה חדשה.</p>';
     }
+    hero += '</div>' + (window.LOGO_URL ? '<img class="hero-seal" src="' + esc(window.LOGO_URL) + '" alt="">' : '') + '</section>';
+    if (!d.sales.length) return setMain(hero);
+    var html = hero + '<h2 class="sec">המכירות שלי</h2><div class="grid">' + d.sales.map(function (s) {
+      var o = s.myOrder;
+      var meta = '<div class="meta">' +
+        (s.phase === 'upcoming' ? '<span class="mchip">נפתחת: <b>' + esc(s.openAtText) + '</b></span>' : '<span class="mchip">סגירה: <b>' + esc(s.closeAtText) + '</b></span>') +
+        (s.distributionAtText ? '<span class="mchip">חלוקה: <b>' + esc(s.distributionAtText) + '</b></span>' : '') + '</div>';
+      var actions = [];
+      if (s.phase === 'open') actions.push('<button class="btn primary" ' + navAttr('sale', { saleId: s.id }) + '>' + (o && o.status === 'CONFIRMED' ? 'צפייה ועריכה' : 'להזמנה') + '</button>');
+      else if (o && o.status !== 'DRAFT' && s.phase !== 'upcoming') actions.push('<button class="btn" ' + navAttr('sale', { saleId: s.id }) + '>צפייה בהזמנה</button>');
+      if (o && o.weightsStatus === 'OPEN') actions.push('<button class="btn primary" ' + navAttr('weights', { orderId: o.id }) + '>הזנת משקלים</button>');
+      if (o && (o.weightsStatus === 'FINISHED' || o.weightsStatus === 'DEFAULTED')) actions.push('<button class="btn" ' + navAttr('weights', { orderId: o.id }) + '>משקלים וחיוב</button>');
+      if (o && o.paymentStatus === 'CHARGE_FAILED') actions.push('<button class="btn danger" ' + navAttr('payupdate', { orderId: o.id }) + '>עדכון אמצעי תשלום</button>');
+      var st = '';
+      if (o) {
+        st = '<div class="row" style="margin:6px 0">' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : (o.status === 'DRAFT' ? 'warn' : '')) +
+          (o.hasPendingChanges ? chip('שינויים שלא אושרו', 'warn') : '') +
+          (o.paymentStatus === 'CHARGE_FAILED' ? chip(o.paymentStatusLabel, 'bad') : '') + '</div>';
+        if (o.status === 'CONFIRMED') st += '<div class="small">' + o.confirmed.cartons + ' קרטונים · סכום משוער <b>' + money(o.confirmed.estTotal) + '</b>' +
+          (o.finalAmount != null ? ' · סכום סופי <b>' + money(o.finalAmount) + '</b>' : '') + '</div>';
+        st += orderSteps(s, o);
+      }
+      return '<div class="card scard"><div class="row space"><h3>' + esc(s.name) + '</h3>' + phaseChip(s) + '</div>' + meta + st +
+        '<div class="row" style="margin-top:12px">' + actions.join('') + '</div></div>';
+    }).join('') + '</div>';
+    setMain(html);
   }
 
   // ---------------- לקוח: מכירה וסל ----------------
@@ -444,9 +481,13 @@
   function renderSale() {
     var d = S.ctx.d, s = d.sale, o = d.order;
     var editable = s.phase === 'open';
-    var html = '<div class="row space"><h1>' + esc(s.name) + '</h1>' + phaseChip(s) + '</div>';
-    html += '<p class="muted small">' + (editable ? 'ניתן להזמין, לערוך ולבטל עד ' + esc(s.closeAtText) : 'סגירה: ' + esc(s.closeAtText)) +
-      (s.distributionAtText ? ' · חלוקה: ' + esc(s.distributionAtText) : '') + '</p>';
+    var cd = editable ? countdown(s.closeAt) : '';
+    var html = '<section class="page-head"><div>' + (appInfo().subtitle ? '<div class="hero-kicker" style="color:var(--copper)">' + esc(appInfo().subtitle) + '</div>' : '') +
+      '<h1>' + esc(s.name) + '</h1><div class="meta">' +
+      (editable ? '<span class="mchip">ניתן להזמין ולערוך עד <b>' + esc(s.closeAtText) + '</b></span>' : '<span class="mchip">סגירה: <b>' + esc(s.closeAtText) + '</b></span>') +
+      (cd ? '<span class="mchip">נסגרת בעוד <b>' + esc(cd) + '</b></span>' : '') +
+      (s.distributionAtText ? '<span class="mchip">חלוקה: <b>' + esc(s.distributionAtText) + '</b></span>' : '') +
+      '</div></div>' + phaseChip(s) + '</section>';
     if (o) {
       html += '<div class="row" style="margin-bottom:10px">' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : (o.status === 'DRAFT' ? 'warn' : '')) +
         (o.hasPendingChanges ? chip('יש שינויים שטרם אושרו – הם לא ייכנסו לתוקף עד לאישור', 'warn') : '') + '</div>';
@@ -512,9 +553,9 @@
     var perCarton = r2(p.maxWeightKg * p.pricePerKg);
     return '<div class="pcard' + (q ? ' sel' : '') + (!p.active ? ' off' : '') + '">' +
       '<div class="pcard-top"><span class="picon" aria-hidden="true">' + esc(p.icon || '🍗') + '</span>' +
-      '<span class="pill">' + money(p.pricePerKg) + ' / ק"ג · עד ' + money(perCarton) + ' לקרטון</span></div>' +
+      '<span class="pill">' + money(p.pricePerKg) + ' לק"ג</span></div>' +
       '<h3>' + esc(p.name) + '</h3>' +
-      '<div class="desc">' + esc(p.cartonTypeName || 'קרטון') + ' · משקל מרבי ' + kg(p.maxWeightKg) + (p.description ? ' · ' + esc(p.description) : '') +
+      '<div class="desc">' + esc(p.cartonTypeName || 'קרטון') + ' עד ' + kg(p.maxWeightKg) + ' · עד <b>' + money(perCarton) + '</b> לקרטון' + (p.description ? '<br>' + esc(p.description) : '') +
       (!p.active ? '<br><span style="color:var(--bad)">לא זמין להזמנה חדשה</span>' : '') + '</div>' +
       '<div class="pcard-qty"><button class="round plus" data-a="qty" data-id="' + p.id + '" data-d="1" aria-label="הוספת קרטון ' + esc(p.name) + '"' + (!p.active || q >= max ? ' disabled' : '') + '>+</button>' +
       '<span class="qty"><input type="number" min="0" max="' + max + '" value="' + q + '" data-ch="qty" data-id="' + p.id + '" aria-label="כמות קרטונים ' + esc(p.name) + '"> קרטון</span>' +
