@@ -26,7 +26,7 @@
   function getToken() { try { return localStorage.getItem(TOKEN_KEY) || S.mem || ''; } catch (e) { return S.mem || ''; } }
   // ---------------- מטמון תצוגה בדפדפן ----------------
   // מסך שכבר נטען מוצג מיד, והנתונים העדכניים נטענים ברקע ומחליפים אותו. כל פעולת כתיבה מנקה את המטמון.
-  var READ_ACTIONS = /^(app\.boot|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
+  var READ_ACTIONS = /^(app\.boot|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(emails\.list|dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
   var VC_KEY = 'poultry_vc';
   var VC = (function () { try { return JSON.parse(sessionStorage.getItem(VC_KEY) || '{}'); } catch (e) { return {}; } })();
   function vcGet(k) { return VC[k]; }
@@ -717,7 +717,7 @@
   };
 
   // ================= ממשק ניהול =================
-  var ADMIN_TABS = [['dashboard', 'לוח בקרה'], ['sales', 'מכירות'], ['catalog', 'קטלוג'], ['customers', 'לקוחות'], ['settings', 'הגדרות ודוא"ל'], ['audit', 'יומן פעולות']];
+  var ADMIN_TABS = [['dashboard', 'לוח בקרה'], ['sales', 'מכירות'], ['catalog', 'קטלוג'], ['customers', 'לקוחות'], ['settings', 'הגדרות ודוא"ל'], ['emails', 'מיילים'], ['audit', 'יומן פעולות']];
   function tabs(list, current, action) {
     return '<div class="tabs">' + list.map(function (t) {
       return '<button class="' + (t[0] === current ? 'on' : '') + '" data-a="' + action + '" data-t="' + t[0] + '">' + esc(t[1]) + '</button>';
@@ -895,6 +895,21 @@
   };
   A.backupNow = function (el) { busy(el, call('admin.backup.now')).then(function (r) { toast('נוצר גיבוי: ' + r.name); }); };
 
+  ADMIN.emails = function () {
+    return call('admin.emails.list', { limit: 200 }).then(function (rows) {
+      if (!rows.length) return '<div class="card muted">עדיין לא נשלחו מיילים.</div>';
+      return '<p class="small muted">200 ההודעות האחרונות. בחלון השבת (שישי בצהריים עד שבת 22:00) הודעות ממתינות ויוצאות במוצאי שבת.</p>' +
+        '<div class="card table-wrap"><table><thead><tr><th>נוצרה</th><th>סוג</th><th>נמען</th><th>נושא</th><th>סטטוס</th><th>נשלחה</th></tr></thead><tbody>' +
+        rows.map(function (r) {
+          var kind = r.status === 'SENT' ? 'ok' : (r.status === 'FAILED' ? 'bad' : 'warn');
+          return '<tr><td class="small">' + esc(r.createdAtText) + '</td><td class="small">' + esc(r.typeLabel) + '</td>' +
+            '<td class="small ltr">' + esc(r.to) + '</td><td class="small">' + esc(r.subject) + '</td>' +
+            '<td>' + chip(r.statusLabel, kind) + (r.lastError ? '<div class="small" style="color:var(--bad)">' + esc(r.lastError) + '</div>' : '') +
+            (r.status === 'PENDING' ? '<div class="small muted">יעד: ' + esc(r.dueAtText) + '</div>' : '') + '</td>' +
+            '<td class="small">' + esc(r.sentAtText) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    });
+  };
   ADMIN.audit = function () {
     return Promise.resolve('<form data-submit="auditSearch" class="row"><input name="q" placeholder="חיפוש לפי פעולה/מזהה" style="max-width:300px"><button class="btn" type="submit">חיפוש</button></form><div id="audit-list"></div>')
       .then(function (html) { setTimeout(function () { A.auditSearch(null, { q: '' }); }, 0); return html; });

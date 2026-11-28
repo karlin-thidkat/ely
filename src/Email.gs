@@ -117,5 +117,19 @@ var Email = (function () {
     return out;
   }
 
-  return { enqueue: enqueue, trySend: trySend, processQueue: processQueue, stats: stats };
+  /** יומן הודעות למסך הניהול (ללא גוף ההודעה). */
+  function list(limit) {
+    var LABELS = { PENDING: 'ממתינה', SENT: 'נשלחה', FAILED: 'נכשלה' };
+    return Db.all('EmailQueue').sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); })
+      .slice(0, Math.min(Number(limit) || 200, 500)).map(function (r) {
+        return {
+          id: r.id, type: r.type, typeLabel: EMAIL_TYPES[r.type] || r.type, to: r.to, subject: r.subject,
+          status: r.status, statusLabel: LABELS[r.status] || r.status, attempts: r.attempts || 0, lastError: r.lastError || '',
+          createdAtText: Time.fmt(r.createdAt), dueAtText: Time.fmt(r.dueAt), sentAtText: Time.fmt(r.sentAt),
+          heldForShabbat: r.status === 'PENDING' && Time.isQuiet(Time.now())
+        };
+      });
+  }
+
+  return { enqueue: enqueue, trySend: trySend, processQueue: processQueue, stats: stats, list: list };
 })();
