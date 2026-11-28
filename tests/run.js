@@ -482,7 +482,7 @@ test('external site: JSON API over doPost, links point to FRONTEND_URL, webhook 
   const post = (body) => JSON.parse(g.Web.post({ parameter: {}, postData: { contents: body } }).getContent());
   const r = post(JSON.stringify({ a: 'app.boot', p: {}, t: '' }));
   assert.strictEqual(r.ok, true);
-  assert.ok('googleUrl' in r.data);
+  assert.ok('googleClientId' in r.data);
   const login = post(JSON.stringify({ a: 'auth.login', p: { email: 'c1@example.test', password: 'Passw0rd1' } }));
   assert.ok(login.ok && login.data.token);
   const home = post(JSON.stringify({ a: 'shop.home', p: {}, t: login.data.token }));
@@ -515,6 +515,43 @@ test('missing sheet columns are added automatically (no outage after a schema ch
   const st = J(g.Db.all('Stations'));
   assert.ok(st.length && st.every((s) => 'notes' in s));
   assert.ok(sh.data[0].indexOf('notes') >= 0, 'header re-added');
+});
+
+test('Google sign-in: ID token verified server-side; existing email needs its password; forged tokens rejected', () => {
+  const CID = 'test-client.apps.googleusercontent.com';
+  store.props.GOOGLE_CLIENT_ID = CID;
+  g.Config.reset();
+  let info;
+  const realFetch = g.UrlFetchApp;
+  g.UrlFetchApp = { fetch: (url) => {
+    assert.ok(url.indexOf('https://oauth2.googleapis.com/tokeninfo?id_token=') === 0);
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify(info) };
+  } };
+  const tok = 'aaa.bbb.ccc';
+  const base = { aud: CID, iss: 'https://accounts.google.com', exp: String(Math.floor(g.Time.now() / 1000) + 600), email_verified: 'true' };
+  try {
+    assert.strictEqual(ok('app.boot').googleClientId, CID);
+    info = Object.assign({}, base, { sub: 'g-1', email: 'newgoogle@example.test', name: 'לקוח גוגל' });
+    const r = ok('auth.googleIdToken', { credential: tok });
+    assert.ok(r.token && r.user.email === 'newgoogle@example.test' && r.user.hasGoogle);
+    assert.ok(ok('auth.googleIdToken', { credential: tok }).token, 'second sign-in finds the linked account');
+    info = Object.assign({}, base, { sub: 'g-2', email: 'c2@example.test' });
+    const link = ok('auth.googleIdToken', { credential: tok });
+    assert.ok(link.linkToken && !link.token, 'existing password account is not taken over');
+    fails('auth.linkGoogle', { linkToken: link.linkToken, password: 'wrong-pass1' }, null, 'INVALID_LOGIN');
+    assert.ok(ok('auth.linkGoogle', { linkToken: link.linkToken, password: 'Passw0rd2' }).token);
+    info = Object.assign({}, base, { sub: 'g-3', email: 'x@example.test', aud: 'someone-else.apps.googleusercontent.com' });
+    fails('auth.googleIdToken', { credential: tok }, null, 'GOOGLE');
+    info = Object.assign({}, base, { sub: 'g-4', email: 'y@example.test', email_verified: 'false' });
+    fails('auth.googleIdToken', { credential: tok }, null, 'GOOGLE');
+    info = Object.assign({}, base, { sub: 'g-5', email: 'z@example.test', exp: '1' });
+    fails('auth.googleIdToken', { credential: tok }, null, 'GOOGLE');
+    fails('auth.googleIdToken', { credential: 'not-a-jwt' }, null, 'GOOGLE');
+  } finally {
+    g.UrlFetchApp = realFetch;
+    delete store.props.GOOGLE_CLIENT_ID;
+    g.Config.reset();
+  }
 });
 
 console.log(results.join('\n'));

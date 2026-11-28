@@ -79,7 +79,7 @@ async function main() {
     // ---- מסך כניסה ----
     await nav(BASE);
     await waitFor(hasText('שכחתי סיסמה'), 'login page');
-    ok('login page with tabs and Google button: ' + (await ev('!!document.querySelector(".seg") && !!document.querySelector(".btn-google")')));
+    ok('login page with tabs and Google button: ' + (await ev('!!document.querySelector(".seg") && !!document.querySelector("#gbtn")')));
     await shot('00-login');
     await clickText('הרשמה');
     await waitFor(hasText('אימות סיסמה'), 'register tab');

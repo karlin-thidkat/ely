@@ -22,7 +22,7 @@ var Api = (function () {
       termsUrl: Settings.get('termsUrl'),
       accessibilityUrl: Settings.get('accessibilityUrl'),
       googleEnabled: Auth.googleEnabled(),
-      googleUrl: Auth.googleAuthUrl(),
+      googleClientId: Auth.googleClientId(),
       env: Config.env(),
       mockPayments: (function () { try { return Config.cardcomMode() === 'mock'; } catch (e) { return false; } })()
     };
@@ -33,13 +33,14 @@ var Api = (function () {
   route('auth.requestReset', 'public', true, function (ctx, p) { return Auth.requestReset(p); });
   route('auth.resetPassword', 'public', true, function (ctx, p) { return Auth.resetPassword(p); });
   route('auth.linkGoogle', 'public', true, function (ctx, p) { return Auth.linkGoogle(p); });
-  route('auth.googleUrl', 'public', false, function () { return { url: Auth.googleAuthUrl() }; });
-  // חזרה מ-Google לאתר החיצוני: הקוד מאומת מול Google בצד השרת
-  route('auth.googleCallback', 'public', false, function (ctx, p) {
-    var identity = Auth.verifyGoogleCode(Util.str(p.code, 2048), Util.str(p.state, 128));
-    var res = Util.withLock(function () { return Auth.googleSignIn(identity); });
-    if (res.token) return { token: res.token, user: Auth.publicUser(Util.withLock(function () { return Auth.resolve(res.token); })) };
-    return { linkToken: res.linkToken, email: res.email };
+  // התחברות עם Google: הדפדפן שולח את אסימון הזהות שקיבל מ-Google, והשרת מאמת אותו מול Google
+  route('auth.googleIdToken', 'public', false, function (ctx, p) {
+    var identity = Auth.verifyGoogleIdToken(p.credential);
+    return Util.withLock(function () {
+      var res = Auth.googleSignIn(identity);
+      if (res.token) return { token: res.token, user: Auth.publicUser(Auth.resolve(res.token)) };
+      return { linkToken: res.linkToken, email: res.email };
+    });
   });
   route('mock.info', 'public', false, function (ctx, p) { return MockGateway.info(Util.str(p.lp, 64)); });
   route('mock.complete', 'public', false, function (ctx, p) {

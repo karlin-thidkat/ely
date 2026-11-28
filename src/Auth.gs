@@ -160,38 +160,25 @@ var Auth = (function () {
     return publicUser(c);
   }
 
-  // ---------- Google (OAuth 2.0 Authorization Code) – זיהוי והתחברות בלבד ----------
-  function googleEnabled() { return !!(Config.get('GOOGLE_CLIENT_ID') && Config.get('GOOGLE_CLIENT_SECRET')); }
+  // ---------- Google (Sign In With Google) – זיהוי והתחברות בלבד ----------
+  // הכפתור באתר מחזיר אסימון זהות (ID token) חתום ע"י Google, והשרת מאמת אותו מול Google.
+  // נדרש רק Client ID (ציבורי). אין סוד שנשמר במערכת.
+  function googleClientId() { return Config.get('GOOGLE_CLIENT_ID', ''); }
+  function googleEnabled() { return !!googleClientId(); }
 
-  function googleAuthUrl() {
-    if (!googleEnabled()) return '';
-    var state = Util.token();
-    cache().put('gst:' + state, '1', 1800);
-    return 'https://accounts.google.com/o/oauth2/v2/auth?response_type=code' +
-      '&client_id=' + encodeURIComponent(Config.get('GOOGLE_CLIENT_ID')) +
-      '&redirect_uri=' + encodeURIComponent(Config.frontendUrl()) +
-      '&scope=' + encodeURIComponent('openid email profile') +
-      '&state=' + state + '&prompt=select_account';
-  }
-
-  /** מאמת את קוד ה-OAuth מול Google בצד השרת. מחזיר פרטי זהות מאומתים. */
-  function verifyGoogleCode(code, state) {
-    Util.assert(state && cache().get('gst:' + state), 'GOOGLE', 'פג תוקף בקשת ההתחברות. נסו שוב.');
-    cache().remove('gst:' + state);
-    var tokenResp = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
-      method: 'post', muteHttpExceptions: true,
-      payload: {
-        code: code, client_id: Config.require('GOOGLE_CLIENT_ID'), client_secret: Config.require('GOOGLE_CLIENT_SECRET'),
-        redirect_uri: Config.frontendUrl(), grant_type: 'authorization_code'
-      }
-    });
-    var tj = JSON.parse(tokenResp.getContentText() || '{}');
-    Util.assert(tokenResp.getResponseCode() === 200 && tj.id_token, 'GOOGLE', 'ההתחברות עם Google נכשלה');
-    var info = JSON.parse(UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(tj.id_token), { muteHttpExceptions: true }).getContentText() || '{}');
-    Util.assert(info.aud === Config.get('GOOGLE_CLIENT_ID'), 'GOOGLE', 'אסימון Google לא תקין');
+  /** מאמת אסימון זהות של Google בצד השרת. מחזיר פרטי זהות מאומתים. */
+  function verifyGoogleIdToken(idToken) {
+    Util.assert(googleEnabled(), 'GOOGLE', 'התחברות עם Google אינה מוגדרת');
+    idToken = Util.str(idToken, 4096);
+    Util.assert(/^[\w-]+\.[\w-]+\.[\w-]+$/.test(idToken), 'GOOGLE', 'אסימון Google לא תקין');
+    var resp = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken), { muteHttpExceptions: true });
+    Util.assert(resp.getResponseCode() === 200, 'GOOGLE', 'ההתחברות עם Google נכשלה');
+    var info = JSON.parse(resp.getContentText() || '{}');
+    Util.assert(info.aud === googleClientId(), 'GOOGLE', 'אסימון Google לא תקין');
     Util.assert(info.iss === 'accounts.google.com' || info.iss === 'https://accounts.google.com', 'GOOGLE', 'אסימון Google לא תקין');
     Util.assert(Number(info.exp) * 1000 > Time.now(), 'GOOGLE', 'פג תוקף אסימון Google');
     Util.assert(String(info.email_verified) === 'true', 'GOOGLE', 'כתובת הדוא"ל בחשבון Google אינה מאומתת');
+    Util.assert(info.sub && info.email, 'GOOGLE', 'אסימון Google לא תקין');
     return { sub: String(info.sub), email: Util.normEmail(info.email), name: Util.str(info.name || info.email, 80) };
   }
 
@@ -256,7 +243,7 @@ var Auth = (function () {
   return {
     register: register, login: login, logout: logout, resolve: resolve, requestReset: requestReset,
     resetPassword: resetPassword, updateProfile: updateProfile, publicUser: publicUser,
-    googleEnabled: googleEnabled, googleAuthUrl: googleAuthUrl, verifyGoogleCode: verifyGoogleCode,
+    googleEnabled: googleEnabled, googleClientId: googleClientId, verifyGoogleIdToken: verifyGoogleIdToken,
     googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
     _hashPassword: hashPassword
   };

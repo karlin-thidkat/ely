@@ -25,15 +25,7 @@ var Web = (function () {
     var p = e.parameter || {};
     var boot = { page: '', params: {} };
     try {
-      if (p.code && p.state) {
-        // חזרה מ-Google OAuth – אימות הקוד מול Google בצד השרת
-        var identity = Auth.verifyGoogleCode(String(p.code), String(p.state));
-        var res = Util.withLock(function () { return Auth.googleSignIn(identity); });
-        if (res.token) boot.sessionToken = res.token;
-        else boot.googleLink = { linkToken: res.linkToken, email: res.email };
-      } else if (p.error && p.state) {
-        boot.flash = 'ההתחברות עם Google בוטלה';
-      } else if (p.page) {
+      if (p.page) {
         boot.page = String(p.page).replace(/[^a-z]/g, '').slice(0, 20);
         ['op', 'order', 'sale', 'f', 'lp'].forEach(function (k) {
           if (p[k]) boot.params[k] = String(p[k]).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 64);
@@ -43,7 +35,6 @@ var Web = (function () {
       boot.flash = (err && err.name === 'AppError') ? err.message : 'אירעה שגיאה';
     }
     boot.businessName = safe(function () { return Settings.get('businessName'); }, APP.NAME);
-    boot.googleUrl = safe(function () { return Auth.googleAuthUrl(); }, '');
     return { kind: 'app', boot: boot };
   }
 

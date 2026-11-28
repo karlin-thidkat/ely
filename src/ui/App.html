@@ -198,10 +198,6 @@
     '<path d="M4 12H104M156 12H256"/><path d="M4 9H96M164 9H256" stroke-width=".7"/>' +
     '<path d="M130 4c7 3 9 9 0 16c-9-7-7-13 0-16z" fill="currentColor" stroke="none"/>' +
     '<path d="M104 12c6-7 14-7 17 0M156 12c-6-7-14-7-17 0"/><circle cx="114" cy="15" r="2" fill="currentColor" stroke="none"/><circle cx="146" cy="15" r="2" fill="currentColor" stroke="none"/></svg>';
-  var GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>' +
-    '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>' +
-    '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>' +
-    '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
   var AUTH_VIEWS = { login: 1, register: 1, forgot: 1, linkGoogle: 1 };
 
   function appInfo() { return S.app || { businessName: BOOT.businessName }; }
@@ -230,9 +226,54 @@
     }
     return html + '<div class="card auth-card">' + inner + '</div></div>';
   }
-  function googleBtn(text) {
-    if (!BOOT.googleUrl) return '';
-    return '<div class="or">או</div><a class="btn-google" href="' + esc(BOOT.googleUrl) + '" target="_top">' + GOOGLE_G + '<span>' + esc(text) + '</span></a>';
+  // ---------------- התחברות עם Google (Sign In With Google) ----------------
+  // הכפתור הרשמי של Google. Google מחזירה אסימון זהות חתום, והשרת מאמת אותו מולה. אין סוד בצד הלקוח.
+  var gisLoading = null, gisReady = false;
+  function googleBtn(kind) {
+    var a = appInfo();
+    if (!a.googleClientId || !window.API_URL) return '';
+    setTimeout(function () { mountGoogle(kind); }, 0);
+    return '<div class="or">או</div><div class="gbtn-wrap" id="gbtn"></div>';
+  }
+  function loadGis() {
+    if (window.google && window.google.accounts && window.google.accounts.id) return Promise.resolve();
+    if (!gisLoading) {
+      gisLoading = new Promise(function (resolve, reject) {
+        var sc = document.createElement('script');
+        sc.src = 'https://accounts.google.com/gsi/client';
+        sc.async = true;
+        sc.onload = resolve;
+        sc.onerror = function () { gisLoading = null; reject(); };
+        document.head.appendChild(sc);
+      });
+    }
+    return gisLoading;
+  }
+  function mountGoogle(kind) {
+    if (!$('gbtn')) return;
+    loadGis().then(function () {
+      if (!gisReady) {
+        google.accounts.id.initialize({ client_id: appInfo().googleClientId, callback: onGoogleCredential, ux_mode: 'popup', itp_support: true });
+        gisReady = true;
+      }
+      var el = $('gbtn');
+      if (!el) return;
+      google.accounts.id.renderButton(el, {
+        type: 'standard', theme: 'outline', size: 'large', shape: 'pill', logo_alignment: 'left', locale: 'he',
+        text: kind === 'signup' ? 'signup_with' : 'signin_with', width: Math.max(200, Math.min(400, el.clientWidth || 360))
+      });
+    }, function () {
+      var el = $('gbtn');
+      if (el) el.innerHTML = '<p class="small muted">לא ניתן לטעון כרגע את ההתחברות עם Google.</p>';
+    });
+  }
+  function onGoogleCredential(resp) {
+    loading('מתחברים עם Google…');
+    call('auth.googleIdToken', { credential: resp && resp.credential }).then(function (r) {
+      if (r.token) return afterAuth(r);
+      BOOT.googleLink = { linkToken: r.linkToken, email: r.email };
+      go('linkGoogle');
+    }).catch(function (e) { fail(e); go('login', S.params); });
   }
 
   VIEWS.login = function () {
@@ -241,7 +282,7 @@
       fieldHtml({ name: 'password', label: 'סיסמה', type: 'password', required: true, autocomplete: 'current-password' }) +
       '<button class="btn primary block" type="submit">כניסה</button></form>' +
       '<div class="auth-links"><a href="#" data-a="nav" data-v="forgot">שכחתי סיסמה</a></div>' +
-      googleBtn('התחברות עם Google')));
+      googleBtn('signin')));
   };
   A.login = function (f, d) { return call('auth.login', d).then(afterAuth); };
 
@@ -254,7 +295,7 @@
       fieldHtml({ name: 'password', label: 'סיסמה', type: 'password', required: true, autocomplete: 'new-password', hint: '8 תווים לפחות, אותיות וספרות' }) +
       fieldHtml({ name: 'password2', label: 'אימות סיסמה', type: 'password', required: true, autocomplete: 'new-password' }) +
       '<button class="btn primary block" type="submit">הרשמה</button></form>' +
-      googleBtn('הרשמה עם Google')));
+      googleBtn('signup')));
   };
   A.register = function (f, d) {
     if (d.password !== d.password2) return Promise.reject({ message: 'הסיסמאות אינן תואמות' });
@@ -1094,36 +1135,16 @@
       var v = q.get(k);
       if (v) params[k] = v.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 64);
     });
-    return {
-      page: (q.get('page') || '').replace(/[^a-z]/g, '').slice(0, 20), params: params,
-      code: q.get('code') || '', state: q.get('state') || '', oauthError: q.get('error') || ''
-    };
-  }
-  function cleanUrl() {
-    try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ }
-  }
-  /** חזרה מ-Google: הקוד מאומת בשרת, ואז מסירים אותו מהכתובת. */
-  function googleReturn() {
-    if (BOOT.oauthError) { cleanUrl(); BOOT.flash = 'ההתחברות עם Google בוטלה'; return Promise.resolve(); }
-    if (!BOOT.code || !BOOT.state) return Promise.resolve();
-    var code = BOOT.code, state = BOOT.state;
-    BOOT.code = BOOT.state = '';
-    cleanUrl();
-    loading('מתחברים עם Google…');
-    return call('auth.googleCallback', { code: code, state: state }).then(function (r) {
-      if (r.token) setToken(r.token);
-      else BOOT.googleLink = { linkToken: r.linkToken, email: r.email };
-    }, function (e) { BOOT.flash = (e && e.message) || 'ההתחברות עם Google נכשלה'; });
+    return { page: (q.get('page') || '').replace(/[^a-z]/g, '').slice(0, 20), params: params };
   }
   function start() {
     if (window.API_URL && !window.BOOT) BOOT = window.BOOT = bootFromUrl();
     renderBrand();
     if (BOOT.sessionToken) setToken(BOOT.sessionToken);
     if (BOOT.page === 'mockpay') return go('mockpay', BOOT.params);
-    googleReturn().then(function () { return call('app.boot'); }).then(function (b) {
+    call('app.boot').then(function (b) {
       S.user = b.user; S.app = b;
       BOOT.businessName = b.businessName;
-      BOOT.googleUrl = b.googleUrl || BOOT.googleUrl || '';
       renderBrand();
       document.title = b.businessName || document.title;
     }, function () {}).then(function () {

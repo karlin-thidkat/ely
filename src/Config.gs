@@ -11,7 +11,7 @@
  *   ADMIN_EMAILS         רשימת כתובות מנהלים מופרדת בפסיקים
  *   PASSWORD_PEPPER      נוצר ע"י setup()
  *   WEBHOOK_SECRET       נוצר ע"י setup()
- *   GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET  להתחברות עם Google (OAuth Web client)
+ *   GOOGLE_CLIENT_ID     להתחברות עם Google (Client ID ציבורי, ללא סוד)
  *   CARDCOM_MODE         mock | sandbox | production   (ברירת מחדל mock)
  *   CARDCOM_TERMINAL / CARDCOM_API_NAME / CARDCOM_API_PASSWORD
  *   CARDCOM_API_BASE     ברירת מחדל https://secure.cardcom.solutions/api/v11

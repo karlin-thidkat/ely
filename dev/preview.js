@@ -25,7 +25,7 @@ const g = load({
   props: {
     ENV: 'dev', ADMIN_EMAILS: 'admin@example.test', WEBAPP_URL: API, FRONTEND_URL: ORIGIN + '/',
     // ערכי דמה כדי שכפתור Google יוצג בתצוגה (ההתחברות עצמה לא תעבוד מקומית)
-    GOOGLE_CLIENT_ID: 'preview-client-id', GOOGLE_CLIENT_SECRET: 'preview-only'
+    GOOGLE_CLIENT_ID: 'preview-client-id.apps.googleusercontent.com'
   }
 });
 g.setup();
