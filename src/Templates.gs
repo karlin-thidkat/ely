@@ -16,11 +16,7 @@ var Templates = (function () {
   function button(href, text) {
     return '<p><a href="' + e(href) + '" style="display:inline-block;background:#b45309;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">' + e(text) + '</a></p>';
   }
-  function link(page, params) {
-    var url = Config.webAppUrl() + '?page=' + encodeURIComponent(page);
-    Object.keys(params || {}).forEach(function (k) { url += '&' + k + '=' + encodeURIComponent(params[k]); });
-    return url;
-  }
+  function link(page, params) { return Config.appLink(page, params); }
   function linesTable(calc) {
     if (!calc || !calc.lines.length) return '';
     var rows = calc.lines.map(function (l) {

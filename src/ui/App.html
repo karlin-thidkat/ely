@@ -4,7 +4,7 @@
   var BOOT = window.BOOT || {};
   var S = { user: null, view: '', params: {}, ctx: {}, mem: '' };
   var VIEWS = {}, A = {}, CH = {};
-  var PUBLIC = { login: 1, register: 1, forgot: 1, linkGoogle: 1 };
+  var PUBLIC = { login: 1, register: 1, forgot: 1, linkGoogle: 1, mockpay: 1 };
   var TOKEN_KEY = 'poultry_session';
 
   // ---------------- עזרים ----------------
@@ -28,18 +28,31 @@
     try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
   }
 
-  function call(action, payload) {
+  /**
+   * ערוץ התקשורת לשרת:
+   * - אתר חיצוני (window.API_URL): POST מסוג text/plain ללא עוגיות לכתובת ה-/exec של Apps Script.
+   *   כך האתר לא תלוי בחשבונות ה-Google שמחוברים בדפדפן.
+   * - דף שמוגש מ-Apps Script עצמו: google.script.run.
+   */
+  function transport(action, payload, token) {
+    if (window.API_URL) {
+      return fetch(window.API_URL, {
+        method: 'POST', credentials: 'omit', redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ a: action, p: payload, t: token })
+      }).then(function (r) { return r.json(); });
+    }
     return new Promise(function (resolve, reject) {
-      google.script.run
-        .withSuccessHandler(function (r) {
-          if (r && r.ok) return resolve(r.data);
-          var err = (r && r.error) || { code: 'SERVER', message: 'שגיאה' };
-          if (err.code === 'AUTH' && S.user) { setToken(''); S.user = null; renderNav(); go('login'); }
-          reject(err);
-        })
-        .withFailureHandler(function () { reject({ code: 'NETWORK', message: 'תקלת תקשורת. נסו שוב.' }); })
-        .api(action, payload || {}, getToken());
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).api(action, payload, token);
     });
+  }
+  function call(action, payload) {
+    return transport(action, payload || {}, getToken()).then(function (r) {
+      if (r && r.ok) return r.data;
+      var err = (r && r.error) || { code: 'SERVER', message: 'שגיאה' };
+      if (err.code === 'AUTH' && S.user) { setToken(''); S.user = null; renderNav(); go('login'); }
+      throw err;
+    }, function () { throw { code: 'NETWORK', message: 'תקלת תקשורת. נסו שוב.' }; });
   }
 
   function toast(msg, bad) {
@@ -129,6 +142,7 @@
   function go(view, params) {
     S.view = view; S.params = params || {}; S.ctx = {};
     if (!S.user && !PUBLIC[view]) { S.view = 'login'; }
+    document.body.classList.toggle('is-auth', !!AUTH_VIEWS[S.view]);
     renderNav();
     loading();
     window.scrollTo(0, 0);
@@ -179,27 +193,68 @@
   A.logout = function () { call('auth.logout').catch(function () {}).then(function () { setToken(''); S.user = null; go('login'); }); };
   function navAttr(view, params) { return 'data-a="nav" data-v="' + view + '" data-p="' + esc(JSON.stringify(params || {})) + '"'; }
 
+  // ---------------- מיתוג, כותרת ותחתית ----------------
+  var ORN = '<svg class="orn" viewBox="0 0 260 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4">' +
+    '<path d="M4 12H104M156 12H256"/><path d="M4 9H96M164 9H256" stroke-width=".7"/>' +
+    '<path d="M130 4c7 3 9 9 0 16c-9-7-7-13 0-16z" fill="currentColor" stroke="none"/>' +
+    '<path d="M104 12c6-7 14-7 17 0M156 12c-6-7-14-7-17 0"/><circle cx="114" cy="15" r="2" fill="currentColor" stroke="none"/><circle cx="146" cy="15" r="2" fill="currentColor" stroke="none"/></svg>';
+  var GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>' +
+    '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>' +
+    '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>' +
+    '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+  var AUTH_VIEWS = { login: 1, register: 1, forgot: 1, linkGoogle: 1 };
+
+  function appInfo() { return S.app || { businessName: BOOT.businessName }; }
+  function logoImg(cls) { return window.LOGO_URL ? '<img class="' + (cls || '') + '" src="' + esc(window.LOGO_URL) + '" alt="">' : ''; }
+  function renderBrand() {
+    var a = appInfo();
+    $('brand').innerHTML = logoImg() + '<span><span class="brand-name">' + esc(a.businessName || '') + '</span>' +
+      (a.subtitle ? '<span class="brand-sub" style="display:block">' + esc(a.subtitle) + '</span>' : '') + '</span>';
+    var links = [];
+    if (a.termsUrl) links.push('<a href="' + esc(a.termsUrl) + '" target="_blank" rel="noopener">תנאי הזמנה ופרטיות</a>');
+    if (a.accessibilityUrl) links.push('<a href="' + esc(a.accessibilityUrl) + '" target="_blank" rel="noopener">הצהרת נגישות</a>');
+    $('footer').innerHTML = (a.footerText ? '<div>' + esc(a.footerText) + '</div>' : '') + (links.length ? '<div style="margin-top:6px">' + links.join('') + '</div>' : '');
+    $('footer').classList.toggle('hidden', !a.footerText && !links.length);
+  }
+
   // ---------------- כניסה והרשמה ----------------
+  function authLayout(tab, inner) {
+    var a = appInfo();
+    var html = '<div class="auth"><div class="auth-hero">' + logoImg() + '<h1>' + esc(a.businessName || 'מכירת עופות') + '</h1>' +
+      (a.subtitle ? '<p class="tagline">' + esc(a.subtitle) + '</p>' : '') + ORN + '</div>';
+    if (a.mockPayments) html += '<div class="note demo-note">סביבת בדיקות: התשלומים מדומים ואין חיוב אמיתי.</div>';
+    if (tab) {
+      html += '<div class="seg" role="tablist">' +
+        '<button role="tab" aria-selected="' + (tab === 'login') + '" class="' + (tab === 'login' ? 'on' : '') + '" ' + navAttr('login', { next: S.params.next }) + '>כניסה</button>' +
+        '<button role="tab" aria-selected="' + (tab === 'register') + '" class="' + (tab === 'register' ? 'on' : '') + '" ' + navAttr('register', { next: S.params.next }) + '>הרשמה</button></div>';
+    }
+    return html + '<div class="card auth-card">' + inner + '</div></div>';
+  }
+  function googleBtn(text) {
+    if (!BOOT.googleUrl) return '';
+    return '<div class="or">או</div><a class="btn-google" href="' + esc(BOOT.googleUrl) + '" target="_top">' + GOOGLE_G + '<span>' + esc(text) + '</span></a>';
+  }
+
   VIEWS.login = function () {
-    setMain('<div class="card form"><h1>כניסה</h1>' +
-      '<form data-submit="login">' + fieldHtml({ name: 'email', label: 'דוא"ל', type: 'email', required: true, autocomplete: 'email' }) +
+    setMain(authLayout('login',
+      '<form data-submit="login">' + fieldHtml({ name: 'email', label: 'מייל', type: 'email', required: true, autocomplete: 'email' }) +
       fieldHtml({ name: 'password', label: 'סיסמה', type: 'password', required: true, autocomplete: 'current-password' }) +
-      '<p><button class="btn primary" type="submit">כניסה</button></p></form>' +
-      (BOOT.googleUrl ? '<p><a class="btn" href="' + esc(BOOT.googleUrl) + '" target="_top">כניסה עם Google</a></p>' : '') +
-      '<p><a href="#" ' + navAttr('register', { next: S.params.next }) + '>הרשמה</a> · <a href="#" data-a="nav" data-v="forgot">שכחתי סיסמה</a></p></div>');
+      '<button class="btn primary block" type="submit">כניסה</button></form>' +
+      '<div class="auth-links"><a href="#" data-a="nav" data-v="forgot">שכחתי סיסמה</a></div>' +
+      googleBtn('התחברות עם Google')));
   };
   A.login = function (f, d) { return call('auth.login', d).then(afterAuth); };
 
   VIEWS.register = function () {
-    setMain('<div class="card form"><h1>הרשמה</h1><form data-submit="register">' +
+    setMain(authLayout('register',
+      '<form data-submit="register">' +
       fieldHtml({ name: 'name', label: 'שם מלא', required: true, autocomplete: 'name' }) +
-      fieldHtml({ name: 'email', label: 'דוא"ל', type: 'email', required: true, autocomplete: 'email' }) +
+      fieldHtml({ name: 'email', label: 'מייל', type: 'email', required: true, autocomplete: 'email' }) +
       fieldHtml({ name: 'phone', label: 'טלפון', type: 'tel', autocomplete: 'tel' }) +
-      fieldHtml({ name: 'password', label: 'סיסמה (8 תווים לפחות, אותיות וספרות)', type: 'password', required: true, autocomplete: 'new-password' }) +
+      fieldHtml({ name: 'password', label: 'סיסמה', type: 'password', required: true, autocomplete: 'new-password', hint: '8 תווים לפחות, אותיות וספרות' }) +
       fieldHtml({ name: 'password2', label: 'אימות סיסמה', type: 'password', required: true, autocomplete: 'new-password' }) +
-      '<p><button class="btn primary" type="submit">הרשמה</button></p></form>' +
-      (BOOT.googleUrl ? '<p><a class="btn" href="' + esc(BOOT.googleUrl) + '" target="_top">הרשמה עם Google</a></p>' : '') +
-      '<p><a href="#" data-a="nav" data-v="login">כבר יש לי חשבון</a></p></div>');
+      '<button class="btn primary block" type="submit">הרשמה</button></form>' +
+      googleBtn('הרשמה עם Google')));
   };
   A.register = function (f, d) {
     if (d.password !== d.password2) return Promise.reject({ message: 'הסיסמאות אינן תואמות' });
@@ -207,10 +262,10 @@
   };
 
   VIEWS.forgot = function () {
-    setMain('<div class="card form"><h1>שחזור סיסמה</h1><div id="fg">' +
-      '<form data-submit="forgot1">' + fieldHtml({ name: 'email', label: 'דוא"ל', type: 'email', required: true }) +
-      '<p><button class="btn primary" type="submit">שליחת קוד</button></p></form></div>' +
-      '<p><a href="#" data-a="nav" data-v="login">חזרה לכניסה</a></p></div>');
+    setMain(authLayout(null, '<h2 style="margin-top:0">שחזור סיסמה</h2><div id="fg">' +
+      '<form data-submit="forgot1">' + fieldHtml({ name: 'email', label: 'מייל', type: 'email', required: true }) +
+      '<button class="btn primary block" type="submit">שליחת קוד</button></form></div>' +
+      '<div class="auth-links"><a href="#" data-a="nav" data-v="login">חזרה לכניסה</a></div>'));
   };
   A.forgot1 = function (f, d) {
     return call('auth.requestReset', d).then(function (r) {
@@ -218,7 +273,7 @@
       $('fg').innerHTML = '<p class="note">' + esc(r.message) + '</p><form data-submit="forgot2">' +
         fieldHtml({ name: 'code', label: 'קוד בן 6 ספרות', required: true, autocomplete: 'one-time-code' }) +
         fieldHtml({ name: 'newPassword', label: 'סיסמה חדשה', type: 'password', required: true, autocomplete: 'new-password' }) +
-        '<p><button class="btn primary" type="submit">עדכון סיסמה</button></p></form>';
+        '<button class="btn primary block" type="submit">עדכון סיסמה</button></form>';
     });
   };
   A.forgot2 = function (f, d) {
@@ -228,11 +283,11 @@
 
   VIEWS.linkGoogle = function () {
     var g = BOOT.googleLink || {};
-    setMain('<div class="card form"><h1>קישור חשבון Google</h1><p>כבר קיים חשבון עם הכתובת <b class="ltr">' + esc(g.email) +
+    setMain(authLayout(null, '<h2 style="margin-top:0">קישור חשבון Google</h2><p>כבר קיים חשבון עם הכתובת <b class="ltr">' + esc(g.email) +
       '</b>. כדי לקשר אליו את חשבון ה-Google, יש להזין את הסיסמה של החשבון הקיים (פעם אחת בלבד).</p>' +
       '<form data-submit="linkGoogle">' + fieldHtml({ name: 'password', label: 'סיסמה', type: 'password', required: true }) +
-      '<p><button class="btn primary" type="submit">קישור והתחברות</button></p></form>' +
-      '<p><a href="#" data-a="nav" data-v="forgot">שכחתי סיסמה</a></p></div>');
+      '<button class="btn primary block" type="submit">קישור והתחברות</button></form>' +
+      '<div class="auth-links"><a href="#" data-a="nav" data-v="forgot">שכחתי סיסמה</a></div>'));
   };
   A.linkGoogle = function (f, d) {
     return call('auth.linkGoogle', { linkToken: (BOOT.googleLink || {}).linkToken, password: d.password }).then(function (r) {
@@ -331,21 +386,22 @@
       }
       return setMain(html);
     }
-    html += '<div class="card"><div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון</th><th>מחיר לק"ג</th><th class="hide-sm">משוער לקרטון</th><th>כמות קרטונים</th></tr></thead><tbody>' +
-      d.products.map(function (p) {
-        var q = S.ctx.cart[p.id] || 0;
-        return '<tr><td><b>' + esc(p.name) + '</b>' + (p.description ? '<div class="small muted">' + esc(p.description) + '</div>' : '') +
-          (!p.active ? '<div class="small" style="color:var(--bad)">לא זמין להזמנה חדשה</div>' : '') + '</td>' +
-          '<td>' + esc(p.cartonTypeName) + '<div class="small muted">משקל מרבי לקרטון: <b>' + kg(p.maxWeightKg) + '</b></div></td>' +
-          '<td>' + money(p.pricePerKg) + '</td><td class="hide-sm">' + money(r2(p.estWeightKg * p.pricePerKg)) + '</td>' +
-          '<td><div class="stepper"><button data-a="qty" data-id="' + p.id + '" data-d="-1" aria-label="הפחתה">−</button>' +
-          '<input type="number" min="0" max="' + d.maxCartonsPerProduct + '" value="' + q + '" data-ch="qty" data-id="' + p.id + '" aria-label="כמות">' +
-          '<button data-a="qty" data-id="' + p.id + '" data-d="1" aria-label="הוספה"' + (!p.active ? ' disabled' : '') + '>+</button></div></td></tr>';
-      }).join('') + '</tbody></table></div>';
-    html += '<label>תחנת חלוקה</label><select data-ch="station" style="max-width:420px"><option value="">— בחירת תחנה —</option>' +
-      d.stations.map(function (st) { return '<option value="' + st.id + '"' + (st.id === S.ctx.stationId ? ' selected' : '') + '>' + esc(st.name) + (st.address ? ' – ' + esc(st.address) : '') + '</option>'; }).join('') + '</select></div>';
+    var groups = [], byCat = {};
+    d.products.forEach(function (p) {
+      var c = p.category || '';
+      if (!byCat[c]) { byCat[c] = []; groups.push(c); }
+      byCat[c].push(p);
+    });
+    html += stepHead(1, 'בחרו את המוצרים') + groups.map(function (c) {
+      return (c ? '<div class="cat">' + esc(c) + '</div>' : '') + '<div class="pgrid">' + byCat[c].map(productCard).join('') + '</div>';
+    }).join('');
+    html += stepHead(2, 'בחרו תחנת חלוקה') + '<div class="opts">' + d.stations.map(function (st) {
+      var on = st.id === S.ctx.stationId;
+      return '<label class="opt' + (on ? ' on' : '') + '"><input type="radio" name="station" value="' + esc(st.id) + '" data-ch="station"' + (on ? ' checked' : '') + '>' +
+        '<span><b>' + esc(st.name) + '</b>' + (st.address ? '<span class="small muted">' + esc(st.address) + '</span>' : '') + '</span></label>';
+    }).join('') + '</div>';
     var c = clientCalc();
-    html += '<div class="card"><div class="totals">' +
+    html += stepHead(3, 'סיכום ואישור') + '<div class="card" id="summary"><div class="totals">' +
       '<div><span>קרטונים</span><span>' + c.cartons + '</span></div>' +
       (c.fee ? '<div><span>דמי הזמנה</span><span>' + money(c.fee) + '</span></div>' : '') +
       '<div class="big"><span>סכום משוער</span><span>' + money(c.est) + '</span></div>' +
@@ -361,12 +417,29 @@
         '<button class="btn danger right" data-a="cancelOrder">ביטול ההזמנה</button>';
     }
     html += '</div></div>';
+    html += '<div class="cartbar"><div class="in"><div><div class="small muted">' + c.cartons + ' קרטונים · סכום משוער</div>' +
+      '<div class="sum">' + money(c.est) + '</div></div><button class="btn primary" data-a="toSummary">לסיכום ואישור</button></div></div>';
     if (o && o.status === 'CONFIRMED') {
       html += '<div class="card"><h3>ההזמנה המאושרת כעת</h3>' + linesTable(o.confirmed.lines) +
         '<p class="small">תחנה: ' + esc(o.confirmedStationName) + ' · מסגרת שנתפסה: ' + money(o.holdTotal) + ' · אושרה: ' + esc(o.confirmedAtText) + '</p></div>';
     }
     setMain(html);
   }
+  function stepHead(n, title) { return '<div class="step"><span class="num">' + n + '</span><h2>' + esc(title) + '</h2></div>'; }
+  function productCard(p) {
+    var q = S.ctx.cart[p.id] || 0, max = S.ctx.d.maxCartonsPerProduct;
+    var perCarton = r2(p.maxWeightKg * p.pricePerKg);
+    return '<div class="pcard' + (q ? ' sel' : '') + (!p.active ? ' off' : '') + '">' +
+      '<div class="pcard-top"><span class="picon" aria-hidden="true">' + esc(p.icon || '🍗') + '</span>' +
+      '<span class="pill">' + money(p.pricePerKg) + ' / ק"ג · עד ' + money(perCarton) + ' לקרטון</span></div>' +
+      '<h3>' + esc(p.name) + '</h3>' +
+      '<div class="desc">' + esc(p.cartonTypeName || 'קרטון') + ' · משקל מרבי ' + kg(p.maxWeightKg) + (p.description ? ' · ' + esc(p.description) : '') +
+      (!p.active ? '<br><span style="color:var(--bad)">לא זמין להזמנה חדשה</span>' : '') + '</div>' +
+      '<div class="pcard-qty"><button class="round plus" data-a="qty" data-id="' + p.id + '" data-d="1" aria-label="הוספת קרטון ' + esc(p.name) + '"' + (!p.active || q >= max ? ' disabled' : '') + '>+</button>' +
+      '<span class="qty"><input type="number" min="0" max="' + max + '" value="' + q + '" data-ch="qty" data-id="' + p.id + '" aria-label="כמות קרטונים ' + esc(p.name) + '"> קרטון</span>' +
+      '<button class="round minus" data-a="qty" data-id="' + p.id + '" data-d="-1" aria-label="הפחתת קרטון ' + esc(p.name) + '"' + (q ? '' : ' disabled') + '>−</button></div></div>';
+  }
+  A.toSummary = function () { var el = $('summary'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
   function linesTable(lines) {
     if (!lines || !lines.length) return '<p class="muted">אין פריטים</p>';
     return '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטונים</th><th>מחיר לק"ג</th><th>משקל מרבי</th><th>סכום משוער</th></tr></thead><tbody>' +
@@ -388,7 +461,7 @@
   }
   A.qty = function (el) { var id = el.getAttribute('data-id'); setQty(id, (S.ctx.cart[id] || 0) + Number(el.getAttribute('data-d'))); };
   CH.qty = function (el) { setQty(el.getAttribute('data-id'), el.value); };
-  CH.station = function (el) { S.ctx.stationId = el.value; scheduleSave(); };
+  CH.station = function (el) { S.ctx.stationId = el.value; renderSale(); scheduleSave(); };
   function scheduleSave() {
     S.ctx.dirty = true;
     var st = $('save-state'); if (st) st.textContent = 'שומר…';
@@ -657,7 +730,9 @@
     var p = find(S.ctx.catalog.products, el.getAttribute('data-id'));
     formModal({ title: p.id ? 'עריכת מוצר' : 'מוצר חדש', fields: [
       { name: 'name', label: 'שם', value: p.name, required: true },
-      { name: 'description', label: 'תיאור', value: p.description },
+      { name: 'description', label: 'תיאור (למשל: מכיל 8 מגשים)', value: p.description },
+      { name: 'category', label: 'קטגוריה (למשל: עוף שלם ומפורק)', value: p.category },
+      { name: 'icon', label: 'אייקון (אימוג׳י, לא חובה)', value: p.icon },
       { name: 'cartonTypeId', label: 'סוג קרטון', type: 'select', value: p.cartonTypeId, options: S.ctx.catalog.cartonTypes.map(function (t) { return { value: t.id, label: t.name + ' (עד ' + t.maxWeightKg + ' ק"ג)' }; }) },
       { name: 'pricePerKg', label: 'מחיר לק"ג (₪)', type: 'number', step: '0.01', min: 0, value: p.pricePerKg, required: true },
       { name: 'sortOrder', label: 'סדר הצגה', type: 'number', value: p.sortOrder || 0 },
@@ -685,7 +760,9 @@
   };
 
   var SETTING_FIELDS = [
-    ['businessName', 'שם העסק (מוצג באתר ובדוא"ל)', 'text'], ['mailFromName', 'שם השולח בדוא"ל', 'text'], ['replyTo', 'כתובת להשבה (Reply-To)', 'email'],
+    ['businessName', 'שם העסק / כותרת האתר', 'text'], ['subtitle', 'שורת משנה מתחת לכותרת', 'text'],
+    ['footerText', 'טקסט בתחתית האתר', 'text'], ['termsUrl', 'קישור לתנאי הזמנה ופרטיות (https://)', 'url'],
+    ['accessibilityUrl', 'קישור להצהרת נגישות (https://)', 'url'], ['mailFromName', 'שם השולח בדוא"ל', 'text'], ['replyTo', 'כתובת להשבה (Reply-To)', 'email'],
     ['adminAlertEmails', 'כתובות להתראות מנהל (מופרדות בפסיק)', 'text'], ['defaultOrderFee', 'דמי הזמנה ברירת מחדל (₪)', 'number'],
     ['maxCartonsPerProduct', 'כמות קרטונים מרבית למוצר בהזמנה', 'number'], ['morningReminderTime', 'שעת תזכורת בוקר לטיוטות', 'time'],
     ['closingReminderHoursBefore', 'תזכורת לפני סגירה – כמה שעות לפני (0 = ללא)', 'number'], ['weightsOpenTime', 'שעת פתיחת טבלאות משקלים (יום אחרי הסגירה)', 'time'],
@@ -710,7 +787,10 @@
       if (k.indexOf('t_') === 0) toggles[k.slice(2)] = d[k];
       else if (k.indexOf('s_') === 0) settings[k.slice(2)] = d[k];
     });
-    return call('admin.settings.save', { settings: settings, toggles: toggles }).then(function () { toast('ההגדרות נשמרו'); });
+    return call('admin.settings.save', { settings: settings, toggles: toggles }).then(function () {
+      toast('ההגדרות נשמרו');
+      return call('app.boot').then(function (b) { S.app = b; renderBrand(); });
+    });
   };
   A.backupNow = function (el) { busy(el, call('admin.backup.now')).then(function (r) { toast('נוצר גיבוי: ' + r.name); }); };
 
@@ -812,7 +892,7 @@
       '<div class="card table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון</th><th>משקל מרבי</th><th>מחיר לק"ג</th><th>פעיל</th><th></th></tr></thead><tbody>' +
       v.products.map(function (p) {
         var c = ct[p.saleCartonTypeId] || {};
-        return '<tr><td>' + esc(p.name) + '</td><td>' + esc(c.name) + '</td><td>' + kg(c.maxWeightKg) + '</td><td>' + money(p.pricePerKg) + '</td><td>' + (p.active ? '✓' : '—') + '</td>' +
+        return '<tr><td>' + esc((p.icon ? p.icon + ' ' : '') + p.name) + (p.category ? '<div class="small muted">' + esc(p.category) + '</div>' : '') + '</td><td>' + esc(c.name) + '</td><td>' + kg(c.maxWeightKg) + '</td><td>' + money(p.pricePerKg) + '</td><td>' + (p.active ? '✓' : '—') + '</td>' +
           '<td>' + (!locked ? '<button class="btn small" data-a="editSaleProd" data-id="' + p.id + '">עריכה</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>');
   };
@@ -820,7 +900,9 @@
     var v = S.ctx.v, p = find(v.products, el.getAttribute('data-id'));
     formModal({ title: p.id ? 'עריכת מוצר במכירה' : 'מוצר חדש במכירה', fields: [
       { name: 'name', label: 'שם', value: p.name, required: true },
-      { name: 'description', label: 'תיאור', value: p.description },
+      { name: 'description', label: 'תיאור (למשל: מכיל 8 מגשים)', value: p.description },
+      { name: 'category', label: 'קטגוריה (למשל: עוף שלם ומפורק)', value: p.category },
+      { name: 'icon', label: 'אייקון (אימוג׳י, לא חובה)', value: p.icon },
       { name: 'saleCartonTypeId', label: 'סוג קרטון', type: 'select', value: p.saleCartonTypeId, disabled: !!p.id && !v.canEditMaxWeight,
         options: v.cartonTypes.map(function (c) { return { value: c.id, label: c.name + ' (עד ' + c.maxWeightKg + ' ק"ג)' }; }) },
       { name: 'pricePerKg', label: 'מחיר לק"ג (₪)', type: 'number', step: '0.01', min: 0, value: p.pricePerKg, required: true },
@@ -982,11 +1064,69 @@
     });
   };
 
+  // ---------------- סימולטור תשלום (פיתוח בלבד) ----------------
+  VIEWS.mockpay = function (p) {
+    return call('mock.info', { lp: p.lp }).then(function (i) {
+      setMain('<div class="card form"><h1>דף תשלום מדומה</h1>' +
+        '<div class="note">סימולטור Cardcom לסביבת פיתוח. לא מתבצע חיוב אמיתי ולא נשמרים פרטי כרטיס.</div>' +
+        '<p>סוג פעולה: <b>' + (i.jType === '5' ? 'תפיסת מסגרת (J5) + יצירת Token' : 'בדיקת כרטיס (J2) + יצירת Token') + '</b></p>' +
+        '<p>סכום: <b>' + money(i.amount) + '</b></p>' +
+        '<label>כרטיס בדיקה</label><select id="card">' +
+        '<option value="4580000000000000">4580…0000 – מאושר</option>' +
+        '<option value="4000000000000002">4000…0002 – מאושר עכשיו, חיובים עתידיים ייכשלו</option>' +
+        '<option value="4000000000000069">4000…0069 – נדחה</option></select>' +
+        (i.status !== 'CREATED' ? '<p class="note">הדף כבר טופל (' + esc(i.status) + ').</p>' : '') +
+        '<p><button class="btn primary" id="pay" data-a="mockPay" data-lp="' + esc(p.lp) + '">אישור תשלום</button></p></div>');
+    });
+  };
+  A.mockPay = function (el) {
+    busy(el, call('mock.complete', { lp: el.getAttribute('data-lp'), card: $('card').value })).then(function (r) {
+      setMain('<div class="card form"><h1>' + (r.approved ? 'העסקה אושרה' : 'העסקה נדחתה') + '</h1>' +
+        '<p><a class="btn primary" href="' + esc(r.redirectUrl) + '" target="_top">חזרה לאתר</a></p></div>');
+    });
+  };
+
   // ---------------- אתחול ----------------
+  /** באתר חיצוני אין BOOT מהשרת – בונים אותו מכתובת הדף. */
+  function bootFromUrl() {
+    var q = new URLSearchParams(location.search), params = {};
+    ['op', 'order', 'sale', 'f', 'lp'].forEach(function (k) {
+      var v = q.get(k);
+      if (v) params[k] = v.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 64);
+    });
+    return {
+      page: (q.get('page') || '').replace(/[^a-z]/g, '').slice(0, 20), params: params,
+      code: q.get('code') || '', state: q.get('state') || '', oauthError: q.get('error') || ''
+    };
+  }
+  function cleanUrl() {
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ }
+  }
+  /** חזרה מ-Google: הקוד מאומת בשרת, ואז מסירים אותו מהכתובת. */
+  function googleReturn() {
+    if (BOOT.oauthError) { cleanUrl(); BOOT.flash = 'ההתחברות עם Google בוטלה'; return Promise.resolve(); }
+    if (!BOOT.code || !BOOT.state) return Promise.resolve();
+    var code = BOOT.code, state = BOOT.state;
+    BOOT.code = BOOT.state = '';
+    cleanUrl();
+    loading('מתחברים עם Google…');
+    return call('auth.googleCallback', { code: code, state: state }).then(function (r) {
+      if (r.token) setToken(r.token);
+      else BOOT.googleLink = { linkToken: r.linkToken, email: r.email };
+    }, function (e) { BOOT.flash = (e && e.message) || 'ההתחברות עם Google נכשלה'; });
+  }
   function start() {
-    $('brand').textContent = BOOT.businessName || '';
+    if (window.API_URL && !window.BOOT) BOOT = window.BOOT = bootFromUrl();
+    renderBrand();
     if (BOOT.sessionToken) setToken(BOOT.sessionToken);
-    call('app.boot').then(function (b) { S.user = b.user; S.app = b; }, function () {}).then(function () {
+    if (BOOT.page === 'mockpay') return go('mockpay', BOOT.params);
+    googleReturn().then(function () { return call('app.boot'); }).then(function (b) {
+      S.user = b.user; S.app = b;
+      BOOT.businessName = b.businessName;
+      BOOT.googleUrl = b.googleUrl || BOOT.googleUrl || '';
+      renderBrand();
+      document.title = b.businessName || document.title;
+    }, function () {}).then(function () {
       if (BOOT.flash) toast(BOOT.flash, true);
       if (BOOT.googleLink) return go('linkGoogle');
       if (!S.user) return go('login', { next: BOOT.page ? { page: BOOT.page, params: BOOT.params } : null });

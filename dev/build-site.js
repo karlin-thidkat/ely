@@ -1,0 +1,25 @@
+'use strict';
+/**
+ * בניית האתר הסטטי ל-site/index.html (משמש את GitHub Pages).
+ *   node dev/build-site.js
+ * כתובת השרת נלקחת מ-site.config.json (או ממשתנה הסביבה API_URL).
+ */
+const fs = require('fs');
+const path = require('path');
+const { buildSite } = require('./site');
+
+const root = path.join(__dirname, '..');
+const cfg = JSON.parse(fs.readFileSync(path.join(root, 'site.config.json'), 'utf8'));
+const apiUrl = process.env.API_URL || cfg.apiUrl;
+const out = path.join(root, 'site');
+fs.mkdirSync(out, { recursive: true });
+// לוגו ותמונות: כל מה שבתיקייה assets/ מועתק לאתר; assets/logo.png מוצג בכותרת ובמסך הכניסה
+const assets = path.join(root, 'assets');
+let logoUrl = '';
+if (fs.existsSync(assets)) {
+  fs.cpSync(assets, path.join(out, 'assets'), { recursive: true });
+  if (fs.existsSync(path.join(assets, 'logo.png'))) logoUrl = 'assets/logo.png';
+}
+fs.writeFileSync(path.join(out, 'index.html'), buildSite({ apiUrl, title: cfg.title, logoUrl }));
+fs.writeFileSync(path.join(out, '.nojekyll'), '');
+console.log('Built site/index.html → API ' + apiUrl);

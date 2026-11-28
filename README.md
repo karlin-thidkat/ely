@@ -33,13 +33,14 @@
 
 ```bash
 npm test                 # 34 בדיקות של הלוגיקה העסקית
-npm run preview          # האתר המלא בכתובת http://localhost:8787/exec
+npm run preview          # האתר המלא בכתובת http://localhost:8787/
 npm run ui-smoke         # (כשהתצוגה רצה) בדיקת ממשק בדפדפן מקצה לקצה
 ```
 
 בתצוגה המקומית:
 - משתמשי הדגמה: `admin@example.test` / `Admin1234` (מנהל), `customer@example.test` / `Demo1234` (לקוח).
 - הודעות דוא"ל שנשלחו מוצגות ב-`http://localhost:8787/mails`.
+- **שימו לב:** `clasp create` דורס את `src/appsscript.json` בברירת מחדל של Google. אחריו מריצים `git checkout -- src/appsscript.json`.
 - דף התשלום הוא סימולטור. כרטיסי בדיקה: `4580000000000000` מאושר; `4000000000000002` מאושר, אבל כל חיוב עתידי נכשל; `4000000000000069` נדחה.
 - הנתונים נשמרים בזיכרון ונמחקים בכל הפעלה.
 
@@ -52,12 +53,21 @@ npm run ui-smoke         # (כשהתצוגה רצה) בדיקת ממשק בדפ�
 3. העלאת הקוד: `npm run push`.
 4. בעורך Apps Script: **Project Settings → Script Properties** – הגדרת `ENV=dev` ו-`ADMIN_EMAILS` (כתובת המנהל).
 5. בעורך: הרצת `setup()` ואישור ההרשאות. הפונקציה יוצרת את קובץ ה-DB, את התיקיות, את הסודות הפנימיים ואת הטריגרים.
-6. **Deploy → New deployment → Web app**: ‏Execute as: *Me*, ‏Who has access: *Anyone*. את כתובת ה-`/exec` יש לשמור ב-Script Property בשם `WEBAPP_URL`.
+6. **Deploy → New deployment → Web app** (או `clasp deploy`; לעדכון אותה כתובת: `clasp deploy -i <deploymentId>`): ‏Execute as: *Me*, ‏Who has access: *Anyone*. את כתובת ה-`/exec` יש לשמור ב-Script Property בשם `WEBAPP_URL`.
 7. הרצת `checkConfig()` לבדיקת מצב ההגדרות (ערכי הסודות לא מוצגים).
 8. כניסה לאתר והרשמה עם כתובת המנהל.
 
+### האתר (GitHub Pages)
+הדפים מוגשים מ-GitHub Pages, והשרת נשאר ב-Apps Script. כך האתר לא נתקע כשהדפדפן מחובר לכמה חשבונות Google, ואין את הפס העליון של Google.
+1. ב-`site.config.json` מגדירים את כתובת ה-`/exec` של השרת (`apiUrl`).
+2. לוגו: שומרים קובץ PNG בנתיב `assets/logo.png`, והוא יוצג בכותרת ובמסך הכניסה.
+3. ב-GitHub: **Settings → Pages → Source: GitHub Actions**. מכאן כל דחיפה ל-`main` מריצה את הבדיקות ומפרסמת את האתר.
+4. ב-Script Properties מגדירים `FRONTEND_URL` לכתובת האתר.
+
+בנייה מקומית: `npm run build-site`, שיוצר את `site/index.html`.
+
 ### התחברות עם Google (אופציונלי)
-ב-Google Cloud Console יוצרים OAuth Client מסוג *Web application*. ב-Authorized redirect URI מגדירים את כתובת ה-`/exec` בדיוק. אחר כך מגדירים את `GOOGLE_CLIENT_ID` ואת `GOOGLE_CLIENT_SECRET` ב-Script Properties. בלי ההגדרות האלה הכפתור פשוט לא מוצג.
+ב-Google Cloud Console יוצרים OAuth Client מסוג *Web application*. ב-Authorized redirect URI מגדירים את כתובת האתר (`FRONTEND_URL`) בדיוק. אחר כך מגדירים את `GOOGLE_CLIENT_ID` ואת `GOOGLE_CLIENT_SECRET` ב-Script Properties. בלי ההגדרות האלה הכפתור פשוט לא מוצג.
 
 ### Script Properties
 
@@ -65,7 +75,8 @@ npm run ui-smoke         # (כשהתצוגה רצה) בדיקת ממשק בדפ�
 |---|---|
 | `ENV` | `dev` או `prod` |
 | `ADMIN_EMAILS` | כתובות מנהלים, מופרדות בפסיק. הרשאת מנהל נקבעת **רק** מכאן |
-| `WEBAPP_URL` | כתובת ה-`/exec` של הפריסה |
+| `WEBAPP_URL` | כתובת ה-`/exec` של הפריסה (השרת) |
+| `FRONTEND_URL` | כתובת האתר שהלקוחות פותחים, למשל `https://elyelyelydevv.github.io/ely/`. משמשת לקישורים בדוא"ל, לחזרה מ-Cardcom ולהתחברות עם Google |
 | `CARDCOM_MODE` | `mock` (ברירת מחדל ב-dev) / `sandbox` / `production`. הערך `production` חסום כש-`ENV` אינו `prod`, וסימולטור חסום כש-`ENV=prod` |
 | `CARDCOM_TERMINAL`, `CARDCOM_API_NAME`, `CARDCOM_API_PASSWORD` | פרטי המסוף. נשמרים כאן בלבד, לעולם לא בקוד ולא בגיליון |
 | `CARDCOM_HOLD_WITH_TOKEN` | `true`: תפיסה נוספת בעריכת הזמנה מתבצעת בשרת עם ה-Token. `false`: הלקוח מועבר שוב לדף התשלום |

@@ -172,9 +172,14 @@ function createEnv(opts) {
   const Logger = { log() {} };
   const quietConsole = { log() {}, error() {}, warn() {}, info() {} };
 
+  const ContentService = {
+    MimeType: { JSON: 'application/json', TEXT: 'text/plain' },
+    createTextOutput: (s) => ({ content: s, mime: 'text/plain', setMimeType(m) { this.mime = m; return this; }, getContent() { return this.content; } })
+  };
+
   return {
     store,
-    globals: { SpreadsheetApp, DriveApp, PropertiesService, CacheService, LockService, Utilities, MailApp, UrlFetchApp, ScriptApp, Logger, console: opts.verbose ? console : quietConsole, HtmlService: chain(), ContentService: chain(), Session: chain() }
+    globals: { SpreadsheetApp, DriveApp, PropertiesService, CacheService, LockService, Utilities, MailApp, UrlFetchApp, ScriptApp, Logger, console: opts.verbose ? console : quietConsole, HtmlService: chain(), ContentService, Session: chain() }
   };
 }
 

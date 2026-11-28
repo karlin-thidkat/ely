@@ -63,9 +63,15 @@ var Db = (function () {
     var headers = lastCol ? sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String) : [];
     var colIdx = {};
     headers.forEach(function (h, i) { colIdx[h] = i; });
-    def.forEach(function (c) {
-      if (colIdx[c.name] === undefined) throw new AppError('DB', 'עמודה חסרה ' + name + '.' + c.name + ' – יש להריץ setup()');
-    });
+    // עמודות חדשות במבנה הנתונים נוספות אוטומטית בסוף הגיליון (ללא השבתה אחרי עדכון גרסה)
+    var missing = def.filter(function (c) { return colIdx[c.name] === undefined; }).map(function (c) { return c.name; });
+    if (missing.length) {
+      if (sh.getMaxColumns() < lastCol + missing.length) sh.insertColumnsAfter(Math.max(sh.getMaxColumns(), 1), lastCol + missing.length - sh.getMaxColumns());
+      sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]);
+      sh.getRange(1, lastCol + 1, sh.getMaxRows(), missing.length).setNumberFormat('@');
+      missing.forEach(function (m) { colIdx[m] = headers.length; headers.push(m); });
+      lastCol = headers.length;
+    }
     var values = lastRow > 1 ? sh.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
     var key = def[0].name;
     var t = { name: name, sh: sh, def: def, key: key, headers: headers, colIdx: colIdx, rows: [], byId: {}, nextRow: Math.max(lastRow, 1) + 1 };

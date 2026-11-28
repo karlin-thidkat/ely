@@ -169,7 +169,7 @@ var Auth = (function () {
     cache().put('gst:' + state, '1', 1800);
     return 'https://accounts.google.com/o/oauth2/v2/auth?response_type=code' +
       '&client_id=' + encodeURIComponent(Config.get('GOOGLE_CLIENT_ID')) +
-      '&redirect_uri=' + encodeURIComponent(Config.webAppUrl()) +
+      '&redirect_uri=' + encodeURIComponent(Config.frontendUrl()) +
       '&scope=' + encodeURIComponent('openid email profile') +
       '&state=' + state + '&prompt=select_account';
   }
@@ -182,7 +182,7 @@ var Auth = (function () {
       method: 'post', muteHttpExceptions: true,
       payload: {
         code: code, client_id: Config.require('GOOGLE_CLIENT_ID'), client_secret: Config.require('GOOGLE_CLIENT_SECRET'),
-        redirect_uri: Config.webAppUrl(), grant_type: 'authorization_code'
+        redirect_uri: Config.frontendUrl(), grant_type: 'authorization_code'
       }
     });
     var tj = JSON.parse(tokenResp.getContentText() || '{}');

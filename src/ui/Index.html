@@ -3,16 +3,21 @@
 <head>
   <base target="_top">
   <meta charset="utf-8">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Frank+Ruhl+Libre:wght@700;900&display=swap">
   <?!= include('ui/Styles'); ?>
 </head>
 <body>
+  <div class="stripes" aria-hidden="true"></div>
   <header class="topbar">
-    <div class="brand" id="brand"></div>
-    <nav id="nav"></nav>
+    <a class="brand" href="#" data-a="nav" data-v="home" id="brand"></a>
+    <nav id="nav" aria-label="ניווט ראשי"></nav>
   </header>
   <main id="app"><div class="loading">טוען…</div></main>
+  <footer class="site-footer" id="footer"></footer>
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-box" id="modal-box"></div></div>
-  <div id="toast" class="toast hidden" role="status"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script>window.BOOT = <?!= bootJson ?>;</script>
   <?!= include('ui/App'); ?>
 </body>

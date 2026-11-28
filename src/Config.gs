@@ -7,6 +7,7 @@
  *   DB_SPREADSHEET_ID    נוצר ע"י setup()
  *   ROOT_FOLDER_ID / SALES_FOLDER_ID / BACKUP_FOLDER_ID  נוצרים ע"י setup()
  *   WEBAPP_URL           כתובת ה-Web App (exec). אם ריק – ScriptApp.getService().getUrl()
+ *   FRONTEND_URL         כתובת האתר החיצוני (למשל https://user.github.io/repo/). אם ריק – WEBAPP_URL
  *   ADMIN_EMAILS         רשימת כתובות מנהלים מופרדת בפסיקים
  *   PASSWORD_PEPPER      נוצר ע"י setup()
  *   WEBHOOK_SECRET       נוצר ע"י setup()
@@ -53,8 +54,23 @@ var Config = (function () {
     if (m !== 'production' && isProd()) throw new AppError('CONFIG', 'בסביבת ייצור חובה CARDCOM_MODE=production');
     return m;
   }
+  /** כתובת השרת (Apps Script /exec) – ל-Webhook של Cardcom ולקריאות ה-API. */
   function webAppUrl() {
     return get('WEBAPP_URL') || ScriptApp.getService().getUrl();
+  }
+  /**
+   * כתובת האתר שהלקוחות פותחים (למשל GitHub Pages). משמשת לקישורים בדוא"ל, לחזרה מ-Cardcom
+   * ולהתחברות עם Google. אם לא הוגדרה – האתר מוגש מ-Apps Script עצמו.
+   */
+  function frontendUrl() {
+    return get('FRONTEND_URL') || webAppUrl();
+  }
+  /** קישור לדף באתר: appLink('sale', {sale: 'sal_1'}) */
+  function appLink(page, params) {
+    var base = frontendUrl();
+    var url = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'page=' + encodeURIComponent(page);
+    Object.keys(params || {}).forEach(function (k) { url += '&' + k + '=' + encodeURIComponent(params[k]); });
+    return url;
   }
   function adminEmails() {
     return String(get('ADMIN_EMAILS', '')).split(',')
@@ -65,6 +81,7 @@ var Config = (function () {
 
   return {
     get: get, require: require_, set: set, env: env, isProd: isProd,
-    cardcomMode: cardcomMode, webAppUrl: webAppUrl, adminEmails: adminEmails, reset: reset
+    cardcomMode: cardcomMode, webAppUrl: webAppUrl, frontendUrl: frontendUrl, appLink: appLink,
+    adminEmails: adminEmails, reset: reset
   };
 })();

@@ -15,7 +15,7 @@ var SCHEMA = {
   PasswordResets: ['id', 'email', 'codeHash', 'createdAt:n', 'expiresAt:n', 'attempts:n', 'used:b'],
 
   CartonTypes: ['id', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
-  Products: ['id', 'name', 'description', 'cartonTypeId', 'pricePerKg:n', 'active:b', 'sortOrder:n', 'createdAt:n', 'updatedAt:n'],
+  Products: ['id', 'name', 'description', 'category', 'icon', 'cartonTypeId', 'pricePerKg:n', 'active:b', 'sortOrder:n', 'createdAt:n', 'updatedAt:n'],
   Stations: ['id', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n'],
 
   Sales: ['id', 'name', 'status', 'openAt:n', 'closeAt:n', 'distributionAt:n', 'orderFee:n', 'priceVersion:n',
@@ -23,7 +23,7 @@ var SCHEMA = {
     'closingReminderDone:b', 'weightsReminderDone:b', 'defaultChargeDone:b',
     'reportFileId', 'reportDirty:b', 'reportBuiltAt:n', 'copiedFromSaleId', 'notes', 'createdAt:n', 'updatedAt:n'],
   SaleCartonTypes: ['id', 'saleId', 'cartonTypeId', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
-  SaleProducts: ['id', 'saleId', 'productId', 'name', 'description', 'saleCartonTypeId', 'pricePerKg:n', 'active:b',
+  SaleProducts: ['id', 'saleId', 'productId', 'name', 'description', 'category', 'icon', 'saleCartonTypeId', 'pricePerKg:n', 'active:b',
     'sortOrder:n', 'createdAt:n', 'updatedAt:n'],
   SaleStations: ['id', 'saleId', 'stationId', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n'],
 

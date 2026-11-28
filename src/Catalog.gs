@@ -36,6 +36,8 @@ var Catalog = (function () {
     var rec = {
       name: Util.str(p.name, 100),
       description: Util.str(p.description, 300),
+      category: Util.str(p.category, 60),
+      icon: Util.str(p.icon, 8),
       cartonTypeId: Util.str(p.cartonTypeId, 64),
       pricePerKg: Util.money(positive(p.pricePerKg, 'מחיר לק"ג')),
       active: p.active !== false,

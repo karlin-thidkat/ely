@@ -476,6 +476,47 @@ test('formula injection is neutralised when writing to Sheets', () => {
   assert.ok(ss.getSheetByName('Customers'));
 });
 
+test('external site: JSON API over doPost, links point to FRONTEND_URL, webhook stays on Apps Script', () => {
+  store.props.FRONTEND_URL = 'https://site.example.test/shop/';
+  g.Config.reset();
+  const post = (body) => JSON.parse(g.Web.post({ parameter: {}, postData: { contents: body } }).getContent());
+  const r = post(JSON.stringify({ a: 'app.boot', p: {}, t: '' }));
+  assert.strictEqual(r.ok, true);
+  assert.ok('googleUrl' in r.data);
+  const login = post(JSON.stringify({ a: 'auth.login', p: { email: 'c1@example.test', password: 'Passw0rd1' } }));
+  assert.ok(login.ok && login.data.token);
+  const home = post(JSON.stringify({ a: 'shop.home', p: {}, t: login.data.token }));
+  assert.ok(home.ok, 'token sent in the body authenticates the request');
+  assert.strictEqual(post(JSON.stringify({ a: 'admin.dashboard', p: {}, t: login.data.token })).error.code, 'FORBIDDEN');
+  assert.strictEqual(post('not json').error.code, 'BAD_REQUEST');
+  assert.strictEqual(g.Config.appLink('sale', { sale: 'sal_1' }), 'https://site.example.test/shop/?page=sale&sale=sal_1');
+  // checkout: browser returns to the site, webhook goes to Apps Script
+  const s2 = rows('Sales').find((s) => s.name === 'מכירה הבאה');
+  setNow(at(2026, 12, 20, 9, 0));
+  ok('admin.sales.publish', { saleId: s2.id }, adminTok);
+  ok('shop.saveDraft', { saleId: s2.id, items: [{ saleProductId: J(g.Sales.products(s2.id))[0].id, qty: 1 }], stationId: J(g.Sales.stations(s2.id))[0].id }, c1);
+  const c = ok('shop.confirm', { saleId: s2.id }, c1);
+  assert.ok(c.redirectUrl.indexOf('https://site.example.test/shop/?page=mockpay&lp=') === 0, 'payment page link on the site');
+  const lp = J(g.Db.get('MockCardcom', lpFrom(c.redirectUrl)));
+  assert.ok(lp.successUrl.indexOf('https://site.example.test/shop/?page=payreturn&op=') === 0);
+  const op = J(g.Db.get('Payments', c.opId));
+  assert.ok(op.lowProfileId);
+  delete store.props.FRONTEND_URL;
+  g.Config.reset();
+});
+
+test('missing sheet columns are added automatically (no outage after a schema change)', () => {
+  const ss = store.spreadsheets[store.props.DB_SPREADSHEET_ID];
+  const sh = ss.getSheetByName('Stations');
+  const headers = sh.data[0];
+  const idx = headers.indexOf('notes');
+  sh.data.forEach((row) => row.splice(idx, 1));                // simulate an old sheet without the column
+  g.Db.reset();
+  const st = J(g.Db.all('Stations'));
+  assert.ok(st.length && st.every((s) => 'notes' in s));
+  assert.ok(sh.data[0].indexOf('notes') >= 0, 'header re-added');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

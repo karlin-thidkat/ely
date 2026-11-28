@@ -48,14 +48,14 @@ var Payments = (function () {
     });
     var customer = Db.get('Customers', order.customerId) || {};
     var sale = Sales.get(order.saleId) || {};
-    var base = Config.webAppUrl();
     var res = Gateway().createLowProfile({
       opId: opId, kind: kind, amount: Util.money(amount),
       description: (kind === 'TOKEN_UPDATE' ? 'עדכון אמצעי תשלום – ' : 'תפיסת מסגרת להזמנה – ') + (sale.name || ''),
       customer: { name: customer.name, email: customer.email },
-      successUrl: base + '?page=payreturn&op=' + opId,
-      failedUrl: base + '?page=payreturn&op=' + opId + '&f=1',
-      webhookUrl: base + '?hook=cardcom&k=' + encodeURIComponent(Config.require('WEBHOOK_SECRET'))
+      // הדפדפן חוזר לאתר; ה-Webhook (שרת-לשרת) מגיע ישירות ל-Apps Script
+      successUrl: Config.appLink('payreturn', { op: opId }),
+      failedUrl: Config.appLink('payreturn', { op: opId, f: '1' }),
+      webhookUrl: Config.webAppUrl() + '?hook=cardcom&k=' + encodeURIComponent(Config.require('WEBHOOK_SECRET'))
     });
     if (!res.ok) {
       Db.update('Payments', opId, { status: 'FAILED', responseCode: String(res.code || ''), responseText: res.message || '' });

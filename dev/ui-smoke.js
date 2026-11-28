@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const BASE = process.env.BASE || 'http://localhost:8787/exec';
+const BASE = process.env.BASE || 'http://localhost:8787/';
 const OUT = process.argv[2] || path.join(os.tmpdir(), 'ui-smoke');
 const CHROME = process.env.CHROME || [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -76,15 +76,25 @@ async function main() {
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
 
+    // ---- מסך כניסה ----
+    await nav(BASE);
+    await waitFor(hasText('שכחתי סיסמה'), 'login page');
+    ok('login page with tabs and Google button: ' + (await ev('!!document.querySelector(".seg") && !!document.querySelector(".btn-google")')));
+    await shot('00-login');
+    await clickText('הרשמה');
+    await waitFor(hasText('אימות סיסמה'), 'register tab');
+    await shot('00-register');
+
     // ---- לקוח: סל והזמנה ----
     await nav(BASE + '?as=customer');
     await clickText('להזמנה');
-    await waitFor('document.querySelectorAll(".stepper").length === 3', 'product table');
-    ok('product list shows ' + (await ev('document.querySelectorAll(".stepper").length')) + ' products with max carton weight: ' +
-      (await ev('document.body.innerText.includes("משקל מרבי לקרטון")')));
+    await waitFor('document.querySelectorAll(".pcard").length === 6', 'product cards');
+    ok('product cards: ' + (await ev('document.querySelectorAll(".pcard").length')) + ' in ' + (await ev('document.querySelectorAll(".cat").length')) +
+      ' categories, max carton weight shown: ' + (await ev('document.body.innerText.includes("משקל מרבי")')));
     await click('[data-a="qty"][data-d="1"]');
     await click('[data-a="qty"][data-d="1"]');
-    await ev('(function(){var s=document.querySelector("[data-ch=station]"); s.value=s.options[1].value; s.dispatchEvent(new Event("change",{bubbles:true}));})()');
+    await ev('document.querySelector("input[name=station]").click()');
+    await waitFor('!!document.querySelector("label.opt.on")', 'station selected');
     await waitFor(hasText('נשמר כטיוטה'), 'draft autosave');
     ok('cart auto-saved as draft');
     ok('cart page has no horizontal overflow: ' + !(await ev('document.documentElement.scrollWidth > window.innerWidth + 1')));

@@ -77,7 +77,7 @@ var Sales = (function () {
       return { id: nid, saleId: toId, cartonTypeId: c.cartonTypeId, name: c.name, maxWeightKg: c.maxWeightKg, estWeightKg: c.estWeightKg, active: c.active };
     }));
     Db.insertMany('SaleProducts', products(fromId).map(function (p) {
-      return { saleId: toId, productId: p.productId, name: p.name, description: p.description, saleCartonTypeId: map[p.saleCartonTypeId] || '', pricePerKg: p.pricePerKg, active: p.active, sortOrder: p.sortOrder };
+      return { saleId: toId, productId: p.productId, name: p.name, description: p.description, category: p.category, icon: p.icon, saleCartonTypeId: map[p.saleCartonTypeId] || '', pricePerKg: p.pricePerKg, active: p.active, sortOrder: p.sortOrder };
     }));
     Db.insertMany('SaleStations', stations(fromId).map(function (s) {
       return { saleId: toId, stationId: s.stationId, name: s.name, address: s.address, notes: s.notes, active: s.active };
@@ -90,7 +90,7 @@ var Sales = (function () {
       return { id: nid, saleId: toId, cartonTypeId: c.id, name: c.name, maxWeightKg: c.maxWeightKg, estWeightKg: c.estWeightKg, active: true };
     }));
     Db.insertMany('SaleProducts', Db.where('Products', function (p) { return p.active && map[p.cartonTypeId]; }).map(function (p) {
-      return { saleId: toId, productId: p.id, name: p.name, description: p.description, saleCartonTypeId: map[p.cartonTypeId], pricePerKg: p.pricePerKg, active: true, sortOrder: p.sortOrder };
+      return { saleId: toId, productId: p.id, name: p.name, description: p.description, category: p.category, icon: p.icon, saleCartonTypeId: map[p.cartonTypeId], pricePerKg: p.pricePerKg, active: true, sortOrder: p.sortOrder };
     }));
     Db.insertMany('SaleStations', Db.where('Stations', function (s) { return s.active; }).map(function (s) {
       return { saleId: toId, stationId: s.id, name: s.name, address: s.address, notes: s.notes, active: true };
@@ -163,7 +163,7 @@ var Sales = (function () {
     var ct = Db.get('SaleCartonTypes', p.saleCartonTypeId);
     Util.assert(ct && ct.saleId === saleId, 'VALIDATION', 'יש לבחור סוג קרטון');
     var rec = {
-      name: Util.str(p.name, 100), description: Util.str(p.description, 300), saleCartonTypeId: ct.id,
+      name: Util.str(p.name, 100), description: Util.str(p.description, 300), category: Util.str(p.category, 60), icon: Util.str(p.icon, 8), saleCartonTypeId: ct.id,
       pricePerKg: Util.money(Catalog.positive(p.pricePerKg, 'מחיר לק"ג')), active: p.active !== false,
       sortOrder: Number(p.sortOrder) || 0
     };
@@ -194,7 +194,7 @@ var Sales = (function () {
       var master = Db.getOrThrow('CartonTypes', prod.cartonTypeId);
       ct = Db.insert('SaleCartonTypes', { saleId: saleId, cartonTypeId: master.id, name: master.name, maxWeightKg: master.maxWeightKg, estWeightKg: master.estWeightKg, active: true });
     }
-    var out = Db.insert('SaleProducts', { saleId: saleId, productId: prod.id, name: prod.name, description: prod.description, saleCartonTypeId: ct.id, pricePerKg: prod.pricePerKg, active: true, sortOrder: prod.sortOrder });
+    var out = Db.insert('SaleProducts', { saleId: saleId, productId: prod.id, name: prod.name, description: prod.description, category: prod.category, icon: prod.icon, saleCartonTypeId: ct.id, pricePerKg: prod.pricePerKg, active: true, sortOrder: prod.sortOrder });
     Audit.log(actor, 'SALE_PRODUCT_CREATED', 'SaleProduct', out.id, { fromCatalog: prod.id }, null, saleId);
     markDirty(saleId);
     return out;

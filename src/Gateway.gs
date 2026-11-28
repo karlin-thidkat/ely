@@ -158,7 +158,7 @@ var MockGateway = (function () {
       kind: 'LP', opKey: req.opId, amount: req.amount, status: 'CREATED', successUrl: req.successUrl,
       failedUrl: req.failedUrl, jType: req.kind === 'TOKEN_UPDATE' ? '2' : '5'
     });
-    return { ok: true, lowProfileId: row.id, url: Config.webAppUrl() + '?page=mockpay&lp=' + row.id };
+    return { ok: true, lowProfileId: row.id, url: Config.appLink('mockpay', { lp: row.id }) };
   }
   function getLowProfileResult(lp) {
     guard();

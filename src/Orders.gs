@@ -398,7 +398,7 @@ var Orders = (function () {
       products: Sales.products(sale.id).filter(function (pr) { return pr.active || inOrder[pr.id]; }).map(function (pr) {
         var ct = cat.cts[pr.saleCartonTypeId] || {};
         return {
-          id: pr.id, name: pr.name, description: pr.description, active: pr.active, pricePerKg: pr.pricePerKg,
+          id: pr.id, name: pr.name, description: pr.description, category: pr.category || '', icon: pr.icon || '', active: pr.active, pricePerKg: pr.pricePerKg,
           cartonTypeName: ct.name, maxWeightKg: ct.maxWeightKg, estWeightKg: ct.estWeightKg || ct.maxWeightKg
         };
       }),

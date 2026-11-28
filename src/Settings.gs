@@ -20,6 +20,10 @@ var EMAIL_TYPES = {
 var Settings = (function () {
   var DEFAULTS = {
     businessName: 'מכירת עופות',
+    subtitle: '',
+    footerText: '',
+    termsUrl: '',
+    accessibilityUrl: '',
     mailFromName: 'מכירת עופות',
     replyTo: '',
     adminAlertEmails: '',
@@ -74,6 +78,7 @@ var Settings = (function () {
       if (key === 'quietStartDow' || key === 'quietEndDow') Util.assert(n >= 1 && n <= 7, 'VALIDATION', 'יום בשבוע 1–7');
       return n;
     }
+    if ((key === 'termsUrl' || key === 'accessibilityUrl') && v) Util.assert(/^https:\/\/[^\s"'<>]+$/.test(String(v).trim()), 'VALIDATION', 'כתובת קישור חייבת להתחיל ב-https://');
     if (key === 'replyTo' && v) Util.assert(Util.isEmail(v), 'VALIDATION', 'כתובת Reply-To לא תקינה');
     if (key === 'adminAlertEmails' && v) {
       String(v).split(',').forEach(function (e) { Util.assert(Util.isEmail(e.trim()), 'VALIDATION', 'כתובת מנהל לא תקינה: ' + e); });

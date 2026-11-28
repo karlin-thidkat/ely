@@ -33,11 +33,9 @@ var Web = (function () {
         else boot.googleLink = { linkToken: res.linkToken, email: res.email };
       } else if (p.error && p.state) {
         boot.flash = 'ההתחברות עם Google בוטלה';
-      } else if (p.page === 'mockpay') {
-        return { kind: 'mockpay', lp: String(p.lp || '').replace(/[^a-zA-Z0-9_]/g, '') };
       } else if (p.page) {
         boot.page = String(p.page).replace(/[^a-z]/g, '').slice(0, 20);
-        ['op', 'order', 'sale', 'f'].forEach(function (k) {
+        ['op', 'order', 'sale', 'f', 'lp'].forEach(function (k) {
           if (p[k]) boot.params[k] = String(p[k]).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 64);
         });
       }
@@ -51,11 +49,6 @@ var Web = (function () {
 
   function get(e) {
     var r = page(e);
-    if (r.kind === 'mockpay') {
-      var mt = HtmlService.createTemplateFromFile('ui/MockPay');
-      mt.lp = r.lp;
-      return mt.evaluate().setTitle('סימולטור תשלום').addMetaTag('viewport', 'width=device-width, initial-scale=1');
-    }
     var t = HtmlService.createTemplateFromFile('ui/Index');
     t.bootJson = bootJson(r.boot);
     return t.evaluate()
@@ -63,8 +56,25 @@ var Web = (function () {
       .addMetaTag('viewport', 'width=device-width, initial-scale=1');
   }
 
-  /** Webhook מ-Cardcom. מאומת בסוד בכתובת, ותוכן ההודעה לעולם לא נחשב אמין – תמיד מאמתים מול Cardcom. */
+  /**
+   * POST:
+   * 1. ?hook=cardcom – Webhook מ-Cardcom (ראו cardcomHook).
+   * 2. גוף JSON {a, p, t} – קריאת API מהאתר החיצוני. נשלחת כ-text/plain וללא עוגיות,
+   *    ולכן אינה תלויה בחשבונות ה-Google שמחוברים בדפדפן. ההרשאה נבדקת ב-Api.handle לפי האסימון.
+   */
   function post(e) {
+    var p = e.parameter || {};
+    if (p.hook) return cardcomHook(e);
+    var req = null;
+    try { req = JSON.parse((e.postData && e.postData.contents) || ''); } catch (x) { req = null; }
+    var result = (req && typeof req.a === 'string')
+      ? Api.handle(req.a, req.p, req.t)
+      : { ok: false, error: { code: 'BAD_REQUEST', message: 'בקשה לא תקינה' } };
+    return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  /** Webhook מ-Cardcom. מאומת בסוד בכתובת, ותוכן ההודעה לעולם לא נחשב אמין – תמיד מאמתים מול Cardcom. */
+  function cardcomHook(e) {
     var p = e.parameter || {};
     var out = function (s) { return ContentService.createTextOutput(s).setMimeType(ContentService.MimeType.TEXT); };
     if (p.hook !== 'cardcom') return out('not found');

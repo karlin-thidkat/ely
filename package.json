@@ -6,6 +6,7 @@
   "scripts": {
     "test": "node tests/run.js",
     "preview": "node dev/preview.js",
+    "build-site": "node dev/build-site.js",
     "ui-smoke": "node dev/ui-smoke.js",
     "push": "clasp push",
     "deploy": "clasp deploy"

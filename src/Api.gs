@@ -17,7 +17,12 @@ var Api = (function () {
     return {
       user: ctx.user ? Auth.publicUser(ctx.user) : null,
       businessName: Settings.get('businessName'),
+      subtitle: Settings.get('subtitle'),
+      footerText: Settings.get('footerText'),
+      termsUrl: Settings.get('termsUrl'),
+      accessibilityUrl: Settings.get('accessibilityUrl'),
       googleEnabled: Auth.googleEnabled(),
+      googleUrl: Auth.googleAuthUrl(),
       env: Config.env(),
       mockPayments: (function () { try { return Config.cardcomMode() === 'mock'; } catch (e) { return false; } })()
     };
@@ -29,6 +34,13 @@ var Api = (function () {
   route('auth.resetPassword', 'public', true, function (ctx, p) { return Auth.resetPassword(p); });
   route('auth.linkGoogle', 'public', true, function (ctx, p) { return Auth.linkGoogle(p); });
   route('auth.googleUrl', 'public', false, function () { return { url: Auth.googleAuthUrl() }; });
+  // חזרה מ-Google לאתר החיצוני: הקוד מאומת מול Google בצד השרת
+  route('auth.googleCallback', 'public', false, function (ctx, p) {
+    var identity = Auth.verifyGoogleCode(Util.str(p.code, 2048), Util.str(p.state, 128));
+    var res = Util.withLock(function () { return Auth.googleSignIn(identity); });
+    if (res.token) return { token: res.token, user: Auth.publicUser(Util.withLock(function () { return Auth.resolve(res.token); })) };
+    return { linkToken: res.linkToken, email: res.email };
+  });
   route('mock.info', 'public', false, function (ctx, p) { return MockGateway.info(Util.str(p.lp, 64)); });
   route('mock.complete', 'public', false, function (ctx, p) {
     var r = Util.withLock(function () { return MockGateway.complete(Util.str(p.lp, 64), p.card); });
