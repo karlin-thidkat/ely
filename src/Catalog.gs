@@ -1,0 +1,60 @@
+/**
+ * קטלוג ראשי: סוגי קרטונים (עם משקל מרבי), מוצרים ומחירי בסיס, תחנות חלוקה.
+ * מכירה חדשה מעתיקה את הנתונים מהמכירה הקודמת (או מהקטלוג אם אין מכירה קודמת).
+ */
+var Catalog = (function () {
+  function positive(v, label) {
+    var n = Number(v);
+    Util.assert(isFinite(n) && n > 0, 'VALIDATION', label + ' חייב להיות מספר חיובי');
+    return n;
+  }
+
+  function get() {
+    var sortName = function (a, b) { return String(a.name).localeCompare(String(b.name), 'he'); };
+    return {
+      cartonTypes: Db.all('CartonTypes').sort(sortName),
+      products: Db.all('Products').sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0) || sortName(a, b); }),
+      stations: Db.all('Stations').sort(sortName)
+    };
+  }
+
+  function saveCartonType(actor, p) {
+    var rec = {
+      name: Util.str(p.name, 80),
+      maxWeightKg: Util.kg(positive(p.maxWeightKg, 'משקל מרבי')),
+      estWeightKg: p.estWeightKg === '' || p.estWeightKg == null ? null : Util.kg(positive(p.estWeightKg, 'משקל משוער')),
+      active: p.active !== false
+    };
+    Util.assert(rec.name, 'VALIDATION', 'יש להזין שם לסוג הקרטון');
+    if (rec.estWeightKg) Util.assert(rec.estWeightKg <= rec.maxWeightKg, 'VALIDATION', 'משקל משוער לא יכול לעלות על המשקל המרבי');
+    var out = p.id ? Db.update('CartonTypes', Db.getOrThrow('CartonTypes', p.id).id, rec) : Db.insert('CartonTypes', rec);
+    Audit.log(actor, p.id ? 'CARTON_TYPE_UPDATED' : 'CARTON_TYPE_CREATED', 'CartonType', out.id, rec);
+    return out;
+  }
+
+  function saveProduct(actor, p) {
+    var rec = {
+      name: Util.str(p.name, 100),
+      description: Util.str(p.description, 300),
+      cartonTypeId: Util.str(p.cartonTypeId, 64),
+      pricePerKg: Util.money(positive(p.pricePerKg, 'מחיר לק"ג')),
+      active: p.active !== false,
+      sortOrder: Number(p.sortOrder) || 0
+    };
+    Util.assert(rec.name, 'VALIDATION', 'יש להזין שם מוצר');
+    Util.assert(Db.get('CartonTypes', rec.cartonTypeId), 'VALIDATION', 'יש לבחור סוג קרטון');
+    var out = p.id ? Db.update('Products', Db.getOrThrow('Products', p.id).id, rec) : Db.insert('Products', rec);
+    Audit.log(actor, p.id ? 'PRODUCT_UPDATED' : 'PRODUCT_CREATED', 'Product', out.id, rec);
+    return out;
+  }
+
+  function saveStation(actor, p) {
+    var rec = { name: Util.str(p.name, 80), address: Util.str(p.address, 200), notes: Util.str(p.notes, 300), active: p.active !== false };
+    Util.assert(rec.name, 'VALIDATION', 'יש להזין שם תחנה');
+    var out = p.id ? Db.update('Stations', Db.getOrThrow('Stations', p.id).id, rec) : Db.insert('Stations', rec);
+    Audit.log(actor, p.id ? 'STATION_UPDATED' : 'STATION_CREATED', 'Station', out.id, rec);
+    return out;
+  }
+
+  return { get: get, saveCartonType: saveCartonType, saveProduct: saveProduct, saveStation: saveStation, positive: positive };
+})();

@@ -1,0 +1,202 @@
+/**
+ * תבניות דוא"ל (RTL) ושליחת ההודעות העסקיות.
+ */
+var Templates = (function () {
+  var e = function (s) { return Util.escapeHtml(s); };
+
+  function layout(title, body) {
+    var biz = Settings.get('businessName') || APP.NAME;
+    return '<div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#1f2933;max-width:620px;margin:auto">' +
+      '<div style="background:#7a2e0e;color:#fff;padding:14px 18px;border-radius:8px 8px 0 0;font-size:18px;font-weight:bold">' + e(biz) + '</div>' +
+      '<div style="border:1px solid #e5e7eb;border-top:none;padding:18px;border-radius:0 0 8px 8px">' +
+      '<h2 style="margin:0 0 12px;font-size:18px">' + e(title) + '</h2>' + body +
+      '<p style="color:#6b7280;font-size:12px;margin-top:24px">הודעה זו נשלחה אוטומטית ממערכת ההזמנות.</p>' +
+      '</div></div>';
+  }
+  function button(href, text) {
+    return '<p><a href="' + e(href) + '" style="display:inline-block;background:#b45309;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">' + e(text) + '</a></p>';
+  }
+  function link(page, params) {
+    var url = Config.webAppUrl() + '?page=' + encodeURIComponent(page);
+    Object.keys(params || {}).forEach(function (k) { url += '&' + k + '=' + encodeURIComponent(params[k]); });
+    return url;
+  }
+  function linesTable(calc) {
+    if (!calc || !calc.lines.length) return '';
+    var rows = calc.lines.map(function (l) {
+      return '<tr><td style="padding:4px 8px;border-bottom:1px solid #eee">' + e(l.name) + '</td>' +
+        '<td style="padding:4px 8px;border-bottom:1px solid #eee;text-align:center">' + l.qty + '</td>' +
+        '<td style="padding:4px 8px;border-bottom:1px solid #eee">' + Util.fmtMoney(l.pricePerKg) + ' לק"ג</td>' +
+        '<td style="padding:4px 8px;border-bottom:1px solid #eee">' + Util.fmtMoney(l.estAmount) + '</td></tr>';
+    }).join('');
+    return '<table style="border-collapse:collapse;width:100%;margin:10px 0"><tr style="background:#f3f4f6">' +
+      '<th style="padding:4px 8px;text-align:right">מוצר</th><th style="padding:4px 8px">קרטונים</th>' +
+      '<th style="padding:4px 8px;text-align:right">מחיר</th><th style="padding:4px 8px;text-align:right">סכום משוער</th></tr>' +
+      rows + '</table>' +
+      (calc.fee ? '<div>דמי הזמנה: ' + Util.fmtMoney(calc.fee) + '</div>' : '') +
+      '<div><b>סכום משוער: ' + Util.fmtMoney(calc.estTotal) + '</b></div>' +
+      '<div style="color:#6b7280;font-size:13px">הסכום הסופי ייקבע לפי המשקל בפועל של כל קרטון.</div>';
+  }
+
+  return {
+    link: link,
+    orderConfirmed: function (c, sale, calc, isUpdate) {
+      return {
+        subject: (isUpdate ? 'עדכון הזמנה – ' : 'אישור הזמנה – ') + sale.name,
+        html: layout(isUpdate ? 'ההזמנה שלך עודכנה' : 'ההזמנה שלך אושרה',
+          '<p>שלום ' + e(c.name) + ',</p><p>' + (isUpdate ? 'השינויים בהזמנה נשמרו.' : 'הזמנתך במכירה "' + e(sale.name) + '" אושרה.') + '</p>' +
+          linesTable(calc) +
+          '<p>מסגרת אשראי שנתפסה (לפי המשקל המרבי לכל קרטון): <b>' + Util.fmtMoney(calc.maxTotal) + '</b></p>' +
+          '<p>ניתן לערוך או לבטל את ההזמנה עד ' + e(Time.fmtLong(sale.closeAt)) + '.</p>' +
+          button(link('sale', { sale: sale.id }), 'לאזור האישי'))
+      };
+    },
+    orderCancelled: function (c, sale) {
+      return {
+        subject: 'ביטול הזמנה – ' + sale.name,
+        html: layout('ההזמנה בוטלה', '<p>שלום ' + e(c.name) + ',</p><p>הזמנתך במכירה "' + e(sale.name) +
+          '" בוטלה ותפיסת המסגרת בכרטיס האשראי שוחררה.</p>')
+      };
+    },
+    priceChange: function (c, sale, calc) {
+      return {
+        subject: 'עדכון מחירים – ' + sale.name,
+        html: layout('עודכנו מחירים במכירה',
+          '<p>שלום ' + e(c.name) + ',</p><p>עודכנו מחירים של מוצרים במכירה "' + e(sale.name) + '". להלן ההזמנה שלך לפי המחירים המעודכנים:</p>' +
+          linesTable(calc) +
+          '<p><b>ההזמנה הקיימת שלך נשארת פעילה.</b> מי שמעוניין לשנות או לבטל את ההזמנה מתבקש להיכנס לאזור האישי עד ' +
+          e(Time.fmtLong(sale.closeAt)) + '.</p>' + button(link('sale', { sale: sale.id }), 'לאזור האישי'))
+      };
+    },
+    draftReminder: function (c, sale) {
+      return {
+        subject: 'תזכורת: הסל שלך עדיין לא אושר – ' + sale.name,
+        html: layout('הסל שלך ממתין לאישור',
+          '<p>שלום ' + e(c.name) + ',</p><p>שמרת סל במכירה "' + e(sale.name) + '" אך הוא עדיין <b>לא אושר</b>. ' +
+          'טיוטה אינה הזמנה ולא תטופל או תחויב.</p><p>המכירה תיסגר ב-' + e(Time.fmtLong(sale.closeAt)) + '.</p>' +
+          button(link('sale', { sale: sale.id }), 'להשלמת ההזמנה'))
+      };
+    },
+    closingReminder: function (c, sale, hasConfirmed) {
+      return {
+        subject: 'המכירה נסגרת בקרוב – ' + sale.name,
+        html: layout('המכירה נסגרת בקרוב',
+          '<p>שלום ' + e(c.name) + ',</p><p>המכירה "' + e(sale.name) + '" תיסגר ב-' + e(Time.fmtLong(sale.closeAt)) + '.</p>' +
+          (hasConfirmed ? '<p>ניתן לערוך או לבטל את ההזמנה עד מועד זה. לאחר הסגירה ניתן יהיה רק לצפות בה.</p>'
+            : '<p>יש לך סל שטרם אושר. רק הזמנה שאושרה תטופל.</p>') +
+          button(link('sale', { sale: sale.id }), 'לאזור האישי'))
+      };
+    },
+    weightsOpened: function (c, sale, deadline) {
+      return {
+        subject: 'נפתחה טבלת המשקלים – ' + sale.name,
+        html: layout('אפשר להזין משקלים',
+          '<p>שלום ' + e(c.name) + ',</p><p>נפתחה טבלת המשקלים האישית שלך. יש להזין את המשקל בפועל של כל קרטון וללחוץ «אישור, סיימתי להזין את כל המשקלים».</p>' +
+          '<p>קרטון שלא יוזן לו משקל עד ' + e(Time.fmtLong(deadline)) + ' יחויב לפי המשקל המרבי שלו.</p>' +
+          button(link('home', {}), 'לטבלת המשקלים'))
+      };
+    },
+    weightsReminder: function (c, sale, deadline) {
+      return {
+        subject: 'תזכורת: השלמת עדכון משקלים – ' + sale.name,
+        html: layout('טרם השלמת את עדכון המשקלים',
+          '<p>שלום ' + e(c.name) + ',</p><p>עדיין לא אישרת את המשקלים בהזמנה שלך.</p>' +
+          '<p>ב-' + e(Time.fmtLong(deadline)) + ' יבוצע חיוב אוטומטי: קרטון שהוזן לו משקל יחויב לפי המשקל שהוזן, וקרטון ללא משקל – לפי המשקל המרבי.</p>' +
+          button(link('home', {}), 'לטבלת המשקלים'))
+      };
+    },
+    chargeReceipt: function (c, sale, order, cartons) {
+      var rows = cartons.map(function (x) {
+        return '<tr><td style="padding:3px 8px">' + e(x.productName) + ' #' + x.seq + '</td><td style="padding:3px 8px">' +
+          x.finalWeightKg + ' ק"ג</td><td style="padding:3px 8px">' + Util.fmtMoney(x.finalAmount) + '</td></tr>';
+      }).join('');
+      return {
+        subject: 'סיכום חיוב – ' + sale.name,
+        html: layout('סיכום חיוב סופי', '<p>שלום ' + e(c.name) + ',</p>' +
+          '<table style="border-collapse:collapse;width:100%">' + rows + '</table>' +
+          (order.orderFee ? '<div>דמי הזמנה: ' + Util.fmtMoney(order.orderFee) + '</div>' : '') +
+          '<p><b>סה"כ חויב: ' + Util.fmtMoney(order.finalAmount) + '</b></p><p>יתרת תפיסת המסגרת שלא נוצלה שוחררה.</p>')
+      };
+    },
+    chargeFailed: function (c, sale, order, due, isRetry) {
+      return {
+        subject: 'נדרש עדכון אמצעי תשלום – ' + sale.name,
+        html: layout('החיוב לא הצליח',
+          '<p>שלום ' + e(c.name) + ',</p><p>' + (isRetry ? 'ניסיון החיוב לאחר עדכון אמצעי התשלום לא הצליח.' : 'החיוב עבור הזמנתך לא הצליח.') + '</p>' +
+          '<p>סכום לתשלום: <b>' + Util.fmtMoney(due) + '</b></p>' +
+          '<p>יש לעדכן אמצעי תשלום בקישור המאובטח (נדרשת התחברות). לאחר העדכון יבוצע ניסיון חיוב אוטומטי אחד.</p>' +
+          button(link('payupdate', { order: order.id }), 'עדכון אמצעי תשלום'))
+      };
+    },
+    passwordReset: function (code, minutes) {
+      return {
+        subject: 'קוד לשחזור סיסמה',
+        html: layout('שחזור סיסמה', '<p>הקוד החד-פעמי שלך:</p><p style="font-size:26px;letter-spacing:6px;font-weight:bold">' + e(code) + '</p>' +
+          '<p>הקוד בתוקף ל-' + minutes + ' דקות. אם לא ביקשת לשחזר סיסמה – אפשר להתעלם מהודעה זו.</p>')
+      };
+    },
+    adminAlert: function (alert) {
+      return {
+        subject: '[התראה] ' + alert.kind + ' – ' + String(alert.message).slice(0, 80),
+        html: layout('התראת מערכת', '<p><b>' + e(alert.kind) + '</b></p><p>' + e(alert.message) + '</p>' +
+          '<p>רשומה: ' + e(alert.entity) + ' ' + e(alert.entityId) + '</p><p>מועד: ' + e(Time.fmt(alert.ts)) + '</p>' +
+          '<pre dir="ltr" style="background:#f3f4f6;padding:8px;font-size:12px;white-space:pre-wrap">' + e(JSON.stringify(alert.details || {}, null, 1)) + '</pre>' +
+          button(link('admin', {}), 'לממשק הניהול'))
+      };
+    }
+  };
+})();
+
+/** שליחת הודעות עסקיות (דרך התור). */
+var Notify = (function () {
+  function customer(id) { return Db.get('Customers', id); }
+
+  return {
+    orderConfirmed: function (order, sale, calc, isUpdate) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue(isUpdate ? 'ORDER_UPDATED' : 'ORDER_CONFIRMED', c.email, Templates.orderConfirmed(c, sale, calc, isUpdate), { sendNow: true });
+    },
+    orderCancelled: function (order, sale) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('ORDER_CANCELLED', c.email, Templates.orderCancelled(c, sale), { sendNow: true });
+    },
+    /** מצרף שינויי מחיר רצופים להודעה אחת (המתנה של 10 דקות). */
+    priceChanged: function (sale, productIds) {
+      var cat = Orders.catalog(sale.id);
+      Db.where('Orders', function (o) { return o.saleId === sale.id && (o.status === 'CONFIRMED' || o.status === 'DRAFT'); })
+        .forEach(function (o) {
+          var items = o.draftItems || o.items || [];
+          var hit = items.some(function (i) { return productIds.indexOf(i.saleProductId) >= 0; });
+          if (!hit || !items.length) return;
+          var c = customer(o.customerId); if (!c) return;
+          Email.enqueue('PRICE_CHANGE', c.email, Templates.priceChange(c, sale, Orders.calc(sale, items, cat)), {
+            dedupeKey: 'price:' + sale.id + ':' + o.customerId, replacePending: true, dueAt: Time.now() + 10 * 60000
+          });
+        });
+    },
+    draftReminder: function (order, sale) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('DRAFT_REMINDER', c.email, Templates.draftReminder(c, sale), { dedupeKey: 'draft:' + order.id + ':' + Time.dayKey(Time.now()) });
+    },
+    closingReminder: function (order, sale) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('CLOSING_REMINDER', c.email, Templates.closingReminder(c, sale, order.status === 'CONFIRMED'), { dedupeKey: 'closing:' + order.id + ':' + sale.closeAt });
+    },
+    weightsOpened: function (order, sale) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('WEIGHTS_OPENED', c.email, Templates.weightsOpened(c, sale, sale.defaultChargeAt), { dedupeKey: 'wopen:' + order.id });
+    },
+    weightsReminder: function (order, sale) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('WEIGHTS_REMINDER', c.email, Templates.weightsReminder(c, sale, sale.defaultChargeAt), { dedupeKey: 'wrem:' + order.id });
+    },
+    chargeReceipt: function (order, sale, cartons) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('CHARGE_RECEIPT', c.email, Templates.chargeReceipt(c, sale, order, cartons), { dedupeKey: 'receipt:' + order.id, sendNow: true });
+    },
+    chargeFailed: function (order, sale, due, isRetry) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('CHARGE_FAILED', c.email, Templates.chargeFailed(c, sale, order, due, isRetry), { dedupeKey: 'chgfail:' + order.id + ':r' + order.chargeRound, sendNow: true });
+    }
+  };
+})();

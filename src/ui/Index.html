@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include('ui/Styles'); ?>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" id="brand"></div>
+    <nav id="nav"></nav>
+  </header>
+  <main id="app"><div class="loading">טוען…</div></main>
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-box" id="modal-box"></div></div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script>window.BOOT = <?!= bootJson ?>;</script>
+  <?!= include('ui/App'); ?>
+</body>
+</html>

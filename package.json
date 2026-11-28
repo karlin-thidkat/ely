@@ -1,0 +1,14 @@
+{
+  "name": "poultry-sales",
+  "version": "1.0.0",
+  "private": true,
+  "description": "מערכת מכירת עופות – Google Apps Script + Sheets + Cardcom",
+  "scripts": {
+    "test": "node tests/run.js",
+    "preview": "node dev/preview.js",
+    "ui-smoke": "node dev/ui-smoke.js",
+    "push": "clasp push",
+    "deploy": "clasp deploy"
+  },
+  "engines": { "node": ">=18" }
+}

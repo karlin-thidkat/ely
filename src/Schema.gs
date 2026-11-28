@@ -1,0 +1,62 @@
+/**
+ * מבנה הנתונים ב-Google Sheets. כל טבלה = גיליון בקובץ ה-DB הראשי.
+ * העמודה הראשונה היא המפתח. סיומת טיפוס: n=מספר, b=בוליאני, j=JSON, ללא=טקסט.
+ * זמנים נשמרים כ-epoch ms (מספר).
+ *
+ * שכבת הנתונים (Db.gs) היא היחידה שמכירה את Sheets – כדי שבעתיד ניתן יהיה
+ * להחליף לבסיס נתונים מנוהל בלי לשכתב את הלוגיקה העסקית.
+ */
+var SCHEMA = {
+  Settings: ['key', 'value:j', 'updatedAt:n', 'updatedBy'],
+
+  Customers: ['id', 'email', 'name', 'phone', 'role', 'passwordHash', 'passwordSalt', 'googleSub',
+    'status', 'createdAt:n', 'updatedAt:n', 'lastLoginAt:n'],
+  Sessions: ['id', 'tokenHash', 'customerId', 'createdAt:n', 'expiresAt:n', 'revoked:b'],
+  PasswordResets: ['id', 'email', 'codeHash', 'createdAt:n', 'expiresAt:n', 'attempts:n', 'used:b'],
+
+  CartonTypes: ['id', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
+  Products: ['id', 'name', 'description', 'cartonTypeId', 'pricePerKg:n', 'active:b', 'sortOrder:n', 'createdAt:n', 'updatedAt:n'],
+  Stations: ['id', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n'],
+
+  Sales: ['id', 'name', 'status', 'openAt:n', 'closeAt:n', 'distributionAt:n', 'orderFee:n', 'priceVersion:n',
+    'closedAt:n', 'closedBy', 'weightsOpenAt:n', 'weightsOpenedAt:n', 'weightsReminderAt:n', 'defaultChargeAt:n',
+    'closingReminderDone:b', 'weightsReminderDone:b', 'defaultChargeDone:b',
+    'reportFileId', 'reportDirty:b', 'reportBuiltAt:n', 'copiedFromSaleId', 'notes', 'createdAt:n', 'updatedAt:n'],
+  SaleCartonTypes: ['id', 'saleId', 'cartonTypeId', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
+  SaleProducts: ['id', 'saleId', 'productId', 'name', 'description', 'saleCartonTypeId', 'pricePerKg:n', 'active:b',
+    'sortOrder:n', 'createdAt:n', 'updatedAt:n'],
+  SaleStations: ['id', 'saleId', 'stationId', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n'],
+
+  Orders: ['id', 'saleId', 'customerId', 'customerName', 'status', 'stationId', 'items:j', 'draftItems:j', 'draftStationId',
+    'pendingOpId', 'orderFee:n', 'estimatedTotal:n', 'maxTotal:n', 'holdTotal:n', 'confirmedAt:n', 'cancelledAt:n',
+    'weightsStatus', 'weightsFinishedAt:n', 'finalAmount:n', 'chargedAmount:n', 'refundedAmount:n', 'paymentStatus',
+    'chargeRound:n', 'retryAllowance:n', 'adminNotes', 'createdAt:n', 'updatedAt:n', 'updatedBy'],
+  OrderCartons: ['id', 'orderId', 'saleId', 'customerId', 'saleProductId', 'productName', 'cartonTypeName', 'seq:n',
+    'maxWeightKg:n', 'status', 'weightKg:n', 'weightEnteredAt:n', 'finalWeightKg:n', 'weightSource', 'pricePerKg:n',
+    'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n'],
+  WeightUpdates: ['id', 'cartonId', 'orderId', 'customerId', 'weightKg:n', 'kind', 'actorId', 'ts:n'],
+
+  // נתוני תשלום רגישים – רק אסימון Cardcom, ללא מספר כרטיס וללא CVV.
+  PaymentMethods: ['id', 'customerId', 'token', 'tokenExpiryMMYY', 'last4', 'active:b', 'sourceOpId', 'createdAt:n', 'updatedAt:n'],
+  Holds: ['id', 'orderId', 'customerId', 'saleId', 'paymentMethodId', 'amount:n', 'used:n', 'released:n', 'status',
+    'approvalNumber', 'transactionId', 'opId', 'createdAt:n', 'updatedAt:n'],
+  Payments: ['id', 'orderId', 'customerId', 'saleId', 'type', 'amount:n', 'status', 'holdId', 'paymentMethodId',
+    'lowProfileId', 'transactionId', 'approvalNumber', 'responseCode', 'responseText', 'payload:j', 'actorId',
+    'createdAt:n', 'updatedAt:n'],
+
+  EmailQueue: ['id', 'type', 'to', 'subject', 'html', 'dueAt:n', 'status', 'attempts:n', 'lastError', 'dedupeKey',
+    'createdAt:n', 'sentAt:n'],
+  AuditLog: ['id', 'ts:n', 'actorId', 'actorRole', 'action', 'entity', 'entityId', 'saleId', 'opId', 'details:j'],
+  Alerts: ['id', 'ts:n', 'kind', 'message', 'entity', 'entityId', 'saleId', 'details:j', 'acknowledged:b', 'ackBy', 'ackAt:n'],
+
+  // סימולטור Cardcom לסביבת פיתוח בלבד (CARDCOM_MODE=mock)
+  MockCardcom: ['id', 'kind', 'opKey', 'amount:n', 'status', 'token', 'last4', 'approvalNumber', 'transactionId',
+    'successUrl', 'failedUrl', 'jType', 'createdAt:n', 'updatedAt:n']
+};
+
+var ID_PREFIX = {
+  Customers: 'cus', Sessions: 'ses', PasswordResets: 'pwr', CartonTypes: 'ctp', Products: 'prd', Stations: 'stn',
+  Sales: 'sal', SaleCartonTypes: 'sct', SaleProducts: 'spr', SaleStations: 'sst', Orders: 'ord', OrderCartons: 'crt',
+  WeightUpdates: 'wgt', PaymentMethods: 'pmt', Holds: 'hld', Payments: 'pay', EmailQueue: 'eml', AuditLog: 'aud',
+  Alerts: 'alr', MockCardcom: 'mck'
+};

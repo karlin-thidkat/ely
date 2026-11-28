@@ -1,0 +1,141 @@
+/**
+ * קובץ דוח נפרד לכל מכירה (Google Sheets – ניתן להורדה כ-Excel).
+ * מתעדכן במהלך המכירה (המשימה המתוזמנת בונה מחדש דוחות שסומנו כ"מלוכלכים") ונשאר זמין לאחריה.
+ * הקובץ אינו מכיל פרטי קשר קבועים של לקוחות ואינו מכיל אסימוני אשראי – רק שם ומזהה לקוח.
+ */
+var Reports = (function () {
+  var SHEETS = [
+    'הזמנות ולקוחות', 'פירוט מוצרים וכמויות', 'ריכוז לפי תחנות', 'ריכוז לפי מוצרים',
+    'תשלומים ותפיסות מסגרת', 'משקלים וחיובים סופיים', 'תקלות והיסטוריית פעולות'
+  ];
+
+  function ensureFile(sale) {
+    if (sale.reportFileId) {
+      try { return SpreadsheetApp.openById(sale.reportFileId); } catch (e) { /* נוצר מחדש */ }
+    }
+    var ss = SpreadsheetApp.create('מכירה – ' + sale.name + ' (' + Time.fmtDate(sale.openAt) + ')');
+    try {
+      var folderId = Config.get('SALES_FOLDER_ID');
+      if (folderId) DriveApp.getFileById(ss.getId()).moveTo(DriveApp.getFolderById(folderId));
+    } catch (e) { /* ignore */ }
+    try { ss.setSpreadsheetTimeZone(APP.TZ); } catch (e) { /* ignore */ }
+    Db.update('Sales', sale.id, { reportFileId: ss.getId() });
+    return ss;
+  }
+
+  function cell(v) {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'string' && v.charAt(0) === '=') return "'" + v;
+    return v;
+  }
+  function writeSheet(ss, name, header, rows) {
+    var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    sh.clear();
+    var data = [header].concat(rows).map(function (r) { return r.map(cell); });
+    sh.getRange(1, 1, data.length, header.length).setValues(data);
+    sh.getRange(1, 1, 1, header.length).setFontWeight('bold').setBackground('#f3e8d8');
+    sh.setFrozenRows(1);
+    try { sh.setRightToLeft(true); } catch (e) { /* ignore */ }
+  }
+
+  function build(saleId) {
+    var sale = Sales.getOrThrow(saleId);
+    var ss = ensureFile(sale);
+    var stations = {};
+    Sales.stations(saleId).forEach(function (s) { stations[s.id] = s.name; });
+    var cat = Orders.catalog(saleId);
+    var orders = Db.where('Orders', function (o) { return o.saleId === saleId && o.status !== 'DRAFT'; });
+    var orderIds = {};
+    orders.forEach(function (o) { orderIds[o.id] = o; });
+
+    writeSheet(ss, SHEETS[0],
+      ['מזהה הזמנה', 'מזהה לקוח', 'שם לקוח', 'תחנה', 'סטטוס', 'קרטונים', 'סכום משוער', 'סכום מרבי', 'מסגרת פעילה', 'דמי הזמנה',
+        'מועד אישור', 'סטטוס משקלים', 'סכום סופי', 'נגבה', 'זוכה', 'סטטוס תשלום'],
+      orders.map(function (o) {
+        var cartons = (o.items || []).reduce(function (t, i) { return t + i.qty; }, 0);
+        return [o.id, o.customerId, o.customerName, stations[o.stationId] || '', ORDER_STATUS_LABELS[o.status] || o.status, cartons,
+          o.estimatedTotal, o.maxTotal, o.holdTotal, o.orderFee, Time.fmt(o.confirmedAt), WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
+          o.finalAmount, o.chargedAmount, o.refundedAmount, PAYMENT_STATUS_LABELS[o.paymentStatus || ''] || o.paymentStatus];
+      }));
+
+    var detail = [];
+    var byStation = {}, byProduct = {};
+    orders.filter(function (o) { return o.status === 'CONFIRMED'; }).forEach(function (o) {
+      (o.items || []).forEach(function (i) {
+        var p = cat.prods[i.saleProductId] || {};
+        var ct = cat.cts[p.saleCartonTypeId] || {};
+        detail.push([o.id, o.customerName, stations[o.stationId] || '', p.name, ct.name, i.qty, p.pricePerKg, ct.maxWeightKg,
+          Util.money(i.qty * Util.money(ct.maxWeightKg * p.pricePerKg))]);
+        var sk = (stations[o.stationId] || '') + '|' + p.name;
+        byStation[sk] = byStation[sk] || { station: stations[o.stationId] || '', product: p.name, qty: 0, orders: {} };
+        byStation[sk].qty += i.qty; byStation[sk].orders[o.id] = 1;
+        byProduct[p.id] = byProduct[p.id] || { name: p.name, ct: ct.name, price: p.pricePerKg, qty: 0, orders: {} };
+        byProduct[p.id].qty += i.qty; byProduct[p.id].orders[o.id] = 1;
+      });
+    });
+    writeSheet(ss, SHEETS[1], ['הזמנה', 'לקוח', 'תחנה', 'מוצר', 'סוג קרטון', 'כמות קרטונים', 'מחיר לק"ג', 'משקל מרבי לקרטון', 'סכום מרבי'], detail);
+    writeSheet(ss, SHEETS[2], ['תחנה', 'מוצר', 'כמות קרטונים', 'מספר הזמנות'],
+      Object.keys(byStation).sort().map(function (k) { var x = byStation[k]; return [x.station, x.product, x.qty, Object.keys(x.orders).length]; }));
+
+    var cartonsAll = Db.where('OrderCartons', function (c) { return c.saleId === saleId && c.status !== 'REMOVED'; });
+    var weightByProduct = {};
+    cartonsAll.forEach(function (c) { if (c.finalWeightKg != null) weightByProduct[c.saleProductId] = (weightByProduct[c.saleProductId] || 0) + c.finalWeightKg; });
+    writeSheet(ss, SHEETS[3], ['מוצר', 'סוג קרטון', 'מחיר לק"ג', 'סה"כ קרטונים', 'מספר הזמנות', 'סה"כ משקל סופי (ק"ג)'],
+      Object.keys(byProduct).map(function (k) { var x = byProduct[k]; return [x.name, x.ct, x.price, x.qty, Object.keys(x.orders).length, Util.kg(weightByProduct[k] || 0)]; }));
+
+    var pays = Payments.listForSale(saleId);
+    var holds = Db.where('Holds', function (h) { return h.saleId === saleId; });
+    var payRows = pays.map(function (p) {
+      return [p.createdAtText, p.id, p.orderId, p.customerName, p.typeLabel, p.amount, p.statusLabel, p.transactionId, p.approvalNumber, p.responseCode, p.responseText];
+    });
+    payRows.push(['', '', '', '', '', '', '', '', '', '', '']);
+    payRows.push(['תפיסות מסגרת', 'מזהה', 'הזמנה', '', 'סכום', 'נוצל', 'שוחרר', 'יתרה', 'סטטוס', 'מספר אישור', '']);
+    holds.forEach(function (h) {
+      payRows.push(['', h.id, h.orderId, (orderIds[h.orderId] || {}).customerName || '', h.amount, h.used, h.released,
+        Util.money(h.amount - h.used - h.released), h.status, h.approvalNumber, '']);
+    });
+    writeSheet(ss, SHEETS[4], ['מועד', 'מזהה פעולה', 'הזמנה', 'לקוח', 'סוג', 'סכום', 'סטטוס', 'מספר עסקה', 'מספר אישור', 'קוד תשובה', 'תיאור'], payRows);
+
+    writeSheet(ss, SHEETS[5], ['הזמנה', 'לקוח', 'מוצר', 'קרטון #', 'משקל מרבי', 'משקל שהוזן', 'משקל סופי', 'מקור המשקל', 'מחיר לק"ג', 'סכום', 'סטטוס', 'מועד נעילה'],
+      cartonsAll.sort(function (a, b) { return String(a.orderId).localeCompare(b.orderId) || a.seq - b.seq; }).map(function (c) {
+        return [c.orderId, (orderIds[c.orderId] || {}).customerName || '', c.productName, c.seq, c.maxWeightKg, c.weightKg, c.finalWeightKg,
+          WEIGHT_SOURCE_LABELS[c.weightSource] || '', c.pricePerKg, c.finalAmount, c.status, Time.fmt(c.lockedAt)];
+      }));
+
+    var logRows = [];
+    Db.where('Alerts', function (a) { return a.saleId === saleId || orderIds[a.entityId]; }).forEach(function (a) {
+      logRows.push([a.ts, Time.fmt(a.ts), 'תקלה', a.kind, a.entity, a.entityId, '', a.message, a.acknowledged ? 'טופל' : 'פתוח']);
+    });
+    Db.where('AuditLog', function (r) { return r.saleId === saleId || orderIds[r.entityId]; }).forEach(function (r) {
+      logRows.push([r.ts, Time.fmt(r.ts), 'פעולה', r.action, r.entity, r.entityId, r.actorId + ' (' + r.actorRole + ')', JSON.stringify(r.details || '').slice(0, 1000), r.opId]);
+    });
+    logRows.sort(function (a, b) { return b[0] - a[0]; });
+    writeSheet(ss, SHEETS[6], ['מועד', 'סוג רשומה', 'פעולה/תקלה', 'ישות', 'מזהה', 'מבצע', 'פרטים', 'מזהה פעולה/סטטוס'],
+      logRows.map(function (r) { return r.slice(1); }));
+
+    ['Sheet1', 'גיליון1'].forEach(function (n) { var s = ss.getSheetByName(n); if (s && ss.getSheets().length > 1) ss.deleteSheet(s); });
+    Db.update('Sales', saleId, { reportDirty: false, reportBuiltAt: Time.now() });
+    return { fileId: ss.getId(), url: 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/edit' };
+  }
+
+  /** הורדת הדוח כקובץ Excel (xlsx) – מוחזר כ-base64 לדפדפן. */
+  function download(saleId) {
+    var sale = Sales.getOrThrow(saleId);
+    var info = Util.withLock(function () {
+      var s = Sales.getOrThrow(saleId);
+      if (s.reportDirty || !s.reportFileId) return build(saleId);
+      return { fileId: s.reportFileId };
+    });
+    var resp = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + info.fileId + '/export?format=xlsx', {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+    });
+    Util.assert(resp.getResponseCode() === 200, 'EXPORT', 'הייצוא ל-Excel נכשל');
+    return {
+      filename: 'מכירה-' + sale.name.replace(/[\\/:*?"<>|]/g, '') + '.xlsx',
+      mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      base64: Utilities.base64Encode(resp.getBlob().getBytes())
+    };
+  }
+
+  return { build: build, download: download, SHEETS: SHEETS };
+})();

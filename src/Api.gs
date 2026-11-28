@@ -1,0 +1,131 @@
+/**
+ * נקודת הכניסה היחידה מהדפדפן (google.script.run.api).
+ * בדיקות ההרשאה מתבצעות כאן בצד השרת לכל פעולה – לא רק בהסתרת כפתורים בממשק.
+ *   role: public | customer | admin
+ *   lock: פעולות כתיבה רצות תחת LockService
+ */
+function api(action, payload, token) {
+  return Api.handle(action, payload, token);
+}
+
+var Api = (function () {
+  var R = {};
+  function route(name, role, lock, fn) { R[name] = { role: role, lock: lock, fn: fn }; }
+
+  // ---------- ציבורי ----------
+  route('app.boot', 'public', false, function (ctx) {
+    return {
+      user: ctx.user ? Auth.publicUser(ctx.user) : null,
+      businessName: Settings.get('businessName'),
+      googleEnabled: Auth.googleEnabled(),
+      env: Config.env(),
+      mockPayments: (function () { try { return Config.cardcomMode() === 'mock'; } catch (e) { return false; } })()
+    };
+  });
+  route('auth.register', 'public', true, function (ctx, p) { return Auth.register(p); });
+  route('auth.login', 'public', true, function (ctx, p) { return Auth.login(p); });
+  route('auth.logout', 'public', true, function (ctx) { return Auth.logout(ctx.user); });
+  route('auth.requestReset', 'public', true, function (ctx, p) { return Auth.requestReset(p); });
+  route('auth.resetPassword', 'public', true, function (ctx, p) { return Auth.resetPassword(p); });
+  route('auth.linkGoogle', 'public', true, function (ctx, p) { return Auth.linkGoogle(p); });
+  route('auth.googleUrl', 'public', false, function () { return { url: Auth.googleAuthUrl() }; });
+  route('mock.info', 'public', false, function (ctx, p) { return MockGateway.info(Util.str(p.lp, 64)); });
+  route('mock.complete', 'public', false, function (ctx, p) {
+    var r = Util.withLock(function () { return MockGateway.complete(Util.str(p.lp, 64), p.card); });
+    // סימולציית Webhook מ-Cardcom
+    try { Payments.verifyCheckout({ lowProfileId: Util.str(p.lp, 64) }, 'webhook'); } catch (e) { /* ignore */ }
+    return r;
+  });
+
+  // ---------- לקוח ----------
+  route('profile.update', 'customer', true, function (ctx, p) { return Auth.updateProfile(ctx.user, p); });
+  route('shop.home', 'customer', false, function (ctx) { return Orders.customerHome(ctx.user); });
+  route('shop.sale', 'customer', false, function (ctx, p) { return Orders.customerSale(ctx.user, p); });
+  route('shop.saveDraft', 'customer', true, function (ctx, p) { return Orders.saveDraft(ctx.user, p); });
+  route('shop.discardChanges', 'customer', true, function (ctx, p) { return Orders.discardChanges(ctx.user, p); });
+  route('shop.confirm', 'customer', true, function (ctx, p) { return Orders.confirm(ctx.user, p); });
+  route('shop.cancel', 'customer', true, function (ctx, p) { return Orders.cancel(ctx.user, p); });
+  route('weights.get', 'customer', false, function (ctx, p) { return Weights.get(ctx.user, p); });
+  route('weights.save', 'customer', true, function (ctx, p) { return Weights.save(ctx.user, p); });
+  route('weights.finish', 'customer', true, function (ctx, p) { return Weights.finish(ctx.user, p); });
+  route('payment.check', 'customer', false, function (ctx, p) { return Payments.checkReturn(ctx.user, p); });
+  route('payment.updateInfo', 'customer', false, function (ctx, p) { return Payments.paymentUpdateInfo(ctx.user, p); });
+  route('payment.startUpdate', 'customer', true, function (ctx, p) { return Payments.startPaymentUpdate(ctx.user, p); });
+
+  // ---------- מנהל ----------
+  route('admin.dashboard', 'admin', false, function () {
+    return {
+      sales: Sales.listAll().slice(0, 20),
+      alerts: Alerts.list(true).slice(0, 50),
+      email: Email.stats(),
+      env: Config.env(),
+      cardcomMode: (function () { try { return Config.cardcomMode(); } catch (e) { return 'שגיאה: ' + e.message; } })()
+    };
+  });
+  route('admin.catalog', 'admin', false, function () { return Catalog.get(); });
+  route('admin.catalog.saveCartonType', 'admin', true, function (ctx, p) { return Catalog.saveCartonType(ctx.actor, p); });
+  route('admin.catalog.saveProduct', 'admin', true, function (ctx, p) { return Catalog.saveProduct(ctx.actor, p); });
+  route('admin.catalog.saveStation', 'admin', true, function (ctx, p) { return Catalog.saveStation(ctx.actor, p); });
+
+  route('admin.sales.list', 'admin', false, function () { return Sales.listAll(); });
+  route('admin.sales.get', 'admin', false, function (ctx, p) { return Sales.adminView(p.saleId); });
+  route('admin.sales.create', 'admin', true, function (ctx, p) { return Sales.create(ctx.actor, p); });
+  route('admin.sales.update', 'admin', true, function (ctx, p) { Sales.update(ctx.actor, p.saleId, p); return Sales.adminView(p.saleId); });
+  route('admin.sales.saveCartonType', 'admin', true, function (ctx, p) { Sales.saveCartonType(ctx.actor, p.saleId, p); return Sales.adminView(p.saleId); });
+  route('admin.sales.saveProduct', 'admin', true, function (ctx, p) { Sales.saveProduct(ctx.actor, p.saleId, p); return Sales.adminView(p.saleId); });
+  route('admin.sales.addFromCatalog', 'admin', true, function (ctx, p) { Sales.addFromCatalog(ctx.actor, p.saleId, p.productId); return Sales.adminView(p.saleId); });
+  route('admin.sales.saveStation', 'admin', true, function (ctx, p) { Sales.saveStation(ctx.actor, p.saleId, p); return Sales.adminView(p.saleId); });
+  route('admin.sales.publish', 'admin', true, function (ctx, p) { Sales.publish(ctx.actor, p.saleId); return Sales.adminView(p.saleId); });
+  route('admin.sales.openNow', 'admin', true, function (ctx, p) { Sales.openNow(ctx.actor, p.saleId); return Sales.adminView(p.saleId); });
+  route('admin.sales.closeNow', 'admin', true, function (ctx, p) { Sales.close(p.saleId, ctx.actor); return Sales.adminView(p.saleId); });
+  route('admin.sales.openWeightsNow', 'admin', true, function (ctx, p) { Sales.openWeights(p.saleId, ctx.actor); return Sales.adminView(p.saleId); });
+  route('admin.sales.complete', 'admin', true, function (ctx, p) { Sales.complete(ctx.actor, p.saleId); return Sales.adminView(p.saleId); });
+
+  route('admin.orders.list', 'admin', false, function (ctx, p) { return Orders.adminList(p.saleId); });
+  route('admin.orders.get', 'admin', false, function (ctx, p) { return Orders.adminView(p.orderId); });
+  route('admin.orders.update', 'admin', true, function (ctx, p) { return Orders.adminUpdate(ctx.actor, p); });
+  route('admin.orders.cancel', 'admin', true, function (ctx, p) { return Orders.adminCancel(ctx.actor, p); });
+  route('admin.payments.list', 'admin', false, function (ctx, p) { return Payments.listForSale(p.saleId); });
+  route('admin.payments.refund', 'admin', true, function (ctx, p) { return Payments.refund(ctx.actor, p); });
+
+  route('admin.settings.get', 'admin', false, function () { return { settings: Settings.all(), toggles: Settings.emailToggles() }; });
+  route('admin.settings.save', 'admin', true, function (ctx, p) { return Settings.save(ctx.actor, p.settings, p.toggles); });
+  route('admin.audit.list', 'admin', false, function (ctx, p) { return Audit.list(p); });
+  route('admin.alerts.list', 'admin', false, function (ctx, p) { return Alerts.list(!p.all); });
+  route('admin.alerts.ack', 'admin', true, function (ctx, p) { return Alerts.ack(ctx.actor, p.alertId); });
+  route('admin.customers.list', 'admin', false, function () { return Auth.listCustomers(); });
+  route('admin.report.rebuild', 'admin', true, function (ctx, p) { var r = Reports.build(p.saleId); Audit.log(ctx.actor, 'REPORT_BUILT', 'Sale', p.saleId, null, null, p.saleId); return r; });
+  route('admin.report.download', 'admin', false, function (ctx, p) { return Reports.download(p.saleId); });
+  route('admin.backup.now', 'admin', false, function (ctx) {
+    var r = Backup.run();
+    Util.withLock(function () { Audit.log(ctx.actor, 'BACKUP_CREATED', 'Backup', r.id, { name: r.name }); });
+    return r;
+  });
+
+  function handle(action, payload, token) {
+    var reqId = Util.id('req');
+    try {
+      var r = R[action];
+      if (!r) throw new AppError('UNKNOWN_ACTION', 'פעולה לא מוכרת');
+      payload = (payload && typeof payload === 'object') ? payload : {};
+      var exec = function () {
+        var user = Auth.resolve(token);
+        if (r.role !== 'public' && !user) throw new AppError('AUTH', 'יש להתחבר מחדש');
+        if (r.role === 'admin' && user.role !== 'admin') throw new AppError('FORBIDDEN', 'אין הרשאה לפעולה זו');
+        var ctx = { user: user, actor: user ? { id: user.id, role: user.role } : Actor.system, reqId: reqId };
+        return r.fn(ctx, payload);
+      };
+      var data = r.lock ? Util.withLock(exec) : exec();
+      return { ok: true, data: data === undefined ? null : JSON.parse(JSON.stringify(data)) };
+    } catch (e) {
+      if (e && (e instanceof AppError || e.name === 'AppError')) {
+        return { ok: false, error: { code: e.code, message: e.message, data: e.data || null } };
+      }
+      try { console.error('API ' + action + ' ' + reqId + ': ' + (e && e.stack || e)); } catch (x) { /* ignore */ }
+      Alerts.safeRaise('SERVER_ERROR', 'שגיאת שרת בפעולה ' + action + ': ' + (e && e.message), 'Request', reqId, null);
+      return { ok: false, error: { code: 'SERVER', message: 'אירעה שגיאה. מספר אירוע: ' + reqId } };
+    }
+  }
+
+  return { handle: handle, routes: R };
+})();

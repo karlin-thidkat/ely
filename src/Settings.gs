@@ -1,0 +1,107 @@
+/**
+ * הגדרות עסקיות הניתנות לעריכה בממשק הניהול (נשמרות בגיליון Settings).
+ * הגדרות אלו קבועות בין מכירות ושינוי חל מיד.
+ */
+var EMAIL_TYPES = {
+  ORDER_CONFIRMED: 'אישור הזמנה ללקוח',
+  ORDER_UPDATED: 'עדכון הזמנה (שינוי פריטים/תחנה)',
+  ORDER_CANCELLED: 'ביטול הזמנה',
+  PRICE_CHANGE: 'הודעה על שינוי מחירים',
+  DRAFT_REMINDER: 'תזכורת בוקר – סל שלא אושר',
+  CLOSING_REMINDER: 'תזכורת לקראת סגירת המכירה',
+  WEIGHTS_OPENED: 'הודעה על פתיחת טבלת המשקלים',
+  WEIGHTS_REMINDER: 'תזכורת להשלמת עדכון משקלים (יום שלישי)',
+  CHARGE_RECEIPT: 'סיכום חיוב סופי',
+  CHARGE_FAILED: 'כישלון חיוב + קישור לעדכון אמצעי תשלום',
+  PASSWORD_RESET: 'קוד חד-פעמי לשחזור סיסמה',
+  ADMIN_ALERT: 'התראות למנהל (תקלות סגירה/תשלום)'
+};
+
+var Settings = (function () {
+  var DEFAULTS = {
+    businessName: 'מכירת עופות',
+    mailFromName: 'מכירת עופות',
+    replyTo: '',
+    adminAlertEmails: '',
+    defaultOrderFee: 0,
+    maxCartonsPerProduct: 30,
+    morningReminderTime: '08:00',
+    closingReminderHoursBefore: 24,
+    weightsOpenTime: '08:00',
+    weightsReminderDayOffset: 2,   // היום השלישי (יום הפתיחה = יום 1)
+    weightsReminderTime: '21:30',
+    defaultChargeDayOffset: 3,     // היום הרביעי
+    defaultChargeTime: '10:00',
+    quietStartDow: 5,              // שישי (1=שני ... 7=ראשון)
+    quietStartTime: '12:00',
+    quietEndDow: 6,                // שבת
+    quietEndTime: '22:00',
+    sessionDays: 30,
+    backupKeep: 30,
+    lastMorningReminderDay: ''
+  };
+  var TIME_KEYS = ['morningReminderTime', 'weightsOpenTime', 'weightsReminderTime', 'defaultChargeTime', 'quietStartTime', 'quietEndTime'];
+  var EDITABLE = Object.keys(DEFAULTS).filter(function (k) { return k !== 'lastMorningReminderDay'; });
+
+  function get(key) {
+    var row = Db.get('Settings', key);
+    if (row && row.value !== null && row.value !== undefined) return row.value;
+    return DEFAULTS[key];
+  }
+  function setRaw(key, value, actor) {
+    Db.upsert('Settings', { key: key, value: value, updatedAt: Time.now(), updatedBy: actor ? actor.id : 'system' });
+  }
+  function emailEnabled(type) {
+    var row = Db.get('Settings', 'email.' + type);
+    return !(row && row.value === false);   // ברירת מחדל: מופעל
+  }
+  function all() {
+    var out = {};
+    EDITABLE.forEach(function (k) { out[k] = get(k); });
+    return out;
+  }
+  function emailToggles() {
+    return Object.keys(EMAIL_TYPES).map(function (t) {
+      return { type: t, label: EMAIL_TYPES[t], enabled: emailEnabled(t) };
+    });
+  }
+  function validate(key, v) {
+    var def = DEFAULTS[key];
+    if (TIME_KEYS.indexOf(key) >= 0) { Time.hhmm(v); return String(v).trim(); }
+    if (typeof def === 'number') {
+      var n = Number(v);
+      Util.assert(isFinite(n) && n >= 0, 'VALIDATION', 'ערך לא תקין עבור ' + key);
+      if (key === 'quietStartDow' || key === 'quietEndDow') Util.assert(n >= 1 && n <= 7, 'VALIDATION', 'יום בשבוע 1–7');
+      return n;
+    }
+    if (key === 'replyTo' && v) Util.assert(Util.isEmail(v), 'VALIDATION', 'כתובת Reply-To לא תקינה');
+    if (key === 'adminAlertEmails' && v) {
+      String(v).split(',').forEach(function (e) { Util.assert(Util.isEmail(e.trim()), 'VALIDATION', 'כתובת מנהל לא תקינה: ' + e); });
+    }
+    return Util.str(v, 500);
+  }
+  function save(actor, values, toggles) {
+    var changed = {};
+    Object.keys(values || {}).forEach(function (k) {
+      if (EDITABLE.indexOf(k) < 0) return;
+      var v = validate(k, values[k]);
+      if (v !== get(k)) { setRaw(k, v, actor); changed[k] = v; }
+    });
+    Object.keys(toggles || {}).forEach(function (t) {
+      if (!EMAIL_TYPES[t]) return;
+      var on = !!toggles[t];
+      if (on !== emailEnabled(t)) { setRaw('email.' + t, on, actor); changed['email.' + t] = on; }
+    });
+    if (Object.keys(changed).length) Audit.log(actor, 'SETTINGS_CHANGED', 'Settings', '', changed);
+    return { settings: all(), toggles: emailToggles() };
+  }
+  function alertRecipients() {
+    var list = String(get('adminAlertEmails') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    return list.length ? list : Config.adminEmails();
+  }
+
+  return {
+    DEFAULTS: DEFAULTS, get: get, setRaw: setRaw, emailEnabled: emailEnabled, all: all,
+    emailToggles: emailToggles, save: save, alertRecipients: alertRecipients
+  };
+})();

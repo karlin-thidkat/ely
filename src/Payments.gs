@@ -1,0 +1,455 @@
+/**
+ * לוגיקת תשלומים: תפיסות מסגרת, שחרורים, חיוב סופי, חיוב נוסף מעבר למסגרת,
+ * ניסיון חוזר לאחר עדכון אמצעי תשלום וזיכויים.
+ *
+ * עקרונות:
+ * - לכל פעולה מזהה פעולה ייחודי (Payments.id) שנשלח ל-Cardcom כ-ExternalUniqTranId / ReturnValue.
+ * - מזהי החיוב דטרמיניסטיים (הזמנה+מסגרת+סבב) – הרצה חוזרת לא תיצור חיוב כפול:
+ *   SUCCESS → מדלגים; FAILED → לא מנסים שוב באותו סבב; PENDING (תשובה לא ודאית) → שליחה חוזרת
+ *   עם אותו מזהה, ש-Cardcom מזהה ככפילות.
+ * - הזמנה מסומנת כמאושרת רק לאחר אימות שרת-לשרת (GetLpResult), לעולם לא לפי פרמטרים מהדפדפן.
+ */
+var CHARGE_TYPES = ['CHARGE', 'CHARGE_EXTRA', 'CHARGE_RETRY'];
+var PAYMENT_TYPE_LABELS = {
+  HOLD: 'תפיסת מסגרת', HOLD_INCREASE: 'תפיסת מסגרת נוספת', HOLD_RELEASE: 'שחרור מסגרת', TOKEN_UPDATE: 'עדכון אמצעי תשלום',
+  CHARGE: 'חיוב סופי (מתוך המסגרת)', CHARGE_EXTRA: 'חיוב נוסף מעבר למסגרת', CHARGE_RETRY: 'חיוב חוזר לאחר עדכון', REFUND: 'זיכוי'
+};
+var PAYMENT_OP_STATUS_LABELS = { PENDING: 'ממתין', SUCCESS: 'הצליח', FAILED: 'נכשל', VOIDED: 'בוטל', EXPIRED: 'פג תוקף' };
+
+var Payments = (function () {
+
+  function activeHolds(orderId) {
+    return Db.where('Holds', function (h) { return h.orderId === orderId && h.status === 'ACTIVE'; })
+      .sort(function (a, b) { return a.createdAt - b.createdAt; });
+  }
+  function avail(h) { return Util.money(h.amount - (h.used || 0) - (h.released || 0)); }
+  function recalcHoldTotal(orderId) {
+    var total = Util.sum(activeHolds(orderId), avail);
+    Db.update('Orders', orderId, { holdTotal: total });
+    return total;
+  }
+  function activePaymentMethod(customerId) {
+    return Db.where('PaymentMethods', function (p) { return p.customerId === customerId && p.active; })
+      .sort(function (a, b) { return b.createdAt - a.createdAt; })[0] || null;
+  }
+  function chargedTotal(orderId) {
+    return Util.sum(Db.where('Payments', function (p) {
+      return p.orderId === orderId && p.status === 'SUCCESS' && CHARGE_TYPES.indexOf(p.type) >= 0;
+    }), function (p) { return p.amount; });
+  }
+
+  // ---------------- דף תשלום מאובטח (LowProfile) ----------------
+  /** kind: HOLD | HOLD_INCREASE | TOKEN_UPDATE */
+  function startCheckout(kind, order, amount, payload, actor) {
+    var opId = Util.id('pay');
+    Db.insert('Payments', {
+      id: opId, orderId: order.id, customerId: order.customerId, saleId: order.saleId, type: kind,
+      amount: Util.money(amount), status: 'PENDING', payload: payload || null, actorId: actor.id
+    });
+    var customer = Db.get('Customers', order.customerId) || {};
+    var sale = Sales.get(order.saleId) || {};
+    var base = Config.webAppUrl();
+    var res = Gateway().createLowProfile({
+      opId: opId, kind: kind, amount: Util.money(amount),
+      description: (kind === 'TOKEN_UPDATE' ? 'עדכון אמצעי תשלום – ' : 'תפיסת מסגרת להזמנה – ') + (sale.name || ''),
+      customer: { name: customer.name, email: customer.email },
+      successUrl: base + '?page=payreturn&op=' + opId,
+      failedUrl: base + '?page=payreturn&op=' + opId + '&f=1',
+      webhookUrl: base + '?hook=cardcom&k=' + encodeURIComponent(Config.require('WEBHOOK_SECRET'))
+    });
+    if (!res.ok) {
+      Db.update('Payments', opId, { status: 'FAILED', responseCode: String(res.code || ''), responseText: res.message || '' });
+      Audit.log(actor, 'CHECKOUT_INIT_FAILED', 'Order', order.id, { kind: kind, code: res.code, message: res.message, saleId: order.saleId }, opId);
+      Alerts.raise('PAYMENT_INIT_FAILED', 'פתיחת דף תשלום נכשלה: ' + (res.message || ''), 'Order', order.id, { opId: opId, saleId: order.saleId });
+      throw new AppError('PAYMENT_INIT', 'לא ניתן לפתוח כרגע את דף התשלום. נסו שוב בעוד מספר דקות.');
+    }
+    Db.update('Payments', opId, { lowProfileId: res.lowProfileId });
+    Audit.log(actor, 'CHECKOUT_STARTED', 'Order', order.id, { kind: kind, amount: amount, saleId: order.saleId }, opId);
+    return { opId: opId, url: res.url };
+  }
+
+  function savePaymentMethod(customerId, r, opId) {
+    Db.where('PaymentMethods', function (p) { return p.customerId === customerId && p.active; })
+      .forEach(function (p) { Db.update('PaymentMethods', p.id, { active: false }); });
+    return Db.insert('PaymentMethods', {
+      customerId: customerId, token: r.token, tokenExpiryMMYY: r.tokenExpiryMMYY || '', last4: r.last4 || '', active: true, sourceOpId: opId
+    });
+  }
+
+  function summarize(op) {
+    return {
+      opId: op.id, type: op.type, status: op.status, statusLabel: PAYMENT_OP_STATUS_LABELS[op.status] || op.status,
+      orderId: op.orderId, saleId: op.saleId, amount: op.amount, message: op.responseText || ''
+    };
+  }
+
+  /**
+   * אימות תוצאת דף התשלום מול Cardcom (שרת-לשרת) והשלמת הפעולה העסקית.
+   * נקרא מה-Webhook, מדף החזרה ומהמשימה המתוזמנת. אידמפוטנטי.
+   * ref: { opId } או { lowProfileId }
+   */
+  function verifyCheckout(ref, source) {
+    return Util.withLock(function () {
+      var op = ref.opId ? Db.get('Payments', ref.opId)
+        : Db.first('Payments', function (p) { return p.lowProfileId && p.lowProfileId === ref.lowProfileId; });
+      Util.assert(op && ['HOLD', 'HOLD_INCREASE', 'TOKEN_UPDATE'].indexOf(op.type) >= 0, 'NOT_FOUND', 'פעולת התשלום לא נמצאה');
+      if (op.status !== 'PENDING') return summarize(op);
+      if (!op.lowProfileId) return summarize(op);
+
+      var r = Gateway().getLowProfileResult(op.lowProfileId);
+      if (r.pending || r.uncertain) {
+        if (source === 'failedRedirect' && !r.uncertain) {
+          Db.update('Payments', op.id, { status: 'FAILED', responseText: 'התשלום לא הושלם' });
+          Db.update('Orders', op.orderId, { pendingOpId: '' });
+          Audit.log(Actor.system, 'CHECKOUT_FAILED', 'Order', op.orderId, { opId: op.id, source: source, saleId: op.saleId }, op.id);
+          return summarize(Db.get('Payments', op.id));
+        }
+        return summarize(op);
+      }
+      var fail = function (msg) {
+        Db.update('Payments', op.id, { status: 'FAILED', responseCode: String(r.code || ''), responseText: msg });
+        var o = Db.get('Orders', op.orderId);
+        if (o && o.pendingOpId === op.id) Db.update('Orders', o.id, { pendingOpId: '' });
+        Audit.log(Actor.system, 'CHECKOUT_FAILED', 'Order', op.orderId, { opId: op.id, code: r.code, message: msg, source: source, saleId: op.saleId }, op.id);
+        return summarize(Db.get('Payments', op.id));
+      };
+      if (!r.ok) return fail(r.message || 'העסקה לא אושרה');
+      // אימותים – לא סומכים על נתוני הדפדפן/ה-Webhook, רק על תשובת Cardcom
+      if (String(r.returnValue || '') !== op.id) {
+        Alerts.raise('PAYMENT_MISMATCH', 'אי-התאמה במזהה הפעולה מול Cardcom', 'Payment', op.id, { got: r.returnValue, saleId: op.saleId });
+        return fail('אי-התאמה במזהה העסקה');
+      }
+      if (op.type !== 'TOKEN_UPDATE' && Math.abs(Number(r.amount) - op.amount) > 0.009) {
+        Alerts.raise('PAYMENT_MISMATCH', 'סכום תפיסת המסגרת שהתקבל אינו תואם', 'Payment', op.id, { expected: op.amount, got: r.amount, saleId: op.saleId });
+        return fail('סכום לא תואם');
+      }
+      if (!r.token) return fail('לא התקבל אסימון תשלום');
+
+      var pm = savePaymentMethod(op.customerId, r, op.id);
+      Db.update('Payments', op.id, {
+        status: 'SUCCESS', transactionId: r.transactionId || '', approvalNumber: r.approvalNumber || '',
+        paymentMethodId: pm.id, responseCode: String(r.code), responseText: r.message || 'אושר'
+      });
+      Audit.log(Actor.system, op.type === 'TOKEN_UPDATE' ? 'PAYMENT_METHOD_UPDATED' : 'HOLD_APPROVED', 'Order', op.orderId,
+        { opId: op.id, amount: op.amount, last4: r.last4, source: source, saleId: op.saleId }, op.id);
+
+      if (op.type === 'TOKEN_UPDATE') {
+        onPaymentMethodUpdated(Db.get('Payments', op.id));
+      } else {
+        var hold = Db.insert('Holds', {
+          orderId: op.orderId, customerId: op.customerId, saleId: op.saleId, paymentMethodId: pm.id, amount: op.amount,
+          used: 0, released: 0, status: 'ACTIVE', approvalNumber: r.approvalNumber || '', transactionId: r.transactionId || '', opId: op.id
+        });
+        Db.update('Payments', op.id, { holdId: hold.id });
+        Orders.onHoldApproved(Db.get('Payments', op.id), hold);
+      }
+      return summarize(Db.get('Payments', op.id));
+    });
+  }
+
+  /** בדיקת דף החזרה ע"י הלקוח – מוודא בעלות ומאמת בשרת. */
+  function checkReturn(user, p) {
+    var op = Db.get('Payments', Util.str(p.opId, 64));
+    Util.assert(op && op.customerId === user.id, 'NOT_FOUND', 'פעולת התשלום לא נמצאה');
+    var res = verifyCheckout({ opId: op.id }, p.failed ? 'failedRedirect' : 'returnPage');
+    if (res.status === 'SUCCESS' && op.type === 'TOKEN_UPDATE') {
+      var o = Db.get('Orders', op.orderId);
+      res.orderPaymentStatus = o.paymentStatus;
+      res.orderPaymentStatusLabel = PAYMENT_STATUS_LABELS[o.paymentStatus];
+    }
+    return res;
+  }
+
+  // ---------------- תפיסה נוספת / שחרור ----------------
+  /** תפיסת מסגרת נוספת בצד השרת באמצעות האסימון השמור (ללא הפניה לדף תשלום). */
+  function increaseHold(order, amount, payload, actor) {
+    var pm = activePaymentMethod(order.customerId);
+    if (!pm || String(Config.get('CARDCOM_HOLD_WITH_TOKEN', 'true')) !== 'true') return { ok: false, needsRedirect: true };
+    var opId = Util.id('pay');
+    Db.insert('Payments', {
+      id: opId, orderId: order.id, customerId: order.customerId, saleId: order.saleId, type: 'HOLD_INCREASE',
+      amount: Util.money(amount), status: 'PENDING', paymentMethodId: pm.id, payload: payload, actorId: actor.id
+    });
+    var r = Gateway().holdWithToken(pm, Util.money(amount), opId);
+    if (!r.ok) {
+      Db.update('Payments', opId, { status: r.uncertain ? 'PENDING' : 'FAILED', responseCode: String(r.code || ''), responseText: r.message || '' });
+      Audit.log(actor, 'HOLD_INCREASE_FAILED', 'Order', order.id, { amount: amount, message: r.message, saleId: order.saleId }, opId);
+      if (r.uncertain) Alerts.raise('PAYMENT_UNCERTAIN', 'תשובה לא ודאית בתפיסת מסגרת נוספת', 'Payment', opId, { orderId: order.id, saleId: order.saleId });
+      return { ok: false, needsRedirect: true, message: r.message };
+    }
+    var hold = Db.insert('Holds', {
+      orderId: order.id, customerId: order.customerId, saleId: order.saleId, paymentMethodId: pm.id, amount: Util.money(amount),
+      used: 0, released: 0, status: 'ACTIVE', approvalNumber: r.approvalNumber || '', transactionId: r.transactionId || '', opId: opId
+    });
+    Db.update('Payments', opId, { status: 'SUCCESS', holdId: hold.id, transactionId: r.transactionId || '', approvalNumber: r.approvalNumber || '', responseCode: String(r.code), responseText: r.message || '' });
+    Audit.log(actor, 'HOLD_INCREASED', 'Order', order.id, { amount: amount, saleId: order.saleId }, opId);
+    recalcHoldTotal(order.id);
+    return { ok: true, hold: hold };
+  }
+
+  /** שחרור (חלקי או מלא) של מסגרת בודדת. amount=null → כל היתרה. */
+  function releaseHold(hold, amount, actor, reason) {
+    hold = Db.get('Holds', hold.id);
+    var a = avail(hold);
+    var take = amount == null ? a : Math.min(a, Util.money(amount));
+    if (take <= 0) {
+      if (hold.status === 'ACTIVE' && a <= 0) Db.update('Holds', hold.id, { status: 'CLOSED' });
+      return { ok: true, released: 0 };
+    }
+    var opId = Util.id('rel');
+    Db.insert('Payments', {
+      id: opId, orderId: hold.orderId, customerId: hold.customerId, saleId: hold.saleId, type: 'HOLD_RELEASE', amount: take,
+      status: 'PENDING', holdId: hold.id, paymentMethodId: hold.paymentMethodId, payload: { reason: reason }, actorId: actor.id
+    });
+    var r = Gateway().releaseHold(hold, take, opId);
+    if (r.ok) {
+      Db.update('Payments', opId, { status: 'SUCCESS', responseCode: String(r.code || 0), responseText: r.message || '' });
+      Db.update('Holds', hold.id, { released: Util.money((hold.released || 0) + take), status: (a - take) <= 0.009 ? 'CLOSED' : 'ACTIVE' });
+      Audit.log(actor, 'HOLD_RELEASED', 'Order', hold.orderId, { holdId: hold.id, amount: take, reason: reason, saleId: hold.saleId }, opId);
+      return { ok: true, released: take };
+    }
+    Db.update('Payments', opId, { status: 'FAILED', responseCode: String(r.code || ''), responseText: r.message || '' });
+    Audit.log(actor, 'HOLD_RELEASE_FAILED', 'Order', hold.orderId, { holdId: hold.id, amount: take, message: r.message, saleId: hold.saleId }, opId);
+    Alerts.raise('HOLD_RELEASE_FAILED', 'שחרור מסגרת נכשל (' + Util.fmtMoney(take) + ')', 'Order', hold.orderId, { holdId: hold.id, opId: opId, saleId: hold.saleId });
+    return { ok: false, released: 0 };
+  }
+
+  /** שחרור סכום ממסגרות ההזמנה (מהאחרונה לראשונה). amount=null → הכל. */
+  function releaseHolds(order, amount, actor, reason) {
+    var remaining = amount == null ? null : Util.money(amount);
+    var holds = activeHolds(order.id).reverse();
+    for (var i = 0; i < holds.length; i++) {
+      if (remaining !== null && remaining <= 0) break;
+      var r = releaseHold(holds[i], remaining, actor, reason);
+      if (remaining !== null) remaining = Util.money(remaining - r.released);
+    }
+    return recalcHoldTotal(order.id);
+  }
+
+  // ---------------- חיובים ----------------
+  function execCharge(s) {
+    var op = Db.get('Payments', s.opId);
+    if (op && op.status === 'SUCCESS') return { ok: true, op: op, already: true };
+    if (op && op.status === 'FAILED') return { ok: false, op: op, already: true, message: op.responseText };
+    var order = s.order;
+    if (!op) {
+      op = Db.insert('Payments', {
+        id: s.opId, orderId: order.id, customerId: order.customerId, saleId: order.saleId, type: s.type, amount: Util.money(s.amount),
+        status: 'PENDING', holdId: s.hold ? s.hold.id : '', paymentMethodId: s.pmId || '', actorId: s.actor.id
+      });
+    }
+    var pm = op.paymentMethodId ? Db.get('PaymentMethods', op.paymentMethodId) : null;
+    if (!pm) {
+      Db.update('Payments', op.id, { status: 'FAILED', responseText: 'אין אמצעי תשלום שמור' });
+      Audit.log(s.actor, 'CHARGE_FAILED', 'Order', order.id, { opId: op.id, reason: 'no payment method', saleId: order.saleId }, op.id);
+      return { ok: false, message: 'אין אמצעי תשלום שמור' };
+    }
+    Audit.log(s.actor, 'CHARGE_ATTEMPT', 'Order', order.id, { opId: op.id, type: op.type, amount: op.amount, saleId: order.saleId }, op.id);
+    var hold = op.holdId ? Db.get('Holds', op.holdId) : null;
+    var r = hold ? Gateway().chargeAgainstHold(pm, hold, op.amount, op.id) : Gateway().chargeToken(pm, op.amount, op.id);
+    if (r.ok) {
+      Db.update('Payments', op.id, { status: 'SUCCESS', transactionId: r.transactionId || '', approvalNumber: r.approvalNumber || '', responseCode: String(r.code), responseText: r.message || '' });
+      if (hold) {
+        var h = Db.get('Holds', hold.id);
+        var used = Util.money((h.used || 0) + op.amount);
+        Db.update('Holds', h.id, { used: used, status: Util.money(h.amount - used - (h.released || 0)) <= 0 ? 'CLOSED' : 'ACTIVE' });
+      }
+      Audit.log(s.actor, 'CHARGE_SUCCESS', 'Order', order.id, { opId: op.id, type: op.type, amount: op.amount, transactionId: r.transactionId, saleId: order.saleId }, op.id);
+      return { ok: true, op: Db.get('Payments', op.id) };
+    }
+    if (r.uncertain) {
+      Db.update('Payments', op.id, { responseText: 'תשובה לא ודאית: ' + (r.message || '') });
+      Audit.log(s.actor, 'CHARGE_UNCERTAIN', 'Order', order.id, { opId: op.id, message: r.message, saleId: order.saleId }, op.id);
+      return { ok: false, uncertain: true, message: r.message };
+    }
+    Db.update('Payments', op.id, { status: 'FAILED', responseCode: String(r.code || ''), responseText: r.message || 'החיוב נדחה' });
+    Audit.log(s.actor, 'CHARGE_FAILED', 'Order', order.id, { opId: op.id, type: op.type, amount: op.amount, code: r.code, message: r.message, saleId: order.saleId }, op.id);
+    return { ok: false, message: r.message, code: r.code };
+  }
+
+  /**
+   * חיוב סופי לאחר נעילת המשקלים: מחייבים מתוך המסגרות שנתפסו, את ההפרש מעבר למסגרת
+   * מחייבים באמצעות האסימון, ובסיום משחררים את יתרת המסגרת שלא נוצלה.
+   */
+  function chargeFinal(orderId, actor) {
+    var order = Db.get('Orders', orderId);
+    if (order.paymentStatus === 'CHARGED') return order;
+    var round = order.chargeRound || 1;
+    var due = Util.money(order.finalAmount - chargedTotal(order.id));
+    var failure = null;
+    if (due > 0) {
+      var holds = activeHolds(order.id);
+      for (var i = 0; i < holds.length && due > 0; i++) {
+        var h = holds[i];
+        var opId = 'chg_' + order.id + '_' + h.id + '_r' + round;
+        var existing = Db.get('Payments', opId);
+        if (existing && existing.status === 'SUCCESS') continue;
+        var a = avail(h);
+        if (!existing && a <= 0) continue;
+        var take = existing ? existing.amount : Math.min(a, due);
+        var r = execCharge({ opId: opId, type: 'CHARGE', order: order, amount: take, hold: h, pmId: h.paymentMethodId, actor: actor });
+        if (!r.ok) { failure = r; break; }
+        due = Util.money(due - take);
+      }
+      if (!failure && due > 0) {
+        var xId = 'chx_' + order.id + '_r' + round;
+        var ex = Db.get('Payments', xId);
+        var pm = activePaymentMethod(order.customerId);
+        if (!(ex && ex.status === 'SUCCESS')) {
+          var r2 = execCharge({ opId: xId, type: 'CHARGE_EXTRA', order: order, amount: ex ? ex.amount : due, pmId: pm ? pm.id : '', actor: actor });
+          if (!r2.ok) failure = r2;
+        }
+      }
+    }
+    return settle(order.id, failure, actor, false);
+  }
+
+  function settle(orderId, failure, actor, isRetry) {
+    var order = Db.get('Orders', orderId);
+    var sale = Sales.get(order.saleId);
+    var charged = chargedTotal(orderId);
+    if (!failure && charged + 0.009 >= order.finalAmount) {
+      releaseHolds(order, null, actor, 'FINAL_SETTLEMENT');
+      Db.update('Orders', orderId, { paymentStatus: 'CHARGED', chargedAmount: charged, retryAllowance: 0 });
+      Audit.log(actor, 'FINAL_CHARGE_COMPLETED', 'Order', orderId, { finalAmount: order.finalAmount, charged: charged, saleId: order.saleId });
+      Notify.chargeReceipt(Db.get('Orders', orderId), sale, Weights.cartons(orderId));
+    } else if (failure && failure.uncertain) {
+      Db.update('Orders', orderId, { paymentStatus: 'CHARGE_PENDING', chargedAmount: charged });
+      Alerts.raise('PAYMENT_UNCERTAIN', 'תשובה לא ודאית מ-Cardcom בחיוב הזמנה – יבוצע אימות חוזר אוטומטי', 'Order', orderId, { saleId: order.saleId });
+    } else {
+      var due = Util.money(order.finalAmount - charged);
+      Db.update('Orders', orderId, { paymentStatus: 'CHARGE_FAILED', chargedAmount: charged, retryAllowance: 0 });
+      Alerts.raise('CHARGE_FAILED', (isRetry ? 'ניסיון חיוב לאחר עדכון אמצעי תשלום נכשל' : 'חיוב סופי נכשל') + ' – ' + order.customerName + ', יתרה ' + Util.fmtMoney(due),
+        'Order', orderId, { message: failure ? failure.message : '', due: due, saleId: order.saleId });
+      Notify.chargeFailed(Db.get('Orders', orderId), sale, due, isRetry);
+    }
+    Sales.markDirty(order.saleId);
+    return Db.get('Orders', orderId);
+  }
+
+  /** לאחר עדכון אמצעי תשלום – ניסיון חיוב אוטומטי אחד בלבד. */
+  function onPaymentMethodUpdated(op) {
+    var order = Db.get('Orders', op.orderId);
+    if (!order || order.paymentStatus !== 'CHARGE_FAILED') return order;
+    Db.update('Orders', order.id, { retryAllowance: 1 });
+    return retryAfterUpdate(order.id, { id: op.customerId, role: 'customer' });
+  }
+
+  function retryAfterUpdate(orderId, actor) {
+    var order = Db.get('Orders', orderId);
+    if (order.paymentStatus !== 'CHARGE_FAILED' || !(order.retryAllowance > 0)) return order;
+    var round = (order.chargeRound || 1) + 1;
+    Db.update('Orders', orderId, { retryAllowance: 0, chargeRound: round, paymentStatus: 'CHARGING' });
+    order = Db.get('Orders', orderId);
+    var due = Util.money(order.finalAmount - chargedTotal(orderId));
+    if (due <= 0) return settle(orderId, null, actor, true);
+    var pm = activePaymentMethod(order.customerId);
+    var r = execCharge({ opId: 'rty_' + orderId + '_r' + round, type: 'CHARGE_RETRY', order: order, amount: due, pmId: pm ? pm.id : '', actor: actor });
+    return settle(orderId, r.ok ? null : r, actor, true);
+  }
+
+  /** השלמת חיובים שקיבלו תשובה לא ודאית (שליחה חוזרת עם אותו מזהה – ללא חיוב כפול). */
+  function resumePending(orderId) {
+    var order = Db.get('Orders', orderId);
+    if (order.paymentStatus !== 'CHARGE_PENDING') return order;
+    var pend = Db.where('Payments', function (p) { return p.orderId === orderId && p.status === 'PENDING' && CHARGE_TYPES.indexOf(p.type) >= 0; });
+    for (var i = 0; i < pend.length; i++) {
+      var p = pend[i];
+      var r = execCharge({ opId: p.id, type: p.type, order: order, amount: p.amount, hold: p.holdId ? { id: p.holdId } : null, pmId: p.paymentMethodId, actor: Actor.system });
+      if (!r.ok) return settle(orderId, r, Actor.system, p.type === 'CHARGE_RETRY');
+    }
+    Db.update('Orders', orderId, { paymentStatus: 'CHARGING' });
+    return chargeFinal(orderId, Actor.system);
+  }
+
+  function startPaymentUpdate(user, p) {
+    var order = Orders.getOwned(user, p.orderId);
+    Util.assert(order.paymentStatus === 'CHARGE_FAILED', 'STATE', 'אין צורך בעדכון אמצעי תשלום להזמנה זו');
+    var due = Util.money(order.finalAmount - chargedTotal(order.id));
+    var co = startCheckout('TOKEN_UPDATE', order, due, null, { id: user.id, role: user.role });
+    return { redirectUrl: co.url, opId: co.opId, due: due };
+  }
+
+  function paymentUpdateInfo(user, p) {
+    var order = Orders.getOwned(user, p.orderId);
+    var sale = Sales.getOrThrow(order.saleId);
+    var pm = activePaymentMethod(user.id);
+    return {
+      orderId: order.id, saleName: sale.name, paymentStatus: order.paymentStatus, paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''],
+      finalAmount: order.finalAmount, charged: chargedTotal(order.id), due: Util.money((order.finalAmount || 0) - chargedTotal(order.id)),
+      last4: pm ? pm.last4 : ''
+    };
+  }
+
+  // ---------------- זיכוי ----------------
+  function refund(actor, p) {
+    var op = Db.getOrThrow('Payments', p.paymentId, 'פעולת התשלום לא נמצאה');
+    Util.assert(op.status === 'SUCCESS' && CHARGE_TYPES.indexOf(op.type) >= 0, 'STATE', 'ניתן לזכות רק חיוב שהצליח');
+    var refunded = Util.sum(Db.where('Payments', function (x) { return x.type === 'REFUND' && x.status === 'SUCCESS' && x.payload && x.payload.refOf === op.id; }), function (x) { return x.amount; });
+    var amt = Util.money(p.amount);
+    Util.assert(amt > 0 && amt <= Util.money(op.amount - refunded), 'VALIDATION', 'סכום הזיכוי חורג מהסכום שחויב (' + Util.fmtMoney(op.amount - refunded) + ')');
+    var rid = Util.id('rfd');
+    Db.insert('Payments', {
+      id: rid, orderId: op.orderId, customerId: op.customerId, saleId: op.saleId, type: 'REFUND', amount: amt, status: 'PENDING',
+      paymentMethodId: op.paymentMethodId, payload: { refOf: op.id, reason: Util.str(p.reason, 300) }, actorId: actor.id
+    });
+    var r = Gateway().refund(op, amt, rid);
+    if (!r.ok) {
+      Db.update('Payments', rid, { status: r.uncertain ? 'PENDING' : 'FAILED', responseCode: String(r.code || ''), responseText: r.message || '' });
+      Audit.log(actor, 'REFUND_FAILED', 'Order', op.orderId, { paymentId: op.id, amount: amt, message: r.message, saleId: op.saleId }, rid);
+      Alerts.raise('REFUND_FAILED', 'זיכוי נכשל: ' + (r.message || ''), 'Order', op.orderId, { paymentId: op.id, saleId: op.saleId });
+      throw new AppError('REFUND_FAILED', 'הזיכוי נכשל: ' + (r.message || ''));
+    }
+    Db.update('Payments', rid, { status: 'SUCCESS', transactionId: r.transactionId || '', responseCode: String(r.code), responseText: r.message || '' });
+    var order = Db.get('Orders', op.orderId);
+    Db.update('Orders', order.id, { refundedAmount: Util.money((order.refundedAmount || 0) + amt) });
+    Audit.log(actor, 'REFUND_SUCCESS', 'Order', op.orderId, { paymentId: op.id, amount: amt, reason: p.reason, saleId: op.saleId }, rid);
+    Sales.markDirty(op.saleId);
+    return Db.get('Payments', rid);
+  }
+
+  function decorate(p) {
+    var x = Object.assign({}, p);
+    x.typeLabel = PAYMENT_TYPE_LABELS[p.type] || p.type;
+    x.statusLabel = PAYMENT_OP_STATUS_LABELS[p.status] || p.status;
+    x.createdAtText = Time.fmt(p.createdAt);
+    x.refundable = p.status === 'SUCCESS' && CHARGE_TYPES.indexOf(p.type) >= 0;
+    return x;
+  }
+  function listForOrder(orderId) {
+    return Db.where('Payments', function (p) { return p.orderId === orderId; }).sort(function (a, b) { return a.createdAt - b.createdAt; }).map(decorate);
+  }
+  function listForSale(saleId) {
+    var names = {};
+    Db.where('Orders', function (o) { return o.saleId === saleId; }).forEach(function (o) { names[o.id] = o.customerName; });
+    return Db.where('Payments', function (p) { return p.saleId === saleId; }).sort(function (a, b) { return b.createdAt - a.createdAt; })
+      .map(function (p) { var x = decorate(p); x.customerName = names[p.orderId] || ''; delete x.payload; return x; });
+  }
+
+  /** בדיקה מחזורית של דפי תשלום שלא הוחזר עליהם Webhook. */
+  function sweepStaleCheckouts() {
+    var now = Time.now();
+    var stale = Db.where('Payments', function (p) {
+      return p.status === 'PENDING' && p.lowProfileId && ['HOLD', 'HOLD_INCREASE', 'TOKEN_UPDATE'].indexOf(p.type) >= 0 && p.createdAt < now - 15 * 60000;
+    });
+    stale.forEach(function (p) {
+      try {
+        var res = verifyCheckout({ opId: p.id }, 'sweep');
+        if (res.status === 'PENDING' && p.createdAt < now - 24 * 3600000) {
+          Util.withLock(function () { Db.update('Payments', p.id, { status: 'EXPIRED', responseText: 'דף התשלום לא הושלם תוך 24 שעות' }); });
+        }
+      } catch (e) {
+        Alerts.safeRaise('SWEEP_ERROR', 'שגיאה באימות עסקה ממתינה: ' + e.message, 'Payment', p.id, null);
+      }
+    });
+    return stale.length;
+  }
+
+  return {
+    activeHolds: activeHolds, recalcHoldTotal: recalcHoldTotal, activePaymentMethod: activePaymentMethod, chargedTotal: chargedTotal,
+    startCheckout: startCheckout, verifyCheckout: verifyCheckout, checkReturn: checkReturn, increaseHold: increaseHold,
+    releaseHold: releaseHold, releaseHolds: releaseHolds, chargeFinal: chargeFinal, retryAfterUpdate: retryAfterUpdate,
+    resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
+    listForOrder: listForOrder, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts
+  };
+})();

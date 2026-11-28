@@ -1,0 +1,417 @@
+/**
+ * סל קניות והזמנות.
+ * - סל = טיוטה (draftItems) שנשמרת בשרת ללא סליקה. טיוטה לעולם אינה הופכת להזמנה אוטומטית.
+ * - «אישור הזמנה» → תפיסת מסגרת ב-Cardcom לפי הסכום המרבי → רק לאחר אימות שרת-לשרת ההזמנה מאושרת.
+ * - עריכת הזמנה מאושרת: הגדלה = תפיסה נוספת (נכנסת לתוקף רק לאחר אישור Cardcom), הקטנה = שחרור.
+ */
+var ORDER_STATUS_LABELS = { DRAFT: 'טיוטה (לא אושרה)', CONFIRMED: 'מאושרת', CANCELLED: 'בוטלה' };
+var WEIGHTS_STATUS_LABELS = { '': '—', OPEN: 'ממתין להזנת משקלים', FINISHED: 'המשקלים אושרו', DEFAULTED: 'חויב אוטומטית (יום רביעי)' };
+var PAYMENT_STATUS_LABELS = {
+  '': '—', HELD: 'מסגרת נתפסה', RELEASED: 'המסגרת שוחררה', CHARGING: 'בתהליך חיוב', CHARGED: 'חויב',
+  CHARGE_FAILED: 'החיוב נכשל – נדרש עדכון אמצעי תשלום', CHARGE_PENDING: 'ממתין לאימות חיוב'
+};
+
+var Orders = (function () {
+  function catalog(saleId) {
+    var cts = {}, prods = {};
+    Sales.cartonTypes(saleId).forEach(function (c) { cts[c.id] = c; });
+    Sales.products(saleId).forEach(function (p) { prods[p.id] = p; });
+    return { cts: cts, prods: prods };
+  }
+
+  function forCustomerSale(saleId, customerId) {
+    return Db.first('Orders', function (o) { return o.saleId === saleId && o.customerId === customerId; });
+  }
+  function getOwned(user, orderId) {
+    var o = Db.get('Orders', orderId);
+    Util.assert(o && o.customerId === user.id, 'NOT_FOUND', 'ההזמנה לא נמצאה');
+    return o;
+  }
+
+  function normalizeItems(items) {
+    var m = {}, order = [];
+    (Array.isArray(items) ? items : []).forEach(function (it) {
+      if (!it) return;
+      var id = Util.str(it.saleProductId, 64);
+      var q = Math.floor(Number(it.qty));
+      if (!id || !(q > 0)) return;
+      if (m[id] === undefined) { m[id] = 0; order.push(id); }
+      m[id] += q;
+    });
+    return order.map(function (k) { return { saleProductId: k, qty: m[k] }; });
+  }
+
+  function validateItems(sale, items, existing, cat, isAdmin) {
+    var maxQ = Number(Settings.get('maxCartonsPerProduct')) || 30;
+    var ex = {};
+    (existing || []).forEach(function (i) { ex[i.saleProductId] = i.qty; });
+    items.forEach(function (it) {
+      var p = cat.prods[it.saleProductId];
+      Util.assert(p && p.saleId === sale.id, 'VALIDATION', 'מוצר לא קיים במכירה');
+      if (!p.active && !isAdmin) {
+        Util.assert((ex[p.id] || 0) >= it.qty, 'VALIDATION', 'המוצר "' + p.name + '" אינו זמין עוד; ניתן רק להקטין את הכמות');
+      }
+      var ct = cat.cts[p.saleCartonTypeId];
+      Util.assert(ct && ct.maxWeightKg > 0, 'VALIDATION', 'חסרה הגדרת קרטון למוצר ' + p.name);
+      Util.assert(it.qty <= maxQ, 'VALIDATION', 'כמות מרבית למוצר היא ' + maxQ + ' קרטונים');
+    });
+  }
+
+  /**
+   * חישוב סכומים. סכום מרבי = לכל קרטון: משקל מרבי לסוג הקרטון × מחיר לק"ג, בתוספת דמי הזמנה.
+   */
+  function calc(sale, items, cat) {
+    cat = cat || catalog(sale.id);
+    var lines = [], est = 0, max = 0, cartons = 0;
+    (items || []).forEach(function (it) {
+      var p = cat.prods[it.saleProductId];
+      if (!p) return;
+      var ct = cat.cts[p.saleCartonTypeId] || {};
+      var maxW = Number(ct.maxWeightKg) || 0;
+      var estW = Number(ct.estWeightKg) || maxW;
+      var perCartonMax = Util.money(maxW * p.pricePerKg);
+      var line = {
+        saleProductId: p.id, name: p.name, qty: it.qty, cartonTypeName: ct.name || '', maxWeightKg: maxW, estWeightKg: estW,
+        pricePerKg: p.pricePerKg, estAmount: Util.money(it.qty * estW * p.pricePerKg), maxAmount: Util.money(it.qty * perCartonMax),
+        active: p.active
+      };
+      est += line.estAmount; max += line.maxAmount; cartons += it.qty;
+      lines.push(line);
+    });
+    var fee = lines.length ? (Number(sale.orderFee) || 0) : 0;
+    return { lines: lines, cartons: cartons, fee: fee, estTotal: Util.money(est + fee), maxTotal: Util.money(max + fee) };
+  }
+
+  function validStation(saleId, stationId) {
+    var s = stationId ? Db.get('SaleStations', stationId) : null;
+    return !!(s && s.saleId === saleId && s.active);
+  }
+
+  function view(order, sale, cat) {
+    cat = cat || catalog(sale.id);
+    var ph = Sales.phase(sale);
+    var isConfirmed = order.status === 'CONFIRMED';
+    var working = order.draftItems != null ? order.draftItems : (isConfirmed ? order.items : []);
+    var stationId = order.draftStationId || order.stationId || '';
+    var st = order.stationId ? Db.get('SaleStations', order.stationId) : null;
+    return {
+      id: order.id, saleId: order.saleId, status: order.status, statusLabel: ORDER_STATUS_LABELS[order.status] || order.status,
+      items: working || [], stationId: stationId, confirmedItems: order.items || [], confirmedStationId: order.stationId || '',
+      confirmedStationName: st ? st.name : '',
+      hasPendingChanges: isConfirmed && (order.draftItems != null || !!order.draftStationId),
+      working: calc(sale, working || [], cat),
+      confirmed: isConfirmed ? calc(sale, order.items, cat) : null,
+      holdTotal: order.holdTotal || 0, maxTotal: order.maxTotal || 0,
+      canEdit: ph === 'open', phase: ph,
+      confirmedAtText: Time.fmt(order.confirmedAt),
+      weightsStatus: order.weightsStatus || '', weightsStatusLabel: WEIGHTS_STATUS_LABELS[order.weightsStatus || ''],
+      finalAmount: order.finalAmount, chargedAmount: order.chargedAmount || 0,
+      paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''] || order.paymentStatus
+    };
+  }
+
+  function saveDraft(user, p) {
+    var sale = Sales.getOrThrow(p.saleId);
+    Util.assert(Sales.phase(sale) === 'open', 'SALE_CLOSED', 'המכירה אינה פתוחה לשינויים');
+    var cat = catalog(sale.id);
+    var items = normalizeItems(p.items);
+    var stationId = Util.str(p.stationId, 64);
+    if (stationId) Util.assert(validStation(sale.id, stationId), 'VALIDATION', 'תחנת חלוקה לא תקינה');
+    var order = forCustomerSale(sale.id, user.id);
+    validateItems(sale, items, order && order.status === 'CONFIRMED' ? order.items : [], cat, false);
+    if (!order) {
+      order = Db.insert('Orders', {
+        saleId: sale.id, customerId: user.id, customerName: user.name, status: 'DRAFT', items: [], draftItems: items,
+        draftStationId: stationId, chargedAmount: 0, holdTotal: 0, refundedAmount: 0, chargeRound: 0, retryAllowance: 0,
+        weightsStatus: '', paymentStatus: ''
+      });
+    } else if (order.status === 'CONFIRMED') {
+      var sameItems = Util.sameItems(items, order.items);
+      order = Db.update('Orders', order.id, {
+        draftItems: sameItems ? null : items,
+        draftStationId: (stationId && stationId !== order.stationId) ? stationId : '',
+        pendingOpId: ''   // שינוי הסל מבטל תהליך תשלום שטרם הושלם
+      });
+    } else {
+      order = Db.update('Orders', order.id, { status: 'DRAFT', draftItems: items, draftStationId: stationId, customerName: user.name, pendingOpId: '' });
+    }
+    return view(order, sale, cat);
+  }
+
+  function discardChanges(user, p) {
+    var order = getOwned(user, p.orderId);
+    var sale = Sales.getOrThrow(order.saleId);
+    Util.assert(Sales.phase(sale) === 'open', 'SALE_CLOSED', 'המכירה סגורה');
+    if (order.status === 'CONFIRMED') order = Db.update('Orders', order.id, { draftItems: null, draftStationId: '', pendingOpId: '' });
+    else order = Db.update('Orders', order.id, { draftItems: [], pendingOpId: '' });
+    return view(order, sale);
+  }
+
+  /** «אישור הזמנה» / «אישור שינויים» */
+  function confirm(user, p) {
+    var sale = Sales.getOrThrow(p.saleId);
+    Util.assert(Sales.phase(sale) === 'open', 'SALE_CLOSED', 'המכירה סגורה – לא ניתן לאשר הזמנה');
+    var order = forCustomerSale(sale.id, user.id);
+    Util.assert(order && order.status !== 'CANCELLED', 'VALIDATION', 'הסל ריק');
+    if (p.priceVersion !== undefined && p.priceVersion !== null) {
+      Util.assert(Number(p.priceVersion) === Number(sale.priceVersion), 'PRICES_CHANGED', 'המחירים במכירה עודכנו. אנא בדקו את הסל ואשרו שוב.');
+    }
+    var cat = catalog(sale.id);
+    if (order.status === 'CONFIRMED' && order.draftItems == null && !order.draftStationId) {
+      return { status: 'CONFIRMED', unchanged: true, order: view(order, sale, cat) };
+    }
+    var items = normalizeItems(order.draftItems != null ? order.draftItems : order.items);
+    var stationId = order.draftStationId || order.stationId;
+    Util.assert(items.length, 'VALIDATION', order.status === 'CONFIRMED' ? 'להסרת כל הפריטים יש להשתמש בביטול הזמנה' : 'הסל ריק');
+    Util.assert(validStation(sale.id, stationId), 'VALIDATION', 'יש לבחור תחנת חלוקה');
+    validateItems(sale, items, order.status === 'CONFIRMED' ? order.items : [], cat, false);
+    var c = calc(sale, items, cat);
+    var actor = { id: user.id, role: user.role };
+
+    if (order.status === 'DRAFT') {
+      var co = Payments.startCheckout('HOLD', order, c.maxTotal, { items: items, stationId: stationId, maxTotal: c.maxTotal, priceVersion: sale.priceVersion }, actor);
+      Db.update('Orders', order.id, { pendingOpId: co.opId });
+      return { status: 'REDIRECT', redirectUrl: co.url, opId: co.opId, maxTotal: c.maxTotal };
+    }
+    return applyChangeWithHold(order, sale, items, stationId, actor, { allowRedirect: true, cat: cat });
+  }
+
+  /** שינוי הזמנה מאושרת עם התאמת תפיסת המסגרת. */
+  function applyChangeWithHold(order, sale, items, stationId, actor, opts) {
+    opts = opts || {};
+    var cat = opts.cat || catalog(sale.id);
+    var c = calc(sale, items, cat);
+    var delta = Util.money(c.maxTotal - (order.holdTotal || 0));
+    var payload = { items: items, stationId: stationId, maxTotal: c.maxTotal };
+    if (delta > 0) {
+      var r = Payments.increaseHold(order, delta, payload, actor);
+      if (!r.ok) {
+        if (opts.allowRedirect) {
+          var co = Payments.startCheckout('HOLD_INCREASE', order, delta, payload, actor);
+          Db.update('Orders', order.id, { pendingOpId: co.opId });
+          return { status: 'REDIRECT', redirectUrl: co.url, opId: co.opId, maxTotal: c.maxTotal, delta: delta };
+        }
+        throw new AppError('HOLD_FAILED', 'תפיסת המסגרת הנוספת (' + Util.fmtMoney(delta) + ') נכשלה – השינוי לא נשמר. ' + (r.message || ''));
+      }
+    } else if (delta < 0) {
+      Payments.releaseHolds(Db.get('Orders', order.id), -delta, actor, 'ORDER_REDUCED');
+    }
+    applyItems(Db.get('Orders', order.id), sale, items, stationId, actor, false, cat);
+    return { status: 'CONFIRMED', order: view(Db.get('Orders', order.id), sale, cat) };
+  }
+
+  function applyItems(order, sale, items, stationId, actor, isNew, cat) {
+    cat = cat || catalog(sale.id);
+    var c = calc(sale, items, cat);
+    var draftLeft = order.draftItems != null && !Util.sameItems(order.draftItems, items) && !isNew ? order.draftItems : null;
+    Db.update('Orders', order.id, {
+      status: 'CONFIRMED', items: items, stationId: stationId, draftItems: isNew ? null : draftLeft, draftStationId: '',
+      maxTotal: c.maxTotal, estimatedTotal: c.estTotal, orderFee: c.fee,
+      confirmedAt: order.confirmedAt || Time.now(), cancelledAt: null, pendingOpId: '', paymentStatus: 'HELD', updatedBy: actor.id
+    });
+    syncCartons(Db.get('Orders', order.id), items, sale, cat);
+    Payments.recalcHoldTotal(order.id);
+    Audit.log(actor, isNew ? 'ORDER_CONFIRMED' : 'ORDER_CHANGED', 'Order', order.id,
+      { saleId: sale.id, before: isNew ? null : order.items, after: items, stationId: stationId, maxTotal: c.maxTotal }, null, sale.id);
+    Sales.markDirty(sale.id);
+    Notify.orderConfirmed(Db.get('Orders', order.id), sale, c, !isNew);
+  }
+
+  /** מסנכרן את שורות הקרטונים (קרטון = שורה) לכמויות בהזמנה. */
+  function syncCartons(order, items, sale, cat) {
+    cat = cat || catalog(sale.id);
+    var existing = Db.where('OrderCartons', function (x) { return x.orderId === order.id && x.status !== 'REMOVED'; });
+    var maxSeq = 0;
+    Db.where('OrderCartons', function (x) { return x.orderId === order.id; }).forEach(function (x) { if (x.seq > maxSeq) maxSeq = x.seq; });
+    var want = {};
+    items.forEach(function (i) { want[i.saleProductId] = i.qty; });
+    var byProd = {};
+    existing.forEach(function (x) { (byProd[x.saleProductId] = byProd[x.saleProductId] || []).push(x); });
+    var removes = [], adds = [];
+    Object.keys(byProd).forEach(function (pid) {
+      var have = byProd[pid];
+      var extra = have.length - (want[pid] || 0);
+      if (extra > 0) {
+        have.sort(function (a, b) {
+          var aw = a.weightKg != null ? 1 : 0, bw = b.weightKg != null ? 1 : 0;
+          return aw - bw || b.seq - a.seq;   // קודם קרטונים ללא משקל, מהאחרון
+        });
+        have.slice(0, extra).forEach(function (x) {
+          Util.assert(!x.lockedAt, 'LOCKED', 'לא ניתן להסיר קרטון שמשקלו כבר אושר');
+          removes.push({ id: x.id, patch: { status: 'REMOVED' } });
+        });
+      }
+    });
+    Object.keys(want).forEach(function (pid) {
+      var have = (byProd[pid] || []).length;
+      var p = cat.prods[pid];
+      var ct = cat.cts[p.saleCartonTypeId] || {};
+      for (var i = have; i < want[pid]; i++) {
+        adds.push({
+          orderId: order.id, saleId: sale.id, customerId: order.customerId, saleProductId: pid, productName: p.name,
+          cartonTypeName: ct.name || '', seq: ++maxSeq, maxWeightKg: ct.maxWeightKg, status: 'ACTIVE'
+        });
+      }
+    });
+    Db.updateMany('OrderCartons', removes);
+    Db.insertMany('OrderCartons', adds);
+  }
+
+  /** נקרא לאחר אימות שרת-לשרת של תפיסת מסגרת שבוצעה דרך דף התשלום. */
+  function onHoldApproved(op, hold) {
+    var order = Db.get('Orders', op.orderId);
+    var sale = Sales.getOrThrow(order.saleId);
+    var actor = { id: op.actorId || order.customerId, role: 'customer' };
+    var valid = Sales.phase(sale) === 'open' && order.pendingOpId === op.id &&
+      (op.type === 'HOLD' ? order.status === 'DRAFT' : order.status === 'CONFIRMED');
+    if (!valid) {
+      // המכירה נסגרה או שהסל שונה בזמן התשלום – לא נוצרת הזמנה; משחררים את המסגרת
+      Payments.releaseHold(hold, null, Actor.system, 'STALE_CHECKOUT');
+      Db.update('Payments', op.id, { status: 'VOIDED', responseText: 'בוטל: המכירה נסגרה או שהסל שונה לפני השלמת התשלום' });
+      Audit.log(Actor.system, 'CHECKOUT_VOIDED', 'Order', order.id, { opId: op.id, saleId: sale.id }, op.id, sale.id);
+      Payments.recalcHoldTotal(order.id);
+      return { applied: false };
+    }
+    Payments.recalcHoldTotal(order.id);
+    applyItems(Db.get('Orders', order.id), sale, op.payload.items, op.payload.stationId, actor, op.type === 'HOLD');
+    return { applied: true };
+  }
+
+  function doCancel(order, sale, actor, reason) {
+    Payments.releaseHolds(order, null, actor, 'ORDER_CANCELLED');
+    syncCartons(order, [], sale);
+    Db.update('Orders', order.id, {
+      status: 'CANCELLED', items: [], draftItems: null, draftStationId: '', cancelledAt: Time.now(),
+      maxTotal: 0, estimatedTotal: 0, pendingOpId: '', paymentStatus: 'RELEASED', weightsStatus: '', updatedBy: actor.id
+    });
+    Audit.log(actor, 'ORDER_CANCELLED', 'Order', order.id, { saleId: sale.id, reason: reason, items: order.items }, null, sale.id);
+    Sales.markDirty(sale.id);
+    Notify.orderCancelled(order, sale);
+  }
+
+  function cancel(user, p) {
+    var order = getOwned(user, p.orderId);
+    var sale = Sales.getOrThrow(order.saleId);
+    Util.assert(Sales.phase(sale) === 'open', 'SALE_CLOSED', 'המכירה נסגרה – לא ניתן לבטל את ההזמנה');
+    if (order.status === 'CONFIRMED') doCancel(order, sale, { id: user.id, role: user.role }, 'CUSTOMER');
+    else if (order.status === 'DRAFT') Db.update('Orders', order.id, { status: 'CANCELLED', draftItems: null, pendingOpId: '' });
+    return view(Db.get('Orders', order.id), sale);
+  }
+
+  // ---------------- מנהל ----------------
+  function adminUpdate(actor, p) {
+    var order = Db.getOrThrow('Orders', p.orderId, 'ההזמנה לא נמצאה');
+    var sale = Sales.getOrThrow(order.saleId);
+    Util.assert(Sales.phase(sale) !== 'completed', 'LOCKED', 'המכירה הושלמה');
+    Util.assert(['FINISHED', 'DEFAULTED'].indexOf(order.weightsStatus) < 0, 'LOCKED', 'המשקלים בהזמנה זו כבר אושרו וחויבו – לא ניתן לערוך');
+    if (p.adminNotes !== undefined) Db.update('Orders', order.id, { adminNotes: Util.str(p.adminNotes, 1000) });
+    if (p.items === undefined && p.stationId === undefined) return adminView(order.id);
+    Util.assert(order.status === 'CONFIRMED', 'STATE', 'ניתן לערוך רק הזמנה מאושרת');
+    var cat = catalog(sale.id);
+    var items = p.items === undefined ? order.items : normalizeItems(p.items);
+    var stationId = p.stationId ? Util.str(p.stationId, 64) : order.stationId;
+    Util.assert(validStation(sale.id, stationId) || stationId === order.stationId, 'VALIDATION', 'תחנת חלוקה לא תקינה');
+    if (!items.length) {
+      doCancel(order, sale, actor, 'ADMIN');
+    } else {
+      validateItems(sale, items, order.items, cat, true);
+      applyChangeWithHold(order, sale, items, stationId, actor, { allowRedirect: false, cat: cat });
+    }
+    Audit.log(actor, 'ADMIN_ORDER_EDIT', 'Order', order.id, { saleId: sale.id, before: { items: order.items, stationId: order.stationId }, after: { items: items, stationId: stationId } }, null, sale.id);
+    return adminView(order.id);
+  }
+
+  function adminCancel(actor, p) {
+    var order = Db.getOrThrow('Orders', p.orderId, 'ההזמנה לא נמצאה');
+    var sale = Sales.getOrThrow(order.saleId);
+    Util.assert(order.status === 'CONFIRMED', 'STATE', 'ניתן לבטל רק הזמנה מאושרת');
+    Util.assert(['FINISHED', 'DEFAULTED'].indexOf(order.weightsStatus) < 0, 'LOCKED', 'ההזמנה כבר חויבה – יש לבצע זיכוי');
+    doCancel(order, sale, actor, 'ADMIN');
+    return adminView(order.id);
+  }
+
+  function adminList(saleId) {
+    var sale = Sales.getOrThrow(saleId);
+    var stations = {};
+    Sales.stations(saleId).forEach(function (s) { stations[s.id] = s.name; });
+    return Db.where('Orders', function (o) { return o.saleId === saleId; }).map(function (o) {
+      var cartons = (o.items || []).reduce(function (t, i) { return t + i.qty; }, 0);
+      return {
+        id: o.id, customerId: o.customerId, customerName: o.customerName, status: o.status, statusLabel: ORDER_STATUS_LABELS[o.status],
+        stationName: stations[o.stationId] || '', cartons: cartons, estimatedTotal: o.estimatedTotal, maxTotal: o.maxTotal,
+        holdTotal: o.holdTotal, weightsStatus: o.weightsStatus || '', weightsStatusLabel: WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
+        finalAmount: o.finalAmount, chargedAmount: o.chargedAmount, paymentStatus: o.paymentStatus || '',
+        paymentStatusLabel: PAYMENT_STATUS_LABELS[o.paymentStatus || ''], hasDraft: o.draftItems != null && (o.draftItems || []).length > 0,
+        confirmedAtText: Time.fmt(o.confirmedAt)
+      };
+    }).sort(function (a, b) { return String(a.customerName).localeCompare(String(b.customerName), 'he'); });
+  }
+
+  function adminView(orderId) {
+    var o = Db.getOrThrow('Orders', orderId, 'ההזמנה לא נמצאה');
+    var sale = Sales.getOrThrow(o.saleId);
+    var cat = catalog(sale.id);
+    var c = Db.get('Customers', o.customerId);
+    var v = view(o, sale, cat);
+    v.customer = c ? { id: c.id, name: c.name, email: c.email, phone: c.phone } : null;
+    v.adminNotes = o.adminNotes || '';
+    v.sale = Sales.summary(sale);
+    v.products = Sales.products(sale.id).map(function (p) { return { id: p.id, name: p.name, pricePerKg: p.pricePerKg, active: p.active, cartonTypeName: (cat.cts[p.saleCartonTypeId] || {}).name }; });
+    v.stations = Sales.stations(sale.id);
+    v.cartons = Weights.cartons(o.id);
+    v.payments = Payments.listForOrder(o.id);
+    v.holds = Db.where('Holds', function (h) { return h.orderId === o.id; });
+    v.audit = Audit.list({ entityId: o.id, limit: 100 });
+    v.editable = o.status === 'CONFIRMED' && ['FINISHED', 'DEFAULTED'].indexOf(o.weightsStatus) < 0 && Sales.phase(sale) !== 'completed';
+    return v;
+  }
+
+  // ---------------- לקוח: רשימות ----------------
+  function customerHome(user) {
+    var mine = Db.where('Orders', function (o) { return o.customerId === user.id; });
+    var mineBySale = {};
+    mine.forEach(function (o) { mineBySale[o.saleId] = o; });
+    var sales = Db.all('Sales').filter(function (s) {
+      var ph = Sales.phase(s);
+      return ph === 'open' || ph === 'upcoming' || (mineBySale[s.id] && mineBySale[s.id].status !== 'DRAFT' && ph !== 'draft');
+    }).sort(function (a, b) { return b.openAt - a.openAt; });
+    return {
+      sales: sales.map(function (s) {
+        var x = Sales.summary(s);
+        var o = mineBySale[s.id];
+        x.myOrder = o ? view(o, s) : null;
+        return x;
+      })
+    };
+  }
+
+  function customerSale(user, p) {
+    var sale = Sales.getOrThrow(p.saleId);
+    var ph = Sales.phase(sale);
+    Util.assert(ph !== 'draft', 'NOT_FOUND', 'המכירה לא נמצאה');
+    var cat = catalog(sale.id);
+    var order = forCustomerSale(sale.id, user.id);
+    var inOrder = {};
+    if (order) (order.items || []).concat(order.draftItems || []).forEach(function (i) { inOrder[i.saleProductId] = true; });
+    return {
+      sale: Sales.summary(sale),
+      products: Sales.products(sale.id).filter(function (pr) { return pr.active || inOrder[pr.id]; }).map(function (pr) {
+        var ct = cat.cts[pr.saleCartonTypeId] || {};
+        return {
+          id: pr.id, name: pr.name, description: pr.description, active: pr.active, pricePerKg: pr.pricePerKg,
+          cartonTypeName: ct.name, maxWeightKg: ct.maxWeightKg, estWeightKg: ct.estWeightKg || ct.maxWeightKg
+        };
+      }),
+      stations: Sales.stations(sale.id).filter(function (s) { return s.active; }).map(function (s) { return { id: s.id, name: s.name, address: s.address }; }),
+      order: order ? view(order, sale, cat) : null,
+      maxCartonsPerProduct: Number(Settings.get('maxCartonsPerProduct')) || 30
+    };
+  }
+
+  return {
+    catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
+    saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
+    adminUpdate: adminUpdate, adminCancel: adminCancel, adminList: adminList, adminView: adminView,
+    customerHome: customerHome, customerSale: customerSale, syncCartons: syncCartons
+  };
+})();
