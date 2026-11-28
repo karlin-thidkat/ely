@@ -27,7 +27,8 @@ if (fs.existsSync(assets)) {
 // דפים סטטיים נוספים (למשל privacy.html) מועתקים כמו שהם לשורש האתר
 const pages = path.join(root, 'pages');
 if (fs.existsSync(pages)) {
-  fs.readdirSync(pages).filter((f) => f.endsWith('.html')).forEach((f) => fs.copyFileSync(path.join(pages, f), path.join(out, f)));
+  fs.readdirSync(pages).filter((f) => f.endsWith('.html')).forEach((f) =>
+    fs.writeFileSync(path.join(out, f), fs.readFileSync(path.join(pages, f), 'utf8').split('__API_URL__').join(apiUrl)));
 }
 fs.writeFileSync(path.join(out, 'index.html'), buildSite({ apiUrl, title: cfg.title, logoUrl, sideUrl }));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');

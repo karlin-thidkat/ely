@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>מדיניות פרטיות – מכירת עופות</title>
+  <style>
+    body { margin: 0; background: #faf5ee; color: #2b1d14; font: 16px/1.7 "Assistant", "Segoe UI", Arial, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 18px 60px; }
+    h1, h2 { font-family: "Frank Ruhl Libre", Georgia, serif; color: #4a2512; }
+    h1 { font-size: 30px; margin-bottom: 4px; }
+    h2 { font-size: 20px; margin-top: 28px; }
+    .muted { color: #7a6656; font-size: 14px; }
+    a { color: #8a4a22; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>מדיניות פרטיות</h1>
+  <p class="muted">אתר ההזמנות של מכירת העופות · עודכן לאחרונה: 29/11/2026</p>
+
+  <h2>מי אנחנו</h2>
+  <p>אתר זה משמש להזמנת עופות במכירות תקופתיות של <b>צדקת רבי יוחנן</b>, במסגרת השחיטה המיוחדת שע"י איגוד רבני קארלין. מדיניות זו מסבירה איזה מידע נאסף באתר, למה הוא משמש וכיצד הוא נשמר.</p>
+
+  <h2>איזה מידע נאסף</h2>
+  <ul>
+    <li><b>פרטי חשבון:</b> שם, כתובת דוא"ל ומספר טלפון (לא חובה) שמסרתם בהרשמה.</li>
+    <li><b>התחברות עם Google:</b> אם בחרתם להתחבר עם Google, אנו מקבלים מ-Google את שמכם ואת כתובת הדוא"ל שלכם בלבד, לצורך זיהוי. איננו מקבלים גישה לתיבת הדואר, לקבצים או למידע אחר בחשבון Google.</li>
+    <li><b>הזמנות:</b> המוצרים והכמויות שבחרתם, תחנת החלוקה, המשקלים שהזנתם והסכומים לתשלום.</li>
+    <li><b>תשלום:</b> התשלום מתבצע בדף מאובטח של חברת הסליקה Cardcom. פרטי הכרטיס המלאים וקוד האבטחה <b>אינם</b> מגיעים לאתר ואינם נשמרים בו. נשמרים רק אסימון תשלום שמנפיקה Cardcom, ארבע הספרות האחרונות של הכרטיס, מספרי עסקה ואישור.</li>
+  </ul>
+
+  <h2>למה המידע משמש</h2>
+  <ul>
+    <li>ניהול ההזמנה, תפיסת מסגרת האשראי והחיוב הסופי לפי המשקל בפועל.</li>
+    <li>שליחת הודעות הנוגעות להזמנה: אישור הזמנה, שינויי מחיר, תזכורות, עדכון משקלים וחיוב.</li>
+    <li>ארגון החלוקה בתחנות.</li>
+  </ul>
+  <p>איננו מוכרים את המידע ואיננו משתמשים בו לפרסום.</p>
+
+  <h2>היכן המידע נשמר</h2>
+  <p>המידע נשמר בשירותי Google (Google Sheets ו-Google Drive) בחשבון של מפעיל האתר, ובחברת הסליקה Cardcom לגבי נתוני התשלום. הגישה לנתונים מוגבלת למנהלי המערכת.</p>
+
+  <h2>זכויותיכם</h2>
+  <p>באפשרותכם לעיין במידע שנשמר עליכם, לבקש לתקן אותו או לבקש את מחיקתו, בכפוף לחובות שמירת רשומות על פי דין. ניתן לעדכן שם וטלפון באזור האישי באתר.</p>
+
+  <h2>יצירת קשר</h2>
+  <p>לשאלות ולבקשות בנושא פרטיות ניתן לפנות לצדקת רבי יוחנן<span id="contact"> דרך פרטי הקשר שבתחתית אתר ההזמנות</span>.</p>
+
+  <p class="muted"><a href="./">חזרה לאתר ההזמנות</a></p>
+</main>
+<script>
+  // כתובת המייל ליצירת קשר נטענת מהגדרות האתר (ניהול ← הגדרות), כך שאפשר לעדכן אותה בלי לשנות את הדף
+  (function () {
+    var api = '__API_URL__';
+    if (api.indexOf('http') !== 0) return;
+    fetch(api, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ a: 'app.boot', p: {}, t: '' }) })
+      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        var e = r && r.ok && r.data && r.data.contactEmail;
+        if (!e) return;
+        var el = document.getElementById('contact');
+        el.textContent = ' במייל: ';
+        var a = document.createElement('a');
+        a.href = 'mailto:' + e; a.textContent = e;
+        el.appendChild(a);
+      }).catch(function () {});
+  })();
+</script>
+</body>
+</html>

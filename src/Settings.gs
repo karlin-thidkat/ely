@@ -21,6 +21,7 @@ var Settings = (function () {
   var DEFAULTS = {
     businessName: 'מכירת עופות',
     subtitle: '',
+    contactEmail: '',
     footerText: '',
     termsUrl: '',
     accessibilityUrl: '',
@@ -79,6 +80,7 @@ var Settings = (function () {
       return n;
     }
     if ((key === 'termsUrl' || key === 'accessibilityUrl') && v) Util.assert(/^https:\/\/[^\s"'<>]+$/.test(String(v).trim()), 'VALIDATION', 'כתובת קישור חייבת להתחיל ב-https://');
+    if (key === 'contactEmail' && v) Util.assert(Util.isEmail(String(v).trim()), 'VALIDATION', 'כתובת מייל ליצירת קשר לא תקינה');
     if (key === 'replyTo' && v) Util.assert(Util.isEmail(v), 'VALIDATION', 'כתובת Reply-To לא תקינה');
     if (key === 'adminAlertEmails' && v) {
       String(v).split(',').forEach(function (e) { Util.assert(Util.isEmail(e.trim()), 'VALIDATION', 'כתובת מנהל לא תקינה: ' + e); });

@@ -19,6 +19,7 @@ var Api = (function () {
       businessName: Settings.get('businessName'),
       subtitle: Settings.get('subtitle'),
       footerText: Settings.get('footerText'),
+      contactEmail: Settings.get('contactEmail'),
       termsUrl: Settings.get('termsUrl'),
       accessibilityUrl: Settings.get('accessibilityUrl'),
       googleEnabled: Auth.googleEnabled(),

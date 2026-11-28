@@ -207,7 +207,9 @@
     $('brand').innerHTML = logoImg() + '<span><span class="brand-name">' + esc(a.businessName || '') + '</span>' +
       (a.subtitle ? '<span class="brand-sub" style="display:block">' + esc(a.subtitle) + '</span>' : '') + '</span>';
     var links = [];
-    if (a.termsUrl) links.push('<a href="' + esc(a.termsUrl) + '" target="_blank" rel="noopener">תנאי הזמנה ופרטיות</a>');
+    if (a.contactEmail) links.push('<a href="mailto:' + esc(a.contactEmail) + '">' + esc(a.contactEmail) + '</a>');
+    if (window.API_URL) links.push('<a href="privacy.html" target="_blank" rel="noopener">מדיניות פרטיות</a>');
+    if (a.termsUrl) links.push('<a href="' + esc(a.termsUrl) + '" target="_blank" rel="noopener">תנאי הזמנה</a>');
     if (a.accessibilityUrl) links.push('<a href="' + esc(a.accessibilityUrl) + '" target="_blank" rel="noopener">הצהרת נגישות</a>');
     $('footer').innerHTML = (a.footerText ? '<div>' + esc(a.footerText) + '</div>' : '') + (links.length ? '<div style="margin-top:6px">' + links.join('') + '</div>' : '');
     $('footer').classList.toggle('hidden', !a.footerText && !links.length);
@@ -806,7 +808,7 @@
 
   var SETTING_FIELDS = [
     ['businessName', 'שם העסק / כותרת האתר', 'text'], ['subtitle', 'שורת משנה מתחת לכותרת', 'text'],
-    ['footerText', 'טקסט בתחתית האתר', 'text'], ['termsUrl', 'קישור לתנאי הזמנה ופרטיות (https://)', 'url'],
+    ['footerText', 'טקסט בתחתית האתר', 'text'], ['contactEmail', 'מייל ליצירת קשר (מוצג בתחתית האתר ובדף הפרטיות)', 'email'], ['termsUrl', 'קישור לתנאי הזמנה (https://)', 'url'],
     ['accessibilityUrl', 'קישור להצהרת נגישות (https://)', 'url'], ['mailFromName', 'שם השולח בדוא"ל', 'text'], ['replyTo', 'כתובת להשבה (Reply-To)', 'email'],
     ['adminAlertEmails', 'כתובות להתראות מנהל (מופרדות בפסיק)', 'text'], ['defaultOrderFee', 'דמי הזמנה ברירת מחדל (₪)', 'number'],
     ['maxCartonsPerProduct', 'כמות קרטונים מרבית למוצר בהזמנה', 'number'], ['morningReminderTime', 'שעת תזכורת בוקר לטיוטות', 'time'],
