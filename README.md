@@ -76,7 +76,7 @@ npm run ui-smoke         # (כשהתצוגה רצה) בדיקת ממשק בדפ�
 | `ENV` | `dev` או `prod` |
 | `ADMIN_EMAILS` | כתובות מנהלים, מופרדות בפסיק. הרשאת מנהל נקבעת **רק** מכאן |
 | `WEBAPP_URL` | כתובת ה-`/exec` של הפריסה (השרת) |
-| `FRONTEND_URL` | כתובת האתר שהלקוחות פותחים, למשל `https://elyelyelydevv.github.io/ely/`. משמשת לקישורים בדוא"ל, לחזרה מ-Cardcom ולהתחברות עם Google |
+| `FRONTEND_URL` | כתובת האתר שהלקוחות פותחים, למשל `https://karlin-thidkat.github.io/ely/`. משמשת לקישורים בדוא"ל, לחזרה מ-Cardcom ולהתחברות עם Google |
 | `CARDCOM_MODE` | `mock` (ברירת מחדל ב-dev) / `sandbox` / `production`. הערך `production` חסום כש-`ENV` אינו `prod`, וסימולטור חסום כש-`ENV=prod` |
 | `CARDCOM_TERMINAL`, `CARDCOM_API_NAME`, `CARDCOM_API_PASSWORD` | פרטי המסוף. נשמרים כאן בלבד, לעולם לא בקוד ולא בגיליון |
 | `CARDCOM_HOLD_WITH_TOKEN` | `true`: תפיסה נוספת בעריכת הזמנה מתבצעת בשרת עם ה-Token. `false`: הלקוח מועבר שוב לדף התשלום |
