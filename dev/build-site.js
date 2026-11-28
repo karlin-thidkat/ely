@@ -20,6 +20,11 @@ if (fs.existsSync(assets)) {
   fs.cpSync(assets, path.join(out, 'assets'), { recursive: true });
   if (fs.existsSync(path.join(assets, 'logo.png'))) logoUrl = 'assets/logo.png';
 }
+// דפים סטטיים נוספים (למשל privacy.html) מועתקים כמו שהם לשורש האתר
+const pages = path.join(root, 'pages');
+if (fs.existsSync(pages)) {
+  fs.readdirSync(pages).filter((f) => f.endsWith('.html')).forEach((f) => fs.copyFileSync(path.join(pages, f), path.join(out, f)));
+}
 fs.writeFileSync(path.join(out, 'index.html'), buildSite({ apiUrl, title: cfg.title, logoUrl }));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 console.log('Built site/index.html → API ' + apiUrl);
