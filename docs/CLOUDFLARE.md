@@ -45,7 +45,7 @@ node tests/cf-core.mjs
 
 1. חשבון Cloudflare חינמי (נפתח על ידי בעל המערכת).
 2. התחברות מהמחשב: `cd cf` ואז `npx wrangler login` – נפתח דפדפן לאישור.
-3. העלאה: `npm run deploy` – מקבלים כתובת בסגנון `https://poultry-orders.<שם>.workers.dev`.
+3. העלאה: `npm run deploy` – מקבלים כתובת בסגנון `https://ofot.<שם-החשבון>.workers.dev`.
 4. הגדרת המנהלים (סוד, לא בקוד): `npx wrangler secret put ADMIN_EMAILS` ולהקליד את כתובת המנהל.
 5. כניסה עם Google: ב-Google Cloud Console, בלקוח ה-OAuth הקיים, להוסיף את הכתובת החדשה
    ל-Authorized JavaScript origins. ואז `npx wrangler secret put GOOGLE_CLIENT_ID` (אותו Client ID).
