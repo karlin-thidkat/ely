@@ -113,6 +113,17 @@
     if (!o || !o.payUrl) return '';
     return '<a class="btn ' + (cls || 'gold') + '" href="' + esc(o.payUrl) + '" target="_blank" rel="noopener">לתשלום מאובטח · ' + money(o.due) + '</a>';
   }
+  /** מוצר ביחידות במחיר קבוע (ללא קרטון וללא שקילה). */
+  function isUnit(p) { return !!p && (p.soldBy === 'UNIT' || p.unit === true); }
+  function priceText(p) { return isUnit(p) ? money(p.unitPrice) + ' ליחידה' : money(p.pricePerKg) + ' לק"ג'; }
+  /** «2 קרטונים · 4 יחידות» */
+  function countText(c) {
+    var parts = [];
+    if (c.cartons) parts.push(c.cartons === 1 ? 'קרטון אחד' : c.cartons + ' קרטונים');
+    if (c.units) parts.push(c.units === 1 ? 'יחידה אחת' : c.units + ' יחידות');
+    return parts.join(' · ') || '0 פריטים';
+  }
+  var SOLD_BY_OPTIONS = [{ value: 'KG', label: 'לפי משקל (ק"ג), בקרטונים' }, { value: 'UNIT', label: 'ביחידות – מחיר קבוע ליחידה, ללא שקילה' }];
   function payChipCls(st) { return st === 'CHARGED' ? 'ok' : (st === 'CHARGE_FAILED' ? 'bad' : (st === 'AWAITING_PAYMENT' ? 'warn' : '')); }
   /** מודאל קישור לדף חיצוני (Cardcom) – ניווט החלון הראשי דורש לחיצה של המשתמש. */
   function redirectModal(title, text, url, linkText) {
@@ -147,11 +158,21 @@
   }
   /** טופס במודאל. onSubmit מחזיר Promise; המודאל נסגר רק בהצלחה. */
   function formModal(o, onSubmit) {
-    openModal('<h2>' + esc(o.title) + '</h2><form id="m-form">' + o.fields.map(fieldHtml).join('') +
+    openModal('<h2>' + esc(o.title) + '</h2><form id="m-form">' + o.fields.map(function (f) {
+      return f.group ? '<div data-grp="' + f.group + '">' + fieldHtml(f) + '</div>' : fieldHtml(f);
+    }).join('') +
       (o.note ? '<p class="note small">' + o.note + '</p>' : '') +
       '<div class="row" style="margin-top:14px"><button class="btn primary" type="submit">' + esc(o.submit || 'שמירה') + '</button>' +
       '<button class="btn" type="button" id="m-cancel">ביטול</button></div></form>');
     $('m-cancel').onclick = closeModal;
+    // שדות שתלויים באופן המכירה (ק"ג / יחידות) מוצגים לפי הבחירה
+    var sb = document.querySelector('#m-form [name=soldBy]');
+    if (sb) {
+      var sync = function () {
+        Array.prototype.forEach.call(document.querySelectorAll('#m-form [data-grp]'), function (g) { g.style.display = g.getAttribute('data-grp') === sb.value ? '' : 'none'; });
+      };
+      sb.addEventListener('change', sync); sync();
+    }
     $('m-form').onsubmit = function (e) {
       e.preventDefault();
       var btn = e.target.querySelector('[type=submit]');
@@ -456,7 +477,7 @@
         st = '<div class="row" style="margin:6px 0">' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : (o.status === 'DRAFT' ? 'warn' : '')) +
           (o.hasPendingChanges ? chip('שינויים שלא אושרו', 'warn') : '') +
           (o.paymentStatus === 'CHARGE_FAILED' || o.paymentStatus === 'AWAITING_PAYMENT' ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</div>';
-        if (o.status === 'CONFIRMED') st += '<div class="small">' + o.confirmed.cartons + ' קרטונים · סכום משוער <b>' + money(o.confirmed.estTotal) + '</b>' +
+        if (o.status === 'CONFIRMED') st += '<div class="small">' + countText(o.confirmed) + ' · סכום משוער <b>' + money(o.confirmed.estTotal) + '</b>' +
           (o.finalAmount != null ? ' · סכום סופי <b>' + money(o.finalAmount) + '</b>' : '') + '</div>';
         st += orderSteps(s, o);
       }
@@ -481,16 +502,17 @@
     return Object.keys(S.ctx.cart).filter(function (k) { return S.ctx.cart[k] > 0; }).map(function (k) { return { saleProductId: k, qty: S.ctx.cart[k] }; });
   }
   function clientCalc() {
-    var d = S.ctx.d, est = 0, max = 0, cartons = 0;
+    var d = S.ctx.d, est = 0, max = 0, cartons = 0, units = 0;
     d.products.forEach(function (p) {
       var q = S.ctx.cart[p.id] || 0;
       if (!q) return;
+      if (isUnit(p)) { var a = r2(q * p.unitPrice); est += a; max += a; units += q; return; }
       est += r2(q * p.estWeightKg * p.pricePerKg);
       max += r2(q * r2(p.maxWeightKg * p.pricePerKg));
       cartons += q;
     });
-    var fee = cartons ? Number(d.sale.orderFee) || 0 : 0;
-    return { est: r2(est + fee), max: r2(max + fee), fee: fee, cartons: cartons };
+    var fee = cartons + units ? Number(d.sale.orderFee) || 0 : 0;
+    return { est: r2(est + fee), max: r2(max + fee), fee: fee, cartons: cartons, units: units, count: cartons + units };
   }
   function renderSale() {
     var d = S.ctx.d, s = d.sale, o = d.order;
@@ -534,7 +556,7 @@
     }).join('') + '</div></div>';
     var c = clientCalc();
     html += stepHead(3, 'סיכום ואישור') + '<div class="card" id="summary"><div class="totals">' +
-      '<div><span>קרטונים</span><span>' + c.cartons + '</span></div>' +
+      '<div><span>פריטים</span><span>' + countText(c) + '</span></div>' +
       (c.fee ? '<div><span>דמי הזמנה</span><span>' + money(c.fee) + '</span></div>' : '') +
       '<div class="big"><span>סכום משוער</span><span>' + money(c.est) + '</span></div>' +
       (payByLink() ? '' : '<div><span>מסגרת אשראי שתיתפס (לפי משקל מרבי)</span><span>' + money(c.max) + '</span></div>') + '</div>' +
@@ -543,17 +565,17 @@
       '<div class="row"><span id="save-state" class="small muted"></span></div>' +
       '<div class="row" style="margin-top:10px">';
     if (!o || o.status !== 'CONFIRMED') {
-      html += '<button class="btn primary" data-a="confirmOrder"' + (c.cartons ? '' : ' disabled') + '>אישור הזמנה</button>';
+      html += '<button class="btn primary" data-a="confirmOrder"' + (c.count ? '' : ' disabled') + '>אישור הזמנה</button>';
     } else {
       html += '<button class="btn primary" data-a="confirmOrder"' + (o.hasPendingChanges ? '' : ' disabled') + '>אישור שינויים</button>' +
         (o.hasPendingChanges ? '<button class="btn" data-a="discardChanges">ביטול השינויים</button>' : '') +
         '<button class="btn danger right" data-a="cancelOrder">ביטול ההזמנה</button>';
     }
     html += '</div></div>';
-    html += '<div class="cartbar"><div class="in"><div><div class="small muted">' + c.cartons + ' קרטונים · סכום משוער</div>' +
+    html += '<div class="cartbar"><div class="in"><div><div class="small muted">' + countText(c) + ' · סכום משוער</div>' +
       '<div class="sum">' + money(c.est) + '</div></div>' +
       ((!o || o.status !== 'CONFIRMED')
-        ? '<button class="btn primary" data-a="confirmOrder"' + (c.cartons ? '' : ' disabled') + '>אישור הזמנה</button>'
+        ? '<button class="btn primary" data-a="confirmOrder"' + (c.count ? '' : ' disabled') + '>אישור הזמנה</button>'
         : '<button class="btn primary" data-a="confirmOrder"' + (o.hasPendingChanges ? '' : ' disabled') + '>אישור שינויים</button>') +
       '</div></div>';
     if (o && o.status === 'CONFIRMED') {
@@ -565,22 +587,26 @@
   function stepHead(n, title) { return '<div class="step"><span class="num">' + n + '</span><h2>' + esc(title) + '</h2></div>'; }
   function productCard(p) {
     var q = S.ctx.cart[p.id] || 0, max = S.ctx.d.maxCartonsPerProduct;
-    var perCarton = r2(p.maxWeightKg * p.pricePerKg);
+    var unit = isUnit(p), what = unit ? 'יחידה' : 'קרטון';
+    var desc = unit
+      ? (p.unitLabel ? esc(p.unitLabel) + ' · ' : '') + 'נמכר ביחידות, מחיר קבוע – ללא שקילה'
+      : esc(p.cartonTypeName || 'קרטון') + ' עד ' + kg(p.maxWeightKg) + ' · עד <b>' + money(r2(p.maxWeightKg * p.pricePerKg)) + '</b> לקרטון';
     return '<div class="pcard' + (q ? ' sel' : '') + (!p.active ? ' off' : '') + '">' +
       '<div class="pcard-top"><span class="picon" aria-hidden="true">' + esc(p.icon || '🍗') + '</span>' +
-      '<span class="pill">' + money(p.pricePerKg) + ' לק"ג</span></div>' +
+      '<span class="pill">' + priceText(p) + '</span></div>' +
       '<h3>' + esc(p.name) + '</h3>' +
-      '<div class="desc">' + esc(p.cartonTypeName || 'קרטון') + ' עד ' + kg(p.maxWeightKg) + ' · עד <b>' + money(perCarton) + '</b> לקרטון' + (p.description ? '<br>' + esc(p.description) : '') +
+      '<div class="desc">' + desc + (p.description ? '<br>' + esc(p.description) : '') +
       (!p.active ? '<br><span style="color:var(--bad)">לא זמין להזמנה חדשה</span>' : '') + '</div>' +
-      '<div class="pcard-qty"><button class="round plus" data-a="qty" data-id="' + p.id + '" data-d="1" aria-label="הוספת קרטון ' + esc(p.name) + '"' + (!p.active || q >= max ? ' disabled' : '') + '>+</button>' +
-      '<span class="qty"><input type="number" min="0" max="' + max + '" value="' + q + '" data-ch="qty" data-id="' + p.id + '" aria-label="כמות קרטונים ' + esc(p.name) + '"> קרטון</span>' +
-      '<button class="round minus" data-a="qty" data-id="' + p.id + '" data-d="-1" aria-label="הפחתת קרטון ' + esc(p.name) + '"' + (q ? '' : ' disabled') + '>−</button></div></div>';
+      '<div class="pcard-qty"><button class="round plus" data-a="qty" data-id="' + p.id + '" data-d="1" aria-label="הוספת ' + what + ' ' + esc(p.name) + '"' + (!p.active || q >= max ? ' disabled' : '') + '>+</button>' +
+      '<span class="qty"><input type="number" min="0" max="' + max + '" value="' + q + '" data-ch="qty" data-id="' + p.id + '" aria-label="כמות ' + (unit ? 'יחידות' : 'קרטונים') + ' ' + esc(p.name) + '"> ' + (unit ? 'יח׳' : 'קרטון') + '</span>' +
+      '<button class="round minus" data-a="qty" data-id="' + p.id + '" data-d="-1" aria-label="הפחתת ' + what + ' ' + esc(p.name) + '"' + (q ? '' : ' disabled') + '>−</button></div></div>';
   }
   function linesTable(lines) {
     if (!lines || !lines.length) return '<p class="muted">אין פריטים</p>';
-    return '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטונים</th><th>מחיר לק"ג</th><th>משקל מרבי</th><th>סכום משוער</th></tr></thead><tbody>' +
+    return '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>כמות</th><th>מחיר</th><th>משקל מרבי</th><th>סכום משוער</th></tr></thead><tbody>' +
       lines.map(function (l) {
-        return '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td>' + money(l.pricePerKg) + '</td><td>' + kg(l.maxWeightKg) + '</td><td>' + money(l.estAmount) + '</td></tr>';
+        return '<tr><td>' + esc(l.name) + (l.unit && l.unitLabel ? '<div class="small muted">' + esc(l.unitLabel) + '</div>' : '') + '</td><td>' + l.qty + (l.unit ? ' יח׳' : '') + '</td><td>' + priceText(l) + '</td><td>' +
+          (l.unit ? '<span class="small muted">מחיר קבוע</span>' : kg(l.maxWeightKg)) + '</td><td>' + money(l.estAmount) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
   function totalsHtml(est, fee, max) {
@@ -633,7 +659,7 @@
       var isNew = !o || o.status !== 'CONFIRMED';
       var station = (S.ctx.d.stations.filter(function (x) { return x.id === S.ctx.stationId; })[0] || {}).name || '';
       var summary = '<div class="totals" style="margin-bottom:12px">' +
-        '<div><span>קרטונים</span><span>' + c.cartons + '</span></div>' +
+        '<div><span>פריטים</span><span>' + countText(c) + '</span></div>' +
         (station ? '<div><span>תחנת חלוקה</span><span>' + esc(station) + '</span></div>' : '') +
         (c.fee ? '<div><span>דמי הזמנה</span><span>' + money(c.fee) + '</span></div>' : '') +
         '<div class="big"><span>סכום משוער</span><span>' + money(c.est) + '</span></div></div>';
@@ -679,15 +705,25 @@
         '</b>: קרטון שהוזן לו משקל יחויב לפי המשקל שהוזן, וקרטון ללא משקל – לפי המשקל המרבי.</div>';
       html += '<p>הוזנו ' + w.entered + ' מתוך ' + w.total + ' קרטונים</p>';
     }
-    html += '<div class="card"><div class="table-wrap"><table><thead><tr><th>#</th><th>מוצר</th><th>משקל מרבי</th><th>משקל בפועל</th><th class="hide-sm">מחיר לק"ג</th><th>סכום</th></tr></thead><tbody>' +
-      w.cartons.map(function (c) {
+    var unitGroups = {}, unitOrder = [];
+    w.cartons.forEach(function (c) {
+      if (!c.unit) return;
+      var g = unitGroups[c.saleProductId];
+      if (!g) { g = unitGroups[c.saleProductId] = { name: c.productName, label: c.cartonTypeName, qty: 0, amount: 0, price: c.unitPrice }; unitOrder.push(g); }
+      g.qty++; g.amount = r2(g.amount + (c.amount || 0));
+    });
+    html += '<div class="card"><div class="table-wrap"><table><thead><tr><th>#</th><th>מוצר</th><th>משקל מרבי</th><th>משקל בפועל</th><th class="hide-sm">מחיר</th><th>סכום</th></tr></thead><tbody>' +
+      w.cartons.filter(function (c) { return !c.unit; }).map(function (c) {
         var miss = S.ctx.missing[c.id];
         var cellW = c.locked
           ? kg(c.finalWeightKg) + '<div class="small muted">' + esc(c.weightSourceLabel) + '</div>'
           : (w.open ? '<input class="num" type="number" inputmode="decimal" step="0.001" min="0" value="' + (c.weightKg == null ? '' : c.weightKg) + '" data-ch="wsave" data-id="' + c.id + '" aria-label="משקל בפועל לקרטון ' + c.seq + '">' : kg(c.weightKg));
         return '<tr class="' + (miss ? 'hl' : '') + '"><td>' + c.seq + '</td><td>' + esc(c.productName) + '<div class="small muted">' + esc(c.cartonTypeName) + '</div></td>' +
           '<td>' + kg(c.maxWeightKg) + '</td><td>' + cellW + '</td>' +
-          '<td class="hide-sm">' + money(c.pricePerKg) + '</td><td>' + (c.amount != null ? money(c.amount) : '<span class="muted">' + money(c.maxAmount) + ' (מרבי)</span>') + '</td></tr>';
+          '<td class="hide-sm">' + money(c.pricePerKg) + ' לק"ג</td><td>' + (c.amount != null ? money(c.amount) : '<span class="muted">' + money(c.maxAmount) + ' (מרבי)</span>') + '</td></tr>';
+      }).join('') + unitOrder.map(function (g) {
+        return '<tr><td>×' + g.qty + '</td><td>' + esc(g.name) + (g.label && g.label !== 'יחידה' ? '<div class="small muted">' + esc(g.label) + '</div>' : '') + '</td>' +
+          '<td>—</td><td><span class="small muted">מחיר קבוע – ללא שקילה</span></td><td class="hide-sm">' + money(g.price) + ' ליחידה</td><td>' + money(g.amount) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     html += '<div class="totals" style="margin-top:12px">' + (o.orderFee ? '<div><span>דמי הזמנה</span><span>' + money(o.orderFee) + '</span></div>' : '') +
       (o.finalAmount != null
@@ -716,7 +752,7 @@
   };
   A.finishWeights = function (el) {
     var w = S.ctx.w;
-    var empty = w.cartons.filter(function (c) { return c.weightKg == null; });
+    var empty = w.cartons.filter(function (c) { return !c.unit && c.weightKg == null; });
     if (empty.length) {
       S.ctx.missing = {};
       empty.forEach(function (c) { S.ctx.missing[c.id] = 1; });
@@ -865,9 +901,9 @@
             '<td><button class="btn small" data-a="editCT" data-id="' + t.id + '">עריכה</button></td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<h2>מוצרים</h2><p><button class="btn small" data-a="editProd">הוספת מוצר</button></p>' +
-        '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>קרטון</th><th>מחיר לק"ג</th><th>פעיל</th><th></th></tr></thead><tbody>' +
+        '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>קרטון / יחידות</th><th>מחיר</th><th>פעיל</th><th></th></tr></thead><tbody>' +
         c.products.map(function (p) {
-          return '<tr><td>' + esc(p.name) + '</td><td>' + esc(ctName[p.cartonTypeId] || '') + '</td><td>' + money(p.pricePerKg) + '</td><td>' + (p.active ? '✓' : '—') + '</td>' +
+          return '<tr><td>' + esc(p.name) + '</td><td>' + (isUnit(p) ? 'יחידות' + (p.unitLabel ? ' (' + esc(p.unitLabel) + ')' : '') : esc(ctName[p.cartonTypeId] || '')) + '</td><td>' + priceText(p) + '</td><td>' + (p.active ? '✓' : '—') + '</td>' +
             '<td><button class="btn small" data-a="editProd" data-id="' + p.id + '">עריכה</button></td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<h2>תחנות חלוקה</h2><p><button class="btn small" data-a="editStation">הוספת תחנה</button></p>' +
@@ -896,8 +932,11 @@
       { name: 'description', label: 'תיאור (למשל: מכיל 8 מגשים)', value: p.description },
       { name: 'category', label: 'קטגוריה (למשל: עוף שלם ומפורק)', value: p.category },
       { name: 'icon', label: 'אייקון (אימוג׳י, לא חובה)', value: p.icon },
-      { name: 'cartonTypeId', label: 'סוג קרטון', type: 'select', value: p.cartonTypeId, options: S.ctx.catalog.cartonTypes.map(function (t) { return { value: t.id, label: t.name + ' (עד ' + t.maxWeightKg + ' ק"ג)' }; }) },
-      { name: 'pricePerKg', label: 'מחיר לק"ג (₪)', type: 'number', step: '0.01', min: 0, value: p.pricePerKg, required: true },
+      { name: 'soldBy', label: 'אופן מכירה', type: 'select', value: p.soldBy || 'KG', options: SOLD_BY_OPTIONS },
+      { name: 'cartonTypeId', group: 'KG', label: 'סוג קרטון', type: 'select', value: p.cartonTypeId, options: S.ctx.catalog.cartonTypes.map(function (t) { return { value: t.id, label: t.name + ' (עד ' + t.maxWeightKg + ' ק"ג)' }; }) },
+      { name: 'pricePerKg', group: 'KG', label: 'מחיר לק"ג (₪)', type: 'number', step: '0.01', min: 0, value: p.pricePerKg },
+      { name: 'unitPrice', group: 'UNIT', label: 'מחיר ליחידה (₪)', type: 'number', step: '0.01', min: 0, value: p.unitPrice },
+      { name: 'unitLabel', group: 'UNIT', label: 'תיאור היחידה (למשל: 250 גרם)', value: p.unitLabel },
       { name: 'sortOrder', label: 'סדר הצגה', type: 'number', value: p.sortOrder || 0 },
       { name: 'active', label: 'פעיל', type: 'checkbox', value: p.id ? p.active : true }
     ] }, function (v) { v.id = p.id; return call('admin.catalog.saveProduct', v).then(reloadAdmin('catalog')); });
@@ -1091,10 +1130,11 @@
     sb((locked ? '<p class="note small">לאחר פתיחת טבלאות המשקלים לא ניתן לשנות מחירים.</p>' :
       (phase === 'open' || phase === 'closed' ? '<p class="note small">שינוי מחיר ישלח הודעת דוא"ל ללקוחות שהמוצר בהזמנה שלהם (ההזמנה נשארת פעילה).</p>' : '')) +
       (!locked ? '<p class="row"><button class="btn small" data-a="editSaleProd">מוצר חדש</button><button class="btn small" data-a="addFromCatalog">הוספה מהקטלוג</button></p>' : '') +
-      '<div class="card table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון</th><th>משקל מרבי</th><th>מחיר לק"ג</th><th>פעיל</th><th></th></tr></thead><tbody>' +
+      '<div class="card table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון / יחידות</th><th>משקל מרבי</th><th>מחיר</th><th>פעיל</th><th></th></tr></thead><tbody>' +
       v.products.map(function (p) {
         var c = ct[p.saleCartonTypeId] || {};
-        return '<tr><td>' + esc((p.icon ? p.icon + ' ' : '') + p.name) + (p.category ? '<div class="small muted">' + esc(p.category) + '</div>' : '') + '</td><td>' + esc(c.name) + '</td><td>' + kg(c.maxWeightKg) + '</td><td>' + money(p.pricePerKg) + '</td><td>' + (p.active ? '✓' : '—') + '</td>' +
+        return '<tr><td>' + esc((p.icon ? p.icon + ' ' : '') + p.name) + (p.category ? '<div class="small muted">' + esc(p.category) + '</div>' : '') + '</td><td>' +
+          (isUnit(p) ? 'יחידות' + (p.unitLabel ? ' (' + esc(p.unitLabel) + ')' : '') : esc(c.name)) + '</td><td>' + (isUnit(p) ? '—' : kg(c.maxWeightKg)) + '</td><td>' + priceText(p) + '</td><td>' + (p.active ? '✓' : '—') + '</td>' +
           '<td>' + (!locked ? '<button class="btn small" data-a="editSaleProd" data-id="' + p.id + '">עריכה</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>');
   };
@@ -1105,21 +1145,25 @@
       { name: 'description', label: 'תיאור (למשל: מכיל 8 מגשים)', value: p.description },
       { name: 'category', label: 'קטגוריה (למשל: עוף שלם ומפורק)', value: p.category },
       { name: 'icon', label: 'אייקון (אימוג׳י, לא חובה)', value: p.icon },
-      { name: 'saleCartonTypeId', label: 'סוג קרטון', type: 'select', value: p.saleCartonTypeId, disabled: !!p.id && !v.canEditMaxWeight,
+      { name: 'soldBy', label: 'אופן מכירה', type: 'select', value: p.soldBy || 'KG', options: SOLD_BY_OPTIONS, disabled: !!p.id && !v.canEditMaxWeight },
+      { name: 'saleCartonTypeId', group: 'KG', label: 'סוג קרטון', type: 'select', value: p.saleCartonTypeId, disabled: !!p.id && !v.canEditMaxWeight,
         options: v.cartonTypes.map(function (c) { return { value: c.id, label: c.name + ' (עד ' + c.maxWeightKg + ' ק"ג)' }; }) },
-      { name: 'pricePerKg', label: 'מחיר לק"ג (₪)', type: 'number', step: '0.01', min: 0, value: p.pricePerKg, required: true },
+      { name: 'pricePerKg', group: 'KG', label: 'מחיר לק"ג (₪)', type: 'number', step: '0.01', min: 0, value: p.pricePerKg },
+      { name: 'unitPrice', group: 'UNIT', label: 'מחיר ליחידה (₪)', type: 'number', step: '0.01', min: 0, value: p.unitPrice },
+      { name: 'unitLabel', group: 'UNIT', label: 'תיאור היחידה (למשל: 250 גרם)', value: p.unitLabel },
       { name: 'sortOrder', label: 'סדר הצגה', type: 'number', value: p.sortOrder || 0 },
       { name: 'active', label: 'זמין להזמנה', type: 'checkbox', value: p.id ? p.active : true }
     ] }, function (d) {
       d.saleId = v.sale.id; d.id = p.id;
       if (!d.saleCartonTypeId) d.saleCartonTypeId = p.saleCartonTypeId;
+      if (!d.soldBy) d.soldBy = p.soldBy || 'KG';
       return call('admin.sales.saveProduct', d).then(afterSaleSave);
     });
   };
   A.addFromCatalog = function () {
     call('admin.catalog').then(function (c) {
       formModal({ title: 'הוספה מהקטלוג', submit: 'הוספה', fields: [{ name: 'productId', label: 'מוצר', type: 'select',
-        options: c.products.filter(function (p) { return p.active; }).map(function (p) { return { value: p.id, label: p.name + ' – ' + money(p.pricePerKg) }; }) }] },
+        options: c.products.filter(function (p) { return p.active; }).map(function (p) { return { value: p.id, label: p.name + ' – ' + priceText(p) }; }) }] },
       function (d) { return call('admin.sales.addFromCatalog', { saleId: S.ctx.v.sale.id, productId: d.productId }).then(afterSaleSave); });
     }).catch(fail);
   };
@@ -1229,9 +1273,9 @@
       '<dt>תשלום</dt><dd>' + esc(o.paymentStatusLabel) + '</dd>' + (o.hasPendingChanges ? '<dt>שינויי לקוח</dt><dd>' + chip('ממתינים לאישור הלקוח', 'warn') + '</dd>' : '') + '</dl></div>';
     if (o.editable) {
       html += '<form data-submit="adminSaveOrder" class="card"><h2>עריכת הזמנה (מנהל)</h2><p class="small muted">הגדלה תתפוס מסגרת נוספת באמצעות האסימון השמור; הקטנה תשחרר את המסגרת המתאימה. כל שינוי מתועד ביומן.</p>' +
-        '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון</th><th>מחיר לק"ג</th><th>כמות</th></tr></thead><tbody>' +
+        '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון / יחידה</th><th>מחיר</th><th>כמות</th></tr></thead><tbody>' +
         o.products.map(function (p) {
-          return '<tr><td>' + esc(p.name) + (p.active ? '' : ' <span class="muted small">(לא פעיל)</span>') + '</td><td>' + esc(p.cartonTypeName || '') + '</td><td>' + money(p.pricePerKg) + '</td>' +
+          return '<tr><td>' + esc(p.name) + (p.active ? '' : ' <span class="muted small">(לא פעיל)</span>') + '</td><td>' + esc(p.cartonTypeName || '') + '</td><td>' + priceText(p) + '</td>' +
             '<td><input class="num" type="number" min="0" name="q_' + p.id + '" value="' + (qty[p.id] || 0) + '"></td></tr>';
         }).join('') + '</tbody></table></div>' +
         fieldHtml({ name: 'stationId', label: 'תחנת חלוקה', type: 'select', value: o.confirmedStationId, options: o.stations.map(function (s) { return { value: s.id, label: s.name }; }) }) +
@@ -1244,7 +1288,7 @@
       html += '<h2>קרטונים ומשקלים</h2><div class="card table-wrap"><table><thead><tr><th>#</th><th>מוצר</th><th>מרבי</th><th>הוזן</th><th>סופי</th><th>מקור</th><th>סכום</th></tr></thead><tbody>' +
         o.cartons.map(function (c) {
           return '<tr><td>' + c.seq + '</td><td>' + esc(c.productName) + '</td><td>' + kg(c.maxWeightKg) + '</td><td>' + kg(c.weightKg) + '</td><td>' + kg(c.finalWeightKg) + '</td>' +
-            '<td class="small">' + esc(c.weightSource || '') + '</td><td>' + money(c.finalAmount) + '</td></tr>';
+            '<td class="small">' + (c.unit ? 'מחיר קבוע' : esc(c.weightSource || '')) + '</td><td>' + money(c.finalAmount) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
     if (o.finalAmount != null && o.paymentStatus !== 'CHARGED' && (o.paymentStatus === 'AWAITING_PAYMENT' || payByLink())) {

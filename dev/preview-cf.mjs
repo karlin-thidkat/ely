@@ -53,6 +53,7 @@ async function seed() {
   const small = (await A('admin.catalog.saveCartonType', { name: 'קרטון חלקים', maxWeightKg: 6, estWeightKg: 5 }, admin)).id;
   await A('admin.catalog.saveProduct', { name: 'חזה עוף', icon: '🥩', category: 'חלקים', description: 'ללא עור', cartonTypeId: small, pricePerKg: 54.9, sortOrder: 5 }, admin);
   await A('admin.catalog.saveProduct', { name: 'כנפיים', icon: '🍗', category: 'חלקים', cartonTypeId: small, pricePerKg: 24.9, sortOrder: 6 }, admin);
+  await A('admin.catalog.saveProduct', { name: 'כבד עוף', icon: '🥘', category: 'חלקים', description: 'ארוז', soldBy: 'UNIT', unitPrice: 12.5, unitLabel: '250 גרם', sortOrder: 7 }, admin);
   await A('admin.catalog.saveStation', { name: 'תחנה צפונית', address: 'כתובת לדוגמה 1' }, admin);
   await A('admin.catalog.saveStation', { name: 'תחנה דרומית', address: 'כתובת לדוגמה 2' }, admin);
   const now = Date.now();

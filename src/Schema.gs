@@ -15,7 +15,8 @@ var SCHEMA = {
   PasswordResets: ['id', 'email', 'codeHash', 'createdAt:n', 'expiresAt:n', 'attempts:n', 'used:b'],
 
   CartonTypes: ['id', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
-  Products: ['id', 'name', 'description', 'category', 'icon', 'cartonTypeId', 'pricePerKg:n', 'active:b', 'sortOrder:n', 'createdAt:n', 'updatedAt:n'],
+  Products: ['id', 'name', 'description', 'category', 'icon', 'cartonTypeId', 'pricePerKg:n', 'active:b', 'sortOrder:n', 'createdAt:n', 'updatedAt:n',
+    'soldBy', 'unitPrice:n', 'unitLabel'],
   Stations: ['id', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n'],
 
   Sales: ['id', 'name', 'status', 'openAt:n', 'closeAt:n', 'distributionAt:n', 'orderFee:n', 'priceVersion:n',
@@ -24,7 +25,7 @@ var SCHEMA = {
     'reportFileId', 'reportDirty:b', 'reportBuiltAt:n', 'copiedFromSaleId', 'notes', 'createdAt:n', 'updatedAt:n'],
   SaleCartonTypes: ['id', 'saleId', 'cartonTypeId', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
   SaleProducts: ['id', 'saleId', 'productId', 'name', 'description', 'category', 'icon', 'saleCartonTypeId', 'pricePerKg:n', 'active:b',
-    'sortOrder:n', 'createdAt:n', 'updatedAt:n'],
+    'sortOrder:n', 'createdAt:n', 'updatedAt:n', 'soldBy', 'unitPrice:n', 'unitLabel'],
   SaleStations: ['id', 'saleId', 'stationId', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n'],
 
   Orders: ['id', 'saleId', 'customerId', 'customerName', 'status', 'stationId', 'items:j', 'draftItems:j', 'draftStationId',
@@ -33,7 +34,7 @@ var SCHEMA = {
     'chargeRound:n', 'retryAllowance:n', 'adminNotes', 'createdAt:n', 'updatedAt:n', 'updatedBy'],
   OrderCartons: ['id', 'orderId', 'saleId', 'customerId', 'saleProductId', 'productName', 'cartonTypeName', 'seq:n',
     'maxWeightKg:n', 'status', 'weightKg:n', 'weightEnteredAt:n', 'finalWeightKg:n', 'weightSource', 'pricePerKg:n',
-    'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n'],
+    'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n', 'unit:b', 'unitPrice:n'],
   WeightUpdates: ['id', 'cartonId', 'orderId', 'customerId', 'weightKg:n', 'kind', 'actorId', 'ts:n'],
 
   // נתוני תשלום רגישים – רק אסימון Cardcom, ללא מספר כרטיס וללא CVV.

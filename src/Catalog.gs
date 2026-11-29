@@ -9,6 +9,18 @@ var Catalog = (function () {
     return n;
   }
 
+  /** מוצר שנמכר ביחידות במחיר קבוע (למשל כבד) – ללא קרטון וללא שקילה. */
+  function isUnit(p) { return !!p && p.soldBy === 'UNIT'; }
+  /** המחיר המוצג/המשמש: ליחידה או לק"ג. */
+  function priceOf(p) { return isUnit(p) ? p.unitPrice : p.pricePerKg; }
+  /** שדות התמחור של מוצר לפי אופן המכירה (ק"ג בקרטונים / יחידות במחיר קבוע). */
+  function pricing(p) {
+    if (p.soldBy === 'UNIT') {
+      return { soldBy: 'UNIT', unitPrice: Util.money(positive(p.unitPrice, 'מחיר ליחידה')), unitLabel: Util.str(p.unitLabel, 40), pricePerKg: null };
+    }
+    return { soldBy: 'KG', pricePerKg: Util.money(positive(p.pricePerKg, 'מחיר לק"ג')), unitPrice: null, unitLabel: '' };
+  }
+
   function get() {
     var sortName = function (a, b) { return String(a.name).localeCompare(String(b.name), 'he'); };
     return {
@@ -38,13 +50,13 @@ var Catalog = (function () {
       description: Util.str(p.description, 300),
       category: Util.str(p.category, 60),
       icon: Util.str(p.icon, 8),
-      cartonTypeId: Util.str(p.cartonTypeId, 64),
-      pricePerKg: Util.money(positive(p.pricePerKg, 'מחיר לק"ג')),
+      cartonTypeId: p.soldBy === 'UNIT' ? '' : Util.str(p.cartonTypeId, 64),
       active: p.active !== false,
       sortOrder: Number(p.sortOrder) || 0
     };
+    Object.assign(rec, pricing(p));
     Util.assert(rec.name, 'VALIDATION', 'יש להזין שם מוצר');
-    Util.assert(Db.get('CartonTypes', rec.cartonTypeId), 'VALIDATION', 'יש לבחור סוג קרטון');
+    if (!isUnit(rec)) Util.assert(Db.get('CartonTypes', rec.cartonTypeId), 'VALIDATION', 'יש לבחור סוג קרטון');
     var out = p.id ? Db.update('Products', Db.getOrThrow('Products', p.id).id, rec) : Db.insert('Products', rec);
     Audit.log(actor, p.id ? 'PRODUCT_UPDATED' : 'PRODUCT_CREATED', 'Product', out.id, rec);
     return out;
@@ -58,5 +70,5 @@ var Catalog = (function () {
     return out;
   }
 
-  return { get: get, saveCartonType: saveCartonType, saveProduct: saveProduct, saveStation: saveStation, positive: positive };
+  return { get: get, saveCartonType: saveCartonType, saveProduct: saveProduct, saveStation: saveStation, positive: positive, isUnit: isUnit, priceOf: priceOf, pricing: pricing };
 })();

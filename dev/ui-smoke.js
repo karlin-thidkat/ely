@@ -88,7 +88,7 @@ async function main() {
     // ---- לקוח: סל והזמנה ----
     await nav(BASE + '?as=customer');
     await clickText('להזמנה');
-    await waitFor('document.querySelectorAll(".pcard").length === 6', 'product cards');
+    await waitFor('document.querySelectorAll(".pcard").length >= 6', 'product cards');
     ok('product cards: ' + (await ev('document.querySelectorAll(".pcard").length')) + ' in ' + (await ev('document.querySelectorAll(".cat").length')) +
       ' categories, max carton weight shown: ' + (await ev('document.body.innerText.includes("משקל מרבי")')));
     await click('[data-a="qty"][data-d="1"]');

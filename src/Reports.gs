@@ -64,13 +64,19 @@ var Reports = (function () {
       (o.items || []).forEach(function (i) {
         var p = cat.prods[i.saleProductId] || {};
         var ct = cat.cts[p.saleCartonTypeId] || {};
-        detail.push([o.id, o.customerName, stations[o.stationId] || '', p.name, ct.name, i.qty, p.pricePerKg, ct.maxWeightKg,
-          Util.money(i.qty * Util.money(ct.maxWeightKg * p.pricePerKg))]);
-        byProduct[p.id] = byProduct[p.id] || { name: p.name, ct: ct.name, price: p.pricePerKg, qty: 0, orders: {} };
+        if (Catalog.isUnit(p)) {
+          detail.push([o.id, o.customerName, stations[o.stationId] || '', p.name, 'יחידות' + (p.unitLabel ? ' (' + p.unitLabel + ')' : ''), i.qty,
+            p.unitPrice + ' ליחידה', '', Util.money(i.qty * p.unitPrice)]);
+          byProduct[p.id] = byProduct[p.id] || { name: p.name, ct: 'יחידות', price: p.unitPrice + ' ליחידה', qty: 0, orders: {} };
+        } else {
+          detail.push([o.id, o.customerName, stations[o.stationId] || '', p.name, ct.name, i.qty, p.pricePerKg, ct.maxWeightKg,
+            Util.money(i.qty * Util.money(ct.maxWeightKg * p.pricePerKg))]);
+          byProduct[p.id] = byProduct[p.id] || { name: p.name, ct: ct.name, price: p.pricePerKg, qty: 0, orders: {} };
+        }
         byProduct[p.id].qty += i.qty; byProduct[p.id].orders[o.id] = 1;
       });
     });
-    writeSheet(ss, SHEETS[1], ['הזמנה', 'לקוח', 'תחנה', 'מוצר', 'סוג קרטון', 'כמות קרטונים', 'מחיר לק"ג', 'משקל מרבי לקרטון', 'סכום מרבי'], detail);
+    writeSheet(ss, SHEETS[1], ['הזמנה', 'לקוח', 'תחנה', 'מוצר', 'סוג קרטון / יחידות', 'כמות', 'מחיר (לק"ג / ליחידה)', 'משקל מרבי לקרטון', 'סכום מרבי'], detail);
     // ריכוז לפי תחנות: לכל תחנה – שורה לכל לקוח ומוצר (לחלוקה), ואחריהן סה"כ לתחנה לפי מוצר
     var stationRows = [];
     var byStationCust = {};
@@ -91,15 +97,15 @@ var Reports = (function () {
         });
       });
       totalOrder.forEach(function (name) { stationRows.push([st, 'סה"כ לתחנה', name, totals[name]]); });
-      stationRows.push([st, 'סה"כ קרטונים בתחנה (' + (stOrders.length === 1 ? 'הזמנה אחת' : stOrders.length + ' הזמנות') + ')', '', stCartons]);
+      stationRows.push([st, 'סה"כ פריטים בתחנה (' + (stOrders.length === 1 ? 'הזמנה אחת' : stOrders.length + ' הזמנות') + ')', '', stCartons]);
       stationRows.push(['', '', '', '']);
     });
-    writeSheet(ss, SHEETS[2], ['תחנה', 'לקוח', 'מוצר', 'כמות קרטונים'], stationRows);
+    writeSheet(ss, SHEETS[2], ['תחנה', 'לקוח', 'מוצר', 'כמות'], stationRows);
 
     var cartonsAll = Db.where('OrderCartons', function (c) { return c.saleId === saleId && c.status !== 'REMOVED'; });
     var weightByProduct = {};
     cartonsAll.forEach(function (c) { if (c.finalWeightKg != null) weightByProduct[c.saleProductId] = (weightByProduct[c.saleProductId] || 0) + c.finalWeightKg; });
-    writeSheet(ss, SHEETS[3], ['מוצר', 'סוג קרטון', 'מחיר לק"ג', 'סה"כ קרטונים', 'מספר הזמנות', 'סה"כ משקל סופי (ק"ג)'],
+    writeSheet(ss, SHEETS[3], ['מוצר', 'סוג קרטון / יחידות', 'מחיר', 'סה"כ כמות', 'מספר הזמנות', 'סה"כ משקל סופי (ק"ג)'],
       Object.keys(byProduct).map(function (k) { var x = byProduct[k]; return [x.name, x.ct, x.price, x.qty, Object.keys(x.orders).length, Util.kg(weightByProduct[k] || 0)]; }));
 
     var pays = Payments.listForSale(saleId);
@@ -118,7 +124,7 @@ var Reports = (function () {
     writeSheet(ss, SHEETS[5], ['הזמנה', 'לקוח', 'מוצר', 'קרטון #', 'משקל מרבי', 'משקל שהוזן', 'משקל סופי', 'מקור המשקל', 'מחיר לק"ג', 'סכום', 'סטטוס', 'מועד נעילה'],
       cartonsAll.sort(function (a, b) { return String(a.orderId).localeCompare(b.orderId) || a.seq - b.seq; }).map(function (c) {
         return [c.orderId, (orderIds[c.orderId] || {}).customerName || '', c.productName, c.seq, c.maxWeightKg, c.weightKg, c.finalWeightKg,
-          WEIGHT_SOURCE_LABELS[c.weightSource] || '', c.pricePerKg, c.finalAmount, c.status, Time.fmt(c.lockedAt)];
+          WEIGHT_SOURCE_LABELS[c.weightSource] || '', c.unit ? (c.unitPrice != null ? c.unitPrice + ' ליחידה' : '') : c.pricePerKg, c.finalAmount, c.status, Time.fmt(c.lockedAt)];
       }));
 
     var logRows = [];

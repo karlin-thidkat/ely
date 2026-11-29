@@ -17,16 +17,35 @@ var Templates = (function () {
     return '<p><a href="' + e(href) + '" style="display:inline-block;background:#b45309;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">' + e(text) + '</a></p>';
   }
   function link(page, params) { return Config.appLink(page, params); }
+  /** שורות הקרטונים לסיכום חיוב/תשלום; יחידות במחיר קבוע מקובצות לשורה אחת לכל מוצר. */
+  function cartonRows(cartons) {
+    var units = {}, order = [], html = '';
+    cartons.forEach(function (x) {
+      if (x.unit) {
+        if (!units[x.saleProductId]) { units[x.saleProductId] = { name: x.productName, label: x.cartonTypeName, qty: 0, amt: 0, price: x.unitPrice }; order.push(x.saleProductId); }
+        units[x.saleProductId].qty++; units[x.saleProductId].amt = Util.money(units[x.saleProductId].amt + (x.finalAmount || 0));
+        return;
+      }
+      html += '<tr><td style="padding:3px 8px">' + e(x.productName) + ' #' + x.seq + '</td><td style="padding:3px 8px">' +
+        x.finalWeightKg + ' ק"ג</td><td style="padding:3px 8px">' + Util.fmtMoney(x.finalAmount) + '</td></tr>';
+    });
+    order.forEach(function (k) {
+      var u = units[k];
+      html += '<tr><td style="padding:3px 8px">' + e(u.name) + (u.label && u.label !== 'יחידה' ? ' (' + e(u.label) + ')' : '') + ' × ' + u.qty + '</td><td style="padding:3px 8px">' +
+        Util.fmtMoney(u.price) + ' ליחידה</td><td style="padding:3px 8px">' + Util.fmtMoney(u.amt) + '</td></tr>';
+    });
+    return html;
+  }
   function linesTable(calc) {
     if (!calc || !calc.lines.length) return '';
     var rows = calc.lines.map(function (l) {
       return '<tr><td style="padding:4px 8px;border-bottom:1px solid #eee">' + e(l.name) + '</td>' +
         '<td style="padding:4px 8px;border-bottom:1px solid #eee;text-align:center">' + l.qty + '</td>' +
-        '<td style="padding:4px 8px;border-bottom:1px solid #eee">' + Util.fmtMoney(l.pricePerKg) + ' לק"ג</td>' +
+        '<td style="padding:4px 8px;border-bottom:1px solid #eee">' + (l.unit ? Util.fmtMoney(l.unitPrice) + ' ליחידה' : Util.fmtMoney(l.pricePerKg) + ' לק"ג') + '</td>' +
         '<td style="padding:4px 8px;border-bottom:1px solid #eee">' + Util.fmtMoney(l.estAmount) + '</td></tr>';
     }).join('');
     return '<table style="border-collapse:collapse;width:100%;margin:10px 0"><tr style="background:#f3f4f6">' +
-      '<th style="padding:4px 8px;text-align:right">מוצר</th><th style="padding:4px 8px">קרטונים</th>' +
+      '<th style="padding:4px 8px;text-align:right">מוצר</th><th style="padding:4px 8px">כמות</th>' +
       '<th style="padding:4px 8px;text-align:right">מחיר</th><th style="padding:4px 8px;text-align:right">סכום משוער</th></tr>' +
       rows + '</table>' +
       (calc.fee ? '<div>דמי הזמנה: ' + Util.fmtMoney(calc.fee) + '</div>' : '') +
@@ -104,10 +123,7 @@ var Templates = (function () {
       };
     },
     chargeReceipt: function (c, sale, order, cartons) {
-      var rows = cartons.map(function (x) {
-        return '<tr><td style="padding:3px 8px">' + e(x.productName) + ' #' + x.seq + '</td><td style="padding:3px 8px">' +
-          x.finalWeightKg + ' ק"ג</td><td style="padding:3px 8px">' + Util.fmtMoney(x.finalAmount) + '</td></tr>';
-      }).join('');
+      var rows = cartonRows(cartons);
       return {
         subject: 'סיכום חיוב – ' + sale.name,
         html: layout('סיכום חיוב סופי', '<p>שלום ' + e(c.name) + ',</p>' +
@@ -119,10 +135,7 @@ var Templates = (function () {
       };
     },
     paymentRequest: function (c, sale, order, cartons, due, url) {
-      var rows = cartons.map(function (x) {
-        return '<tr><td style="padding:3px 8px">' + e(x.productName) + ' #' + x.seq + '</td><td style="padding:3px 8px">' +
-          x.finalWeightKg + ' ק"ג</td><td style="padding:3px 8px">' + Util.fmtMoney(x.finalAmount) + '</td></tr>';
-      }).join('');
+      var rows = cartonRows(cartons);
       return {
         subject: 'לתשלום: ' + Util.fmtMoney(due) + ' – ' + sale.name,
         html: layout('המשקלים אושרו – לתשלום', '<p>שלום ' + e(c.name) + ',</p>' +

@@ -52,9 +52,12 @@ var Orders = (function () {
       if (!p.active && !isAdmin) {
         Util.assert((ex[p.id] || 0) >= it.qty, 'VALIDATION', 'המוצר "' + p.name + '" אינו זמין עוד; ניתן רק להקטין את הכמות');
       }
-      var ct = cat.cts[p.saleCartonTypeId];
-      Util.assert(ct && ct.maxWeightKg > 0, 'VALIDATION', 'חסרה הגדרת קרטון למוצר ' + p.name);
-      Util.assert(it.qty <= maxQ, 'VALIDATION', 'כמות מרבית למוצר היא ' + maxQ + ' קרטונים');
+      var unit = Catalog.isUnit(p);
+      if (!unit) {
+        var ct = cat.cts[p.saleCartonTypeId];
+        Util.assert(ct && ct.maxWeightKg > 0, 'VALIDATION', 'חסרה הגדרת קרטון למוצר ' + p.name);
+      }
+      Util.assert(it.qty <= maxQ, 'VALIDATION', 'כמות מרבית למוצר היא ' + maxQ + (unit ? ' יחידות' : ' קרטונים'));
     });
   }
 
@@ -63,10 +66,18 @@ var Orders = (function () {
    */
   function calc(sale, items, cat) {
     cat = cat || catalog(sale.id);
-    var lines = [], est = 0, max = 0, cartons = 0;
+    var lines = [], est = 0, max = 0, cartons = 0, units = 0;
     (items || []).forEach(function (it) {
       var p = cat.prods[it.saleProductId];
       if (!p) return;
+      if (Catalog.isUnit(p)) {
+        // יחידות במחיר קבוע: הסכום ידוע מראש (משוער = מרבי = סופי)
+        var amt = Util.money(it.qty * p.unitPrice);
+        lines.push({ saleProductId: p.id, name: p.name, qty: it.qty, unit: true, unitPrice: p.unitPrice, unitLabel: p.unitLabel || '',
+          cartonTypeName: '', maxWeightKg: null, estWeightKg: null, pricePerKg: null, estAmount: amt, maxAmount: amt, active: p.active });
+        est += amt; max += amt; units += it.qty;
+        return;
+      }
       var ct = cat.cts[p.saleCartonTypeId] || {};
       var maxW = Number(ct.maxWeightKg) || 0;
       var estW = Number(ct.estWeightKg) || maxW;
@@ -80,7 +91,7 @@ var Orders = (function () {
       lines.push(line);
     });
     var fee = lines.length ? (Number(sale.orderFee) || 0) : 0;
-    return { lines: lines, cartons: cartons, fee: fee, estTotal: Util.money(est + fee), maxTotal: Util.money(max + fee) };
+    return { lines: lines, cartons: cartons, units: units, count: cartons + units, fee: fee, estTotal: Util.money(est + fee), maxTotal: Util.money(max + fee) };
   }
 
   function validStation(saleId, stationId) {
@@ -254,11 +265,13 @@ var Orders = (function () {
     Object.keys(want).forEach(function (pid) {
       var have = (byProd[pid] || []).length;
       var p = cat.prods[pid];
+      var unit = Catalog.isUnit(p);
       var ct = cat.cts[p.saleCartonTypeId] || {};
       for (var i = have; i < want[pid]; i++) {
         adds.push({
           orderId: order.id, saleId: sale.id, customerId: order.customerId, saleProductId: pid, productName: p.name,
-          cartonTypeName: ct.name || '', seq: ++maxSeq, maxWeightKg: ct.maxWeightKg, status: 'ACTIVE'
+          cartonTypeName: unit ? (p.unitLabel || 'יחידה') : (ct.name || ''), seq: ++maxSeq, maxWeightKg: unit ? null : ct.maxWeightKg,
+          unit: unit, status: 'ACTIVE'
         });
       }
     });
@@ -365,7 +378,10 @@ var Orders = (function () {
     v.customer = c ? { id: c.id, name: c.name, email: c.email, phone: c.phone } : null;
     v.adminNotes = o.adminNotes || '';
     v.sale = Sales.summary(sale);
-    v.products = Sales.products(sale.id).map(function (p) { return { id: p.id, name: p.name, pricePerKg: p.pricePerKg, active: p.active, cartonTypeName: (cat.cts[p.saleCartonTypeId] || {}).name }; });
+    v.products = Sales.products(sale.id).map(function (p) {
+      return { id: p.id, name: p.name, pricePerKg: p.pricePerKg, active: p.active, soldBy: p.soldBy || 'KG', unitPrice: p.unitPrice, unitLabel: p.unitLabel || '',
+        cartonTypeName: Catalog.isUnit(p) ? (p.unitLabel || 'יחידה') : (cat.cts[p.saleCartonTypeId] || {}).name };
+    });
     v.stations = Sales.stations(sale.id);
     v.cartons = Weights.cartons(o.id);
     v.payments = Payments.listForOrder(o.id);
@@ -408,6 +424,7 @@ var Orders = (function () {
         var ct = cat.cts[pr.saleCartonTypeId] || {};
         return {
           id: pr.id, name: pr.name, description: pr.description, category: pr.category || '', icon: pr.icon || '', active: pr.active, pricePerKg: pr.pricePerKg,
+          soldBy: pr.soldBy || 'KG', unitPrice: pr.unitPrice, unitLabel: pr.unitLabel || '',
           cartonTypeName: ct.name, maxWeightKg: ct.maxWeightKg, estWeightKg: ct.estWeightKg || ct.maxWeightKg
         };
       }),
