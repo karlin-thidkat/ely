@@ -844,9 +844,11 @@
   ADMIN.dashboard = function () {
     return call('admin.dashboard').then(function (d) {
       S.ctx.alerts = d.alerts;
-      var envNote = payByLink() ? '<div class="note">סביבה: <b>' + esc(d.env) + '</b> · תשלום: <b>קישור לנדרים פלוס</b> (סימון «שולם» ידני בכל הזמנה)</div>'
-        : d.cardcomMode === 'mock' ? '<div class="note">סביבה: <b>' + esc(d.env) + '</b> · סליקה: <b>סימולטור (ללא חיוב אמיתי)</b></div>'
-        : '<div class="note ' + (d.env === 'prod' ? 'ok' : '') + '">סביבה: <b>' + esc(d.env) + '</b> · Cardcom: <b>' + esc(d.cardcomMode) + '</b></div>';
+      // הערה רק כשיש מה לתקן – במצב תקין לא מוצג דבר
+      var envNote = payByLink() ? ''
+        : d.cardcomMode === 'off' ? '<div class="note">לא הוגדר קישור לדף התשלום – לקוחות לא יוכלו לשלם. יש להגדיר אותו ב«הגדרות ודוא"ל».</div>'
+        : d.cardcomMode === 'mock' ? '<div class="note">תשלומים מדומים – אין חיוב אמיתי.</div>'
+        : /^שגיאה/.test(String(d.cardcomMode)) ? '<div class="note">' + esc(d.cardcomMode) + '</div>' : '';
       var html = envNote + '<h2>התראות פתוחות (' + d.alerts.length + ')</h2>';
       html += d.alerts.length ? '<div class="card table-wrap"><table><thead><tr><th>מועד</th><th>סוג</th><th>הודעה</th><th></th></tr></thead><tbody>' +
         d.alerts.map(function (a) {
