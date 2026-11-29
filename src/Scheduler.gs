@@ -14,6 +14,7 @@ var Scheduler = (function () {
   function step(name, fn) {
     try { fn(); }
     catch (e) {
+      Util.rethrowControl(e);
       try { console.error('Scheduler step ' + name + ' failed: ' + (e && e.stack || e)); } catch (x) { /* ignore */ }
       Alerts.safeRaise('SCHEDULER_ERROR', 'שגיאה במשימה המתוזמנת (' + name + '): ' + (e && e.message), 'Scheduler', name, null);
     }
@@ -27,6 +28,7 @@ var Scheduler = (function () {
         try {
           Util.withLock(function () { Sales.close(s.id, Actor.system, s.closeAt); });
         } catch (e) {
+          Util.rethrowControl(e);
           Alerts.safeRaise('SALE_CLOSE_FAILED', 'סגירת המכירה "' + s.name + '" נכשלה: ' + e.message, 'Sale', s.id, { saleId: s.id });
         }
       } else if (s.status === 'SCHEDULED' && now >= s.openAt) {
@@ -61,6 +63,7 @@ var Scheduler = (function () {
       try {
         Util.withLock(function () { Sales.openWeights(s.id, Actor.system, s.weightsOpenAt); });
       } catch (e) {
+        Util.rethrowControl(e);
         Alerts.safeRaise('WEIGHTS_OPEN_FAILED', 'פתיחת טבלאות המשקלים נכשלה: ' + e.message, 'Sale', s.id, { saleId: s.id });
       }
     });

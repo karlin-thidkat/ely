@@ -439,6 +439,7 @@ var Payments = (function () {
           Util.withLock(function () { Db.update('Payments', p.id, { status: 'EXPIRED', responseText: 'דף התשלום לא הושלם תוך 24 שעות' }); });
         }
       } catch (e) {
+        Util.rethrowControl(e);
         Alerts.safeRaise('SWEEP_ERROR', 'שגיאה באימות עסקה ממתינה: ' + e.message, 'Payment', p.id, null);
       }
     });

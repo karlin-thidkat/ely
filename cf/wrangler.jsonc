@@ -1,0 +1,22 @@
+{
+  // הגדרות Cloudflare לגרסה המקבילה של מערכת ההזמנות.
+  // סודות (מפתח שליחת מיילים, מפתחות Cardcom בעתיד, ADMIN_EMAILS) מוגדרים ב-`wrangler secret put` – לא כאן.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "poultry-orders",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "durable_objects": {
+    "bindings": [{ "name": "APP", "class_name": "AppDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AppDO"] }],
+  "triggers": { "crons": ["*/5 * * * *", "0 1 * * *"] },
+  "observability": { "enabled": true },
+  "vars": {
+    "ENV": "dev",
+    "CARDCOM_MODE": "mock",
+    "MAIL_PROVIDER": "log",
+    "SHOW_MAILS": "0"
+  }
+}

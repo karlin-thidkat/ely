@@ -1,0 +1,130 @@
+/**
+ * ליבת הריצה בגרסת Cloudflare – משותפת ל-Durable Object, לשרת התצוגה המקומי ולבדיקות.
+ *
+ * כל בקשה רצה:
+ *   - בלעדית (בקשה אחת בכל פעם – כמו LockService, אבל לכל הבקשות)
+ *   - בתוך טרנזקציה של SQLite: או שכל השינויים נשמרים, או שאף אחד
+ *   - עם "הרצה חוזרת" לקריאות חיצוניות: הקוד העסקי סינכרוני (כמו ב-Apps Script), ולכן כשהוא צריך
+ *     תשובה מבחוץ (Google, Cardcom) – הניסיון מבוטל, הקריאה מתבצעת, והבקשה רצה מההתחלה כשהתשובה זמינה.
+ *     הזמן והאקראיות קבועים לאורך כל הניסיונות, כך שהקוד מגיע בדיוק לאותה קריאה.
+ *     כל קריאה חיצונית נרשמת ב-_fetchlog גם אם הבקשה בוטלה.
+ */
+import { createHost } from './shims.js';
+import { createApp } from '../dist/app.mjs';
+import { sendMail } from './mail.js';
+
+const ROLLBACK = { rollback: true };
+const MAX_EXTERNAL_CALLS = 25;
+
+function stripQuery(url) { return String(url).split('?')[0]; }
+
+export class AppCore {
+  /**
+   * o.sql, o.transactionSync – מסד הנתונים (ctx.storage ב-Cloudflare, node:sqlite מקומית)
+   * o.env       – הגדרות (מחרוזות)
+   * o.fetchImpl – fetch לקריאות חיצוניות
+   */
+  constructor(o) {
+    this.tx = o.transactionSync;
+    this.fetchImpl = o.fetchImpl || ((...a) => fetch(...a));
+    this.log = o.log || ((...a) => console.log(...a));
+    this.host = createHost({ sql: o.sql, env: o.env || {}, log: this.log, mailSink: o.mailSink });
+    this.app = createApp(this.host);
+    this.queue = Promise.resolve();
+    this.tx(() => this.app.setup());
+  }
+
+  setEnv(env) { this.host.env = env || {}; this.app.Config.reset(); }
+
+  /** מריץ פונקציה בלעדית (אחת בכל פעם). */
+  exclusive(fn) {
+    const p = this.queue.then(fn, fn);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+
+  /** מריץ קוד עסקי: fn(app) סינכרונית. מחזיר את התוצאה. */
+  run(fn) { return this.exclusive(() => this.runNow(fn)); }
+
+  async runNow(fn) {
+    const { host, app } = this;
+    const seed = host.newSeed();
+    const now = Date.now();
+    const fetched = [];
+    for (let i = 0; i <= MAX_EXTERNAL_CALLS; i++) {
+      const a = host.beginAttempt(seed, fetched);
+      app.Time.setNow(now);
+      app.Config.reset();
+      app.Db.beginAttempt();
+      let result, threw = null;
+      try {
+        this.tx(() => {
+          result = fn(app);
+          if (a.need || a.mismatch) throw ROLLBACK;
+        });
+      } catch (e) { threw = e; }
+      app.Time.setNow(null);
+      if (!threw) { host.commitAttempt(); host.endAttempt(); return result; }
+      app.Db.rollbackAttempt();
+      host.endAttempt();
+      // NeedFetch עשוי לעלות עד לכאן (הקוד מעביר אותו הלאה) – זה לא כשל אלא בקשה לקריאה חיצונית
+      if (!a.need && !a.mismatch) throw threw;
+      if (a.mismatch) throw new Error('Non-deterministic external call – request aborted');
+
+      const req = a.need.req;
+      const t0 = Date.now();
+      let rec;
+      try {
+        const r = await this.fetchImpl(req.url, { method: req.method, headers: req.headers, body: req.body === null ? undefined : req.body });
+        rec = { key: a.need.key, res: { status: r.status, text: await r.text() } };
+      } catch (e) {
+        rec = { key: a.need.key, error: String((e && e.message) || e).slice(0, 200) };
+      }
+      try {
+        host.sql.exec('INSERT INTO _fetchlog (ts, method, url, status, ms, error) VALUES (?, ?, ?, ?, ?, ?)',
+          t0, req.method, stripQuery(req.url), rec.res ? rec.res.status : null, Date.now() - t0, rec.error || null);
+      } catch (e) { /* ignore */ }
+      fetched.push(rec);
+    }
+    throw new Error('Too many external calls in one request');
+  }
+
+  /** בקשת HTTP לכתובת /api: פרמטרים מהכתובת + גוף. מחזיר { body, type }. */
+  async post(params, body) {
+    const out = await this.run((app) => app.Web.post({ parameter: params || {}, postData: { contents: body || '' } }));
+    return { body: out.getContent(), type: out.mime === 'application/json' ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8' };
+  }
+
+  tick() { return this.run((app) => app.Scheduler.run()); }
+  daily() { return this.run((app) => app.Scheduler.daily()); }
+
+  /** שליחת תיבת היוצא. מחזיר true אם נשארו הודעות לנסות שוב מאוחר יותר. */
+  async flushOutbox() {
+    const sql = this.host.sql;
+    const env = this.host.env || {};
+    const now = Date.now();
+    const rows = sql.exec("SELECT * FROM _outbox WHERE status = 'PENDING' AND next_at <= ? ORDER BY id LIMIT 25", now).toArray();
+    for (const r of rows) {
+      sql.exec("UPDATE _outbox SET status = 'SENDING' WHERE id = ?", r.id);
+      let err = null;
+      try { await sendMail(env, r, this.fetchImpl); } catch (e) { err = String((e && e.message) || e).slice(0, 300); }
+      const attempts = Number(r.attempts || 0) + 1;
+      if (!err) {
+        sql.exec("UPDATE _outbox SET status = 'SENT', attempts = ?, sent_at = ?, last_error = NULL WHERE id = ?", attempts, Date.now(), r.id);
+      } else if (attempts >= 5) {
+        sql.exec("UPDATE _outbox SET status = 'FAILED', attempts = ?, last_error = ? WHERE id = ?", attempts, err, r.id);
+        await this.run((app) => app.Alerts.safeRaise('EMAIL_FAILED', 'שליחת דוא"ל נכשלה לאחר ' + attempts + ' ניסיונות: ' + err, 'Email', String(r.id), null));
+      } else {
+        sql.exec("UPDATE _outbox SET status = 'PENDING', attempts = ?, last_error = ?, next_at = ? WHERE id = ?",
+          attempts, err, Date.now() + Math.pow(2, attempts) * 60000, r.id);
+      }
+    }
+    const left = sql.exec("SELECT COUNT(*) AS n FROM _outbox WHERE status = 'PENDING'").toArray()[0].n;
+    return Number(left) > 0;
+  }
+
+  /** (פיתוח בלבד) ההודעות האחרונות בתיבת היוצא. */
+  recentMails(limit) {
+    return this.host.sql.exec('SELECT to_addr, subject, html, status, created_at FROM _outbox ORDER BY id DESC LIMIT ?', limit || 50).toArray();
+  }
+}

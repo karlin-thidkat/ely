@@ -35,6 +35,7 @@ var CardcomGateway = (function () {
       if (code >= 500 || !json) return { transportError: true, message: 'HTTP ' + code };
       return { json: json, httpCode: code };
     } catch (e) {
+      Util.rethrowControl(e);
       return { transportError: true, message: String(e).slice(0, 200) };
     }
   }

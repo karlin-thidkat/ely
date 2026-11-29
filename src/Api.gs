@@ -50,7 +50,7 @@ var Api = (function () {
   route('mock.complete', 'public', false, function (ctx, p) {
     var r = Util.withLock(function () { return MockGateway.complete(Util.str(p.lp, 64), p.card); });
     // סימולציית Webhook מ-Cardcom
-    try { Payments.verifyCheckout({ lowProfileId: Util.str(p.lp, 64) }, 'webhook'); } catch (e) { /* ignore */ }
+    try { Payments.verifyCheckout({ lowProfileId: Util.str(p.lp, 64) }, 'webhook'); } catch (e) { Util.rethrowControl(e); }
     return r;
   });
 
@@ -137,6 +137,7 @@ var Api = (function () {
       Db.flushCache();
       return { ok: true, data: data === undefined ? null : JSON.parse(JSON.stringify(data)) };
     } catch (e) {
+      Util.rethrowControl(e);
       if (e && (e instanceof AppError || e.name === 'AppError')) {
         return { ok: false, error: { code: e.code, message: e.message, data: e.data || null } };
       }

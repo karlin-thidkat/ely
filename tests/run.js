@@ -5,7 +5,8 @@
  * All data here is synthetic (example.test addresses, generic names).
  */
 const assert = require('assert');
-const { load } = require('./harness');
+const CF = process.env.RUNTIME === 'cf';
+const { load } = require(CF ? './harness-cf' : './harness');
 
 let passed = 0, failed = 0;
 const results = [];
@@ -13,6 +14,10 @@ function test(name, fn) {
   try { fn(); passed++; results.push('  ✓ ' + name); }
   catch (e) { failed++; results.push('  ✗ ' + name + '\n      ' + (e && e.stack ? e.stack.split('\n').slice(0, 4).join('\n      ') : e)); }
 }
+/** בדיקה שתלויה ב-Google Sheets/Drive/CacheService עצמם – רצה רק בגרסת Apps Script. */
+function gasOnly(name, fn) { if (CF) results.push('  - ' + name + ' (Apps Script only)'); else test(name, fn); }
+/** בדיקה של גרסת Cloudflare בלבד. */
+function cfOnly(name, fn) { if (CF) test(name, fn); }
 const J = (x) => JSON.parse(JSON.stringify(x));
 
 const ADMIN = 'admin@example.test';
@@ -49,7 +54,7 @@ let adminTok, c1, c2, c3, c4, saleId, prodA, prodB, stationId, ctype10, ctype5;
 
 console.log('Running tests…');
 
-test('setup creates all tables, secrets and triggers', () => {
+gasOnly('setup creates all tables, secrets and triggers', () => {
   g.setup();
   const ssId = store.props.DB_SPREADSHEET_ID;
   assert.ok(ssId);
@@ -412,7 +417,7 @@ test('admin refund is recorded and capped at the charged amount', () => {
   assert.ok(rows('AuditLog').some((a) => a.action === 'REFUND_SUCCESS'));
 });
 
-test('sale report spreadsheet has all 7 required sheets and no card tokens', () => {
+gasOnly('sale report spreadsheet has all 7 required sheets and no card tokens', () => {
   const r = ok('admin.report.rebuild', { saleId }, adminTok);
   const ss = store.spreadsheets[r.fileId];
   g.Reports.SHEETS.forEach((n) => assert.ok(ss.getSheetByName(n), 'missing ' + n));
@@ -470,10 +475,10 @@ test('production guard: mock payments are refused in prod, prod terminal refused
 
 test('formula injection is neutralised when writing to Sheets', () => {
   const t = ok('auth.register', { name: '=HYPERLINK("http://x")', email: 'inj@example.test', password: 'Passw0rd5' });
-  const ss = store.spreadsheets[store.props.DB_SPREADSHEET_ID];
+  const ss = CF ? null : store.spreadsheets[store.props.DB_SPREADSHEET_ID];
   const c = J(g.Db.get('Customers', t.user.id));
   assert.strictEqual(c.name, '=HYPERLINK("http://x")', 'value round-trips as text');
-  assert.ok(ss.getSheetByName('Customers'));
+  if (!CF) assert.ok(ss.getSheetByName('Customers'));
 });
 
 test('external site: JSON API over doPost, links point to FRONTEND_URL, webhook stays on Apps Script', () => {
@@ -505,7 +510,7 @@ test('external site: JSON API over doPost, links point to FRONTEND_URL, webhook 
   g.Config.reset();
 });
 
-test('missing sheet columns are added automatically (no outage after a schema change)', () => {
+gasOnly('missing sheet columns are added automatically (no outage after a schema change)', () => {
   const ss = store.spreadsheets[store.props.DB_SPREADSHEET_ID];
   const sh = ss.getSheetByName('Stations');
   const headers = sh.data[0];
@@ -518,7 +523,7 @@ test('missing sheet columns are added automatically (no outage after a schema ch
   assert.ok(sh.data[0].indexOf('notes') >= 0, 'header re-added');
 });
 
-test('Google sign-in: ID token verified server-side; existing email needs its password; forged tokens rejected', () => {
+gasOnly('Google sign-in: ID token verified server-side; existing email needs its password; forged tokens rejected', () => {
   const CID = 'test-client.apps.googleusercontent.com';
   store.props.GOOGLE_CLIENT_ID = CID;
   g.Config.reset();
@@ -555,7 +560,7 @@ test('Google sign-in: ID token verified server-side; existing email needs its pa
   }
 });
 
-test('cache: display reads come from CacheService, writes go to the sheet and refresh the cache', () => {
+gasOnly('cache: display reads come from CacheService, writes go to the sheet and refresh the cache', () => {
   const ss = store.spreadsheets[store.props.DB_SPREADSHEET_ID];
   const sh = ss.getSheetByName('Settings');
   let sheetReads = 0;
@@ -575,7 +580,7 @@ test('cache: display reads come from CacheService, writes go to the sheet and re
   } finally { sh.getDataRange = orig; }
 });
 
-test('reset: resetSalesData keeps customers/catalog/settings; resetAllData keeps only settings', () => {
+gasOnly('reset: resetSalesData keeps customers/catalog/settings; resetAllData keeps only settings', () => {
   g.Db.reset();
   const custBefore = rows('Customers').length;
   assert.ok(rows('Orders').length > 0 && custBefore > 0 && rows('Products').length > 0);
@@ -598,7 +603,7 @@ test('reset: resetSalesData keeps customers/catalog/settings; resetAllData keeps
   assert.ok(!r.ok, 'old session no longer valid');
 });
 
-test('reset is blocked in production card mode while real holds are active', () => {
+gasOnly('reset is blocked in production card mode while real holds are active', () => {
   g.Db.reset();
   g.Util.withLock(() => g.Db.insert('Holds', { orderId: 'o1', saleId: 's1', amount: 100, used: 0, released: 0, status: 'ACTIVE' }));
   const orig = g.Config.cardcomMode;

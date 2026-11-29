@@ -1,0 +1,205 @@
+/**
+ * התאמות לגרסת Cloudflare – נטען אחרי src/*.gs.
+ *   - setup(): יצירת הטבלאות וסודות פנימיים (במקום Setup.gs)
+ *   - דוחות: נבנים בזיכרון ומורדים כקובץ Excel אמיתי (במקום Google Sheets + Drive)
+ *   - גיבוי: Cloudflare שומר את מסד ה-Durable Object ומאפשר שחזור לכל נקודה ב-30 הימים האחרונים;
+ *     בנוסף ניתן להוריד את כל הנתונים כקובץ Excel (admin.backup.export)
+ *   - איפוס נתונים (במקום Maintenance.gs)
+ */
+function setup() {
+  Db.ensureTables();
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('ENV')) props.setProperty('ENV', 'dev');
+  if (!props.getProperty('CARDCOM_MODE')) props.setProperty('CARDCOM_MODE', props.getProperty('ENV') === 'prod' ? 'production' : 'mock');
+  if (!props.getProperty('PASSWORD_PEPPER')) props.setProperty('PASSWORD_PEPPER', Util.token());
+  if (!props.getProperty('WEBHOOK_SECRET')) props.setProperty('WEBHOOK_SECRET', Util.token());
+  Config.reset();
+}
+
+// ---------------- Excel (xlsx) ללא ספריות חיצוניות ----------------
+var Xlsx = (function () {
+  var CRC_TABLE = (function () {
+    var t = [];
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function utf8(s) { return new TextEncoder().encode(s); }
+  /** קובץ ZIP ללא דחיסה (STORE) – תקין לחלוטין עבור Excel. */
+  function zip(files) {
+    var chunks = [], central = [], offset = 0;
+    function u16(v) { return [v & 0xFF, (v >>> 8) & 0xFF]; }
+    function u32(v) { return [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF]; }
+    files.forEach(function (f) {
+      var name = utf8(f.name), data = utf8(f.data), crc = crc32(data);
+      var local = [].concat([0x50, 0x4b, 0x03, 0x04], u16(20), u16(0x0800), u16(0), u16(0), u16(0x21), u32(crc), u32(data.length), u32(data.length), u16(name.length), u16(0));
+      chunks.push(new Uint8Array(local), name, data);
+      central.push(new Uint8Array([].concat([0x50, 0x4b, 0x01, 0x02], u16(20), u16(20), u16(0x0800), u16(0), u16(0), u16(0x21), u32(crc),
+        u32(data.length), u32(data.length), u16(name.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset))), name);
+      offset += local.length + name.length + data.length;
+    });
+    var cdSize = central.reduce(function (t, c) { return t + c.length; }, 0);
+    var end = new Uint8Array([].concat([0x50, 0x4b, 0x05, 0x06], u16(0), u16(0), u16(files.length), u16(files.length), u32(cdSize), u32(offset), u16(0)));
+    var parts = chunks.concat(central, [end]);
+    var total = parts.reduce(function (t, c) { return t + c.length; }, 0);
+    var out = new Uint8Array(total), pos = 0;
+    parts.forEach(function (c) { out.set(c, pos); pos += c.length; });
+    return out;
+  }
+  function esc(s) {
+    return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function col(i) { var s = ''; i++; while (i > 0) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+  function sheetXml(sh) {
+    var rows = sh.data.map(function (row, ri) {
+      var cells = (row || []).map(function (v, ci) {
+        if (v === '' || v === null || v === undefined) return '';
+        var ref = col(ci) + (ri + 1), st = (ri === 0 && sh.boldHeader) ? ' s="1"' : '';
+        if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '"' + st + '><v>' + v + '</v></c>';
+        if (typeof v === 'boolean') return '<c r="' + ref + '"' + st + ' t="b"><v>' + (v ? 1 : 0) + '</v></c>';
+        return '<c r="' + ref + '"' + st + ' t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>';
+      }).join('');
+      return '<row r="' + (ri + 1) + '">' + cells + '</row>';
+    }).join('');
+    var pane = sh.frozen ? '<pane ySplit="' + sh.frozen + '" topLeftCell="A' + (sh.frozen + 1) + '" activePane="bottomLeft" state="frozen"/>' : '';
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<sheetViews><sheetView workbookViewId="0"' + (sh.rtl ? ' rightToLeft="1"' : '') + '>' + pane + '</sheetView></sheetViews>' +
+      '<sheetData>' + rows + '</sheetData></worksheet>';
+  }
+  /** sheets: [{ name, data: [[...]], boldHeader, frozen, rtl }] → Uint8Array */
+  function build(sheets) {
+    var files = [];
+    files.push({ name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      sheets.map(function (s, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join('') +
+      '</Types>' });
+    files.push({ name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' });
+    files.push({ name: 'xl/workbook.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<sheets>' + sheets.map(function (s, i) { return '<sheet name="' + esc(String(s.name).replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31)) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') +
+      '</sheets></workbook>' });
+    files.push({ name: 'xl/_rels/workbook.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      sheets.map(function (s, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
+      '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+      '</Relationships>' });
+    files.push({ name: 'xl/styles.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts>' +
+      '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+      '<fill><patternFill patternType="solid"><fgColor rgb="FFF3E8D8"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+      '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+      '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>' +
+      '</styleSheet>' });
+    sheets.forEach(function (s, i) { files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: sheetXml(s) }); });
+    return zip(files);
+  }
+  function toBase64(bytes) { return Utilities.base64Encode(bytes); }
+  return { build: build, toBase64: toBase64, crc32: crc32 };
+})();
+
+var XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+(function () {
+  var buildReport = Reports.build;
+  // בבניית רקע (המשימה המתוזמנת) אין קובץ לעדכן – הדוח נבנה טרי בכל הורדה
+  Reports.build = function (saleId) {
+    Sales.getOrThrow(saleId);
+    Db.update('Sales', saleId, { reportDirty: false, reportBuiltAt: Time.now(), reportFileId: '' });
+    return { fileId: '', url: '' };
+  };
+  Reports.download = function (saleId) {
+    var sale = Sales.getOrThrow(saleId);
+    var info = Util.withLock(function () { return buildReport(saleId); });
+    Db.update('Sales', saleId, { reportFileId: '' });
+    var book = SpreadsheetApp.openById(info.fileId);
+    delete __host.workbooks[info.fileId];
+    var sheets = book.getSheets().filter(function (s) { return s.data.length; });
+    return {
+      filename: 'מכירה-' + sale.name.replace(/[\\/:*?"<>|]/g, '') + '.xlsx',
+      mime: XLSX_MIME,
+      base64: Xlsx.toBase64(Xlsx.build(sheets))
+    };
+  };
+})();
+
+var Backup = (function () {
+  function run() {
+    return { id: 'cloudflare', name: 'גיבוי רציף של Cloudflare – ניתן לשחזר לכל נקודה ב-30 הימים האחרונים' };
+  }
+  /** כל הנתונים כקובץ Excel – גיליון לכל טבלה (ללא סיסמאות, אסימוני כרטיס וקודי שחזור). */
+  function exportAll() {
+    var HIDE = { passwordHash: 1, passwordSalt: 1, token: 1, tokenHash: 1, codeHash: 1, html: 1 };
+    var SKIP = { Sessions: 1, PasswordResets: 1, MockCardcom: 1 };
+    var sheets = Object.keys(SCHEMA).filter(function (n) { return !SKIP[n]; }).map(function (name) {
+      var cols = Db.parsedDefs()[name].map(function (c) { return c.name; }).filter(function (c) { return !HIDE[c]; });
+      var data = [cols].concat(Db.all(name).map(function (r) {
+        return cols.map(function (c) {
+          var v = r[c];
+          if (v === null || v === undefined) return '';
+          if (typeof v === 'object') return JSON.stringify(v);
+          if (/At$|^ts$/.test(c) && typeof v === 'number' && v > 1e11) return Time.fmt(v);
+          return v;
+        });
+      }));
+      return { name: name, data: data, boldHeader: true, frozen: 1, rtl: true };
+    });
+    return { filename: 'גיבוי-נתונים-' + Time.format(Time.now(), 'yyyy-MM-dd_HHmm') + '.xlsx', mime: XLSX_MIME, base64: Xlsx.toBase64(Xlsx.build(sheets)) };
+  }
+  return { run: run, exportAll: exportAll };
+})();
+
+// ---------------- איפוס נתונים (מנהל בלבד, עם הקלדת אישור) ----------------
+// באיפוס נתוני מכירות המשתמשים נשארים מחוברים
+var RESET_KEEP_SALES_ONLY_ = ['Settings', 'Customers', 'Sessions', 'CartonTypes', 'Products', 'Stations'];
+var RESET_KEEP_ALL_ = ['Settings'];
+function resetData_(keep) {
+  return Util.withLock(function () {
+    if (Config.cardcomMode() === 'production') {
+      var active = Db.where('Holds', function (h) { return h.status === 'ACTIVE'; });
+      if (active.length) throw new AppError('STATE', 'האיפוס נחסם: יש ' + active.length + ' מסגרות אשראי פעילות בסליקה אמיתית.');
+    }
+    var cleared = [];
+    Object.keys(SCHEMA).forEach(function (name) {
+      if (keep.indexOf(name) >= 0) return;
+      Db.truncate(name);
+      cleared.push(name);
+    });
+    return { cleared: cleared, kept: keep };
+  });
+}
+function resetSalesData() { return resetData_(RESET_KEEP_SALES_ONLY_); }
+function resetAllData() { return resetData_(RESET_KEEP_ALL_); }
+
+(function () {
+  var R = Api.routes;
+  var bootFn = R['app.boot'].fn;
+  R['app.boot'].fn = function (ctx, p) { var r = bootFn(ctx, p); r.platform = 'cloudflare'; return r; };
+  R['admin.backup.export'] = { role: 'admin', lock: false, fn: function () { return Backup.exportAll(); } };
+  R['admin.maintenance.reset'] = {
+    role: 'admin', lock: true, fn: function (ctx, p) {
+      Util.assert(p.confirm === 'מחק הכול', 'VALIDATION', 'יש להקליד "מחק הכול" לאישור');
+      var r = p.scope === 'all' ? resetAllData() : resetSalesData();
+      Audit.log(ctx.actor, 'DATA_RESET', 'System', p.scope === 'all' ? 'all' : 'sales', { cleared: r.cleared });
+      return r;
+    }
+  };
+})();

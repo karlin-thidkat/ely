@@ -925,7 +925,10 @@
           return '<label class="switch" style="color:inherit"><span>' + esc(t.label) + '</span><input type="checkbox" name="t_' + t.type + '"' + (t.enabled ? ' checked' : '') + '></label>';
         }).join('') + '</div><div class="card"><h2>הגדרות</h2><div class="grid">' +
         SETTING_FIELDS.map(function (f) { return '<div>' + fieldHtml({ name: 's_' + f[0], label: f[1], type: f[2], value: d.settings[f[0]], step: f[2] === 'number' ? 'any' : null }) + '</div>'; }).join('') +
-        '</div></div><p class="row"><button class="btn primary" type="submit">שמירת הגדרות</button><button class="btn" type="button" data-a="backupNow">גיבוי עכשיו</button></p></form>';
+        '</div></div><p class="row"><button class="btn primary" type="submit">שמירת הגדרות</button>' +
+        (appInfo().platform === 'cloudflare'
+          ? '<button class="btn" type="button" data-a="exportAll">הורדת כל הנתונים (Excel)</button><button class="btn danger" type="button" data-a="resetData">איפוס נתונים…</button>'
+          : '<button class="btn" type="button" data-a="backupNow">גיבוי עכשיו</button>') + '</p></form>';
     });
   };
   A.saveSettings = function (f, d) {
@@ -1016,15 +1019,34 @@
     });
   };
   A.rebuildReport = function (el) { busy(el, call('admin.report.rebuild', { saleId: S.ctx.v.sale.id })).then(function () { toast('הדוח עודכן'); go('adminSale', { saleId: S.ctx.v.sale.id, tab: S.ctx.tab }); }); };
-  A.downloadXlsx = function (el) {
-    busy(el, call('admin.report.download', { saleId: S.ctx.v.sale.id })).then(function (r) {
-      var bin = atob(r.base64), bytes = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
-      a.download = r.filename;
-      document.body.appendChild(a); a.click(); a.remove();
-    });
+  /** הורדת קובץ שהשרת החזיר כ-base64 ({ filename, mime, base64 }). */
+  function saveFile(r) {
+    var bin = atob(r.base64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
+    a.download = r.filename;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  A.downloadXlsx = function (el) { busy(el, call('admin.report.download', { saleId: S.ctx.v.sale.id })).then(saveFile); };
+  A.exportAll = function (el) { busy(el, call('admin.backup.export')).then(saveFile); };
+  A.resetData = function (el) {
+    openModal('<h2>איפוס נתונים</h2><p class="small muted">מומלץ להוריד קודם את כל הנתונים לאקסל. Cloudflare שומר גם גיבוי רציף ל-30 יום.</p>' +
+      '<label class="radio" style="display:block;margin:8px 0"><input type="radio" name="rscope" value="sales" checked> <b>נתוני מכירות בלבד</b> – מכירות, הזמנות, תשלומים, משקלים, מיילים ויומנים. לקוחות, מוצרים, תחנות והגדרות נשמרים.</label>' +
+      '<label class="radio" style="display:block;margin:8px 0"><input type="radio" name="rscope" value="all"> <b>הכול חוץ מההגדרות</b> – כולל לקוחות ומוצרים. כולם יצטרכו להירשם מחדש.</label>' +
+      '<label style="display:block;margin-top:12px">לאישור יש להקליד: <b>מחק הכול</b><input id="rconfirm" autocomplete="off"></label>' +
+      '<div class="row" style="margin-top:16px"><button class="btn danger" id="m-ok">איפוס</button><button class="btn" id="m-cancel">חזרה</button></div>');
+    $('m-cancel').onclick = closeModal;
+    $('m-ok').onclick = function () {
+      var checked = $('modal-box').querySelector('input[name=rscope]:checked');
+      var scope = checked ? checked.value : 'sales', confirmText = $('rconfirm').value.trim();
+      closeModal();
+      busy(el, call('admin.maintenance.reset', { scope: scope, confirm: confirmText })).then(function () {
+        try { sessionStorage.clear(); } catch (e) { /* ignore */ }
+        toast('הנתונים אופסו');
+        setTimeout(function () { location.reload(); }, 800);
+      });
+    };
   };
 
   var SALE_TAB = {};

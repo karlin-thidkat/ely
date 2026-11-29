@@ -83,6 +83,7 @@ var Web = (function () {
       Payments.verifyCheckout({ lowProfileId: lp }, 'webhook');
       return out('OK');
     } catch (err) {
+      Util.rethrowControl(err);
       Alerts.safeRaise('WEBHOOK_ERROR', 'שגיאה בעיבוד Webhook מ-Cardcom: ' + (err && err.message), 'LowProfile', lp, null);
       return out('ERROR');
     }

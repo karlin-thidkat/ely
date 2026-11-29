@@ -114,6 +114,11 @@ var Util = (function () {
     }
   }
   function inLock() { return lockDepth > 0; }
+  /**
+   * אות פנימי של גרסת Cloudflare ("נדרשת קריאה חיצונית – הבקשה תרוץ שוב עם התשובה").
+   * אסור לבלוע אותו ב-catch כללי. ב-Apps Script הוא לא קורה לעולם.
+   */
+  function rethrowControl(e) { if (e && e.name === 'NeedFetch') throw e; }
 
   function sameItems(a, b) {
     var m = {};
@@ -126,6 +131,6 @@ var Util = (function () {
     uuid: uuid, id: id, token: token, sha256Hex: sha256Hex, hmacHex: hmacHex, safeEqual: safeEqual,
     randomDigits: randomDigits, money: money, kg: kg, assert: assert, normEmail: normEmail, isEmail: isEmail,
     str: str, num: num, escapeHtml: escapeHtml, fmtMoney: fmtMoney, sum: sum,
-    withLock: withLock, inLock: inLock, sameItems: sameItems
+    withLock: withLock, inLock: inLock, rethrowControl: rethrowControl, sameItems: sameItems
   };
 })();

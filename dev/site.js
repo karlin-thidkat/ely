@@ -18,7 +18,7 @@ const file = (name) => fs.readFileSync(path.join(UI, name + '.html'), 'utf8');
  * @param {string} [o.extraHead] HTML נוסף ל-<head> (לשרת התצוגה המקומי בלבד)
  */
 function buildSite(o) {
-  if (!o || !/^https?:\/\//.test(o.apiUrl || '')) throw new Error('apiUrl is required (https://script.google.com/macros/s/.../exec)');
+  if (!o || !/^(https?:\/\/|\/)/.test(o.apiUrl || '')) throw new Error('apiUrl is required (https://script.google.com/macros/s/.../exec or /api)');
   const head = '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="robots" content="noindex">' +
     '<title>' + (o.title || 'מכירת עופות').replace(/</g, '') + '</title>' + (o.extraHead || '');
