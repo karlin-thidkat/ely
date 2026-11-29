@@ -203,3 +203,34 @@ function resetAllData() { return resetData_(RESET_KEEP_ALL_); }
     }
   };
 })();
+
+// במסך "מיילים": "נשלחה" ב-Cloudflare פירושו שההודעה נכנסה לתיבת היוצא. כאן מוצג מצב המסירה בפועל.
+(function () {
+  var baseList = Email.list;
+  Email.list = function (limit) {
+    var rows = baseList(limit);
+    var out = __host.sql.exec('SELECT to_addr, subject, status, attempts, last_error, created_at, next_at FROM _outbox ORDER BY id DESC LIMIT 1000').toArray();
+    var used = {};
+    rows.forEach(function (r) {
+      if (r.status !== 'SENT') return;
+      var q = Db.get('EmailQueue', r.id) || {};
+      var best = null;
+      for (var i = 0; i < out.length; i++) {
+        var o = out[i];
+        if (used[i] || o.to_addr !== q.to || o.subject !== q.subject) continue;
+        if (Math.abs(Number(o.created_at) - Number(q.sentAt || 0)) > 5 * 60000) continue;
+        best = i; break;
+      }
+      if (best === null) return;
+      used[best] = 1;
+      var o2 = out[best];
+      if (o2.status === 'SENT') { r.statusLabel = 'נמסרה ל-Gmail'; return; }
+      if (o2.status === 'FAILED') { r.status = 'FAILED'; r.statusLabel = 'המסירה נכשלה'; r.lastError = o2.last_error || ''; return; }
+      r.status = 'PENDING';
+      r.statusLabel = 'בדרך' + (o2.attempts ? ' (ניסיון ' + (Number(o2.attempts) + 1) + ')' : '');
+      r.lastError = o2.last_error || '';
+      r.dueAtText = Time.fmt(Number(o2.next_at));
+    });
+    return rows;
+  };
+})();

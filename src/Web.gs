@@ -103,7 +103,9 @@ var Web = (function () {
     try { b = JSON.parse((e.postData && e.postData.contents) || ''); } catch (x) { b = null; }
     if (!b || !b.sig || !b.ts) return reply({ ok: false, error: 'bad request' });
     var NL = String.fromCharCode(10);
-    var expect = Util.hmacHex([String(b.ts), String(b.to), String(b.subject), String(b.html)].join(NL), secret);
+    // קידוד UTF-8 מפורש – הנושא והתוכן בעברית, ו-Cloudflare חותם ב-UTF-8
+    var raw = Utilities.computeHmacSha256Signature([String(b.ts), String(b.to), String(b.subject), String(b.html)].join(NL), secret, Utilities.Charset.UTF_8);
+    var expect = raw.map(function (x) { var v = (x + 256) % 256; return (v < 16 ? '0' : '') + v.toString(16); }).join('');
     if (!Util.safeEqual(String(b.sig), expect)) return reply({ ok: false, error: 'forbidden' });
     if (Math.abs(Time.now() - Number(b.ts)) > 10 * 60000) return reply({ ok: false, error: 'expired' });
     var cache = CacheService.getScriptCache();

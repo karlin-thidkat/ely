@@ -108,6 +108,7 @@ export class AppCore {
       sql.exec("UPDATE _outbox SET status = 'SENDING' WHERE id = ?", r.id);
       let err = null;
       try { await sendMail(env, r, this.fetchImpl); } catch (e) { err = String((e && e.message) || e).slice(0, 300); }
+      if (err) this.log('outbox #' + r.id + ' attempt ' + (Number(r.attempts || 0) + 1) + ' failed: ' + err);
       const attempts = Number(r.attempts || 0) + 1;
       if (!err) {
         sql.exec("UPDATE _outbox SET status = 'SENT', attempts = ?, sent_at = ?, last_error = NULL WHERE id = ?", attempts, Date.now(), r.id);
