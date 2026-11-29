@@ -88,3 +88,16 @@ function checkConfig() {
   Logger.log(lines.join('\n'));
   return lines;
 }
+
+/**
+ * הפעלת שליחת דוא"ל עבור גרסת Cloudflare (דרך Gmail של חשבון זה).
+ * יוצר סוד משותף (פעם אחת) ומציג אותו ביומן הביצוע – יש להעתיק אותו ל-Cloudflare:
+ *   cd cf  →  npx wrangler secret put GAS_RELAY_SECRET  → להדביק את הערך
+ * הרצה חוזרת מציגה את אותו סוד. למחיקה/החלפה: למחוק את MAIL_RELAY_SECRET ב-Script Properties ולהריץ שוב.
+ */
+function setupMailRelay() {
+  var props = PropertiesService.getScriptProperties();
+  var s = props.getProperty('MAIL_RELAY_SECRET');
+  if (!s) { s = Util.token(); props.setProperty('MAIL_RELAY_SECRET', s); }
+  Logger.log('שליחת מיילים מ-Cloudflare פעילה.\nהעתיקו את השורה הבאה במלואה והדביקו ב-npx wrangler secret put GAS_RELAY_SECRET:\n' + s);
+}

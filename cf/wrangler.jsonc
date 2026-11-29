@@ -16,7 +16,12 @@
   "vars": {
     "ENV": "dev",
     "CARDCOM_MODE": "mock",
-    "MAIL_PROVIDER": "log",
-    "SHOW_MAILS": "0"
+    // דוא"ל נשלח דרך Gmail של גרסת Apps Script (סוד: GAS_RELAY_SECRET, ראו setupMailRelay ב-Setup.gs)
+    "MAIL_PROVIDER": "google",
+    "GAS_RELAY_URL": "https://script.google.com/macros/s/AKfycbxx2g-gFQE3ZW48O07nrGqGm8P0QooCP78cTNczgxr2TCPfzh6Qp-NtT9FMcxM1eKeb/exec",
+    "SHOW_MAILS": "0",
+    // מזהה לקוח ציבורי של Google Sign-In (לא סוד – מוצג בכל דף). הכתובת של האתר חייבת להופיע
+    // ב-Authorized JavaScript origins של הלקוח ב-Google Cloud Console.
+    "GOOGLE_CLIENT_ID": "626394946116-83jo0be0mt8h5arl3lh50vv13rn1t1kn.apps.googleusercontent.com"
   }
 }
