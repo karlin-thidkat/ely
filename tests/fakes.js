@@ -163,12 +163,12 @@ function createEnv(opts) {
       throw new Error('No network in tests: ' + url);
     }
   };
-  const trig = () => { const t = { timeBased: () => t, everyMinutes: () => t, atHour: () => t, everyDays: () => t, inTimezone: () => t, create: () => { store.triggers.push(1); return t; } }; return t; };
+  const trig = (fn) => { const t = { getHandlerFunction: () => fn, timeBased: () => t, everyMinutes: () => t, atHour: () => t, everyDays: () => t, inTimezone: () => t, create: () => { store.triggers.push(t); return t; } }; return t; };
   const ScriptApp = {
     getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }),
-    getProjectTriggers: () => [],
-    deleteTrigger() {},
-    newTrigger: () => trig(),
+    getProjectTriggers: () => store.triggers.slice(),
+    deleteTrigger(t) { const i = store.triggers.indexOf(t); if (i >= 0) store.triggers.splice(i, 1); },
+    newTrigger: (fn) => trig(fn),
     getOAuthToken: () => 'oauth-token'
   };
   const Logger = { log() {} };

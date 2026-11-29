@@ -1,4 +1,4 @@
-# בדיקות + בניית האתר הסטטי ופרסומו ב-GitHub Pages בכל דחיפה ל-main
+# האתר עבר ל-Cloudflare (orders.karlin-ofot.workers.dev). GitHub Pages מגיש רק דף הפניה לכתובת החדשה.
 name: Deploy site
 
 on:
@@ -28,8 +28,8 @@ jobs:
           node-version: 22
       - name: Business-logic tests
         run: node tests/run.js
-      - name: Build site
-        run: node dev/build-site.js
+      - name: Build redirect to the new site
+        run: node dev/build-redirect.js
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -5,8 +5,8 @@
  * ⚠️ טריגרים של Apps Script אינם מבטיחים דקה מדויקת. עם טריגר של 5 דקות, "21:30" הוא
  *    יעד – בפועל ההודעה תיצא בדרך כלל עד כ-5–15 דקות אחריו.
  */
-function tick() { Scheduler.run(); }
-function dailyMaintenance() { Scheduler.daily(); }
+function tick() { if (typeof RETIRED_TO !== 'undefined') return retiredStopTriggers_(); Scheduler.run(); }
+function dailyMaintenance() { if (typeof RETIRED_TO !== 'undefined') return retiredStopTriggers_(); Scheduler.daily(); }
 
 var Scheduler = (function () {
   var BUDGET_MS = 4.5 * 60 * 1000;

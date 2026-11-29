@@ -13,7 +13,7 @@ const { buildSite } = require('../dev/site');
 const root = path.join(__dirname, '..');
 const SRC = path.join(root, 'src');
 // קבצים שמוחלפים בגרסת Cloudflare
-const EXCLUDE = new Set(['Db.gs', 'Setup.gs', 'Maintenance.gs', 'Backup.gs']);
+const EXCLUDE = new Set(['Db.gs', 'Setup.gs', 'Maintenance.gs', 'Backup.gs', 'Retired.gs']);
 
 function buildApp() {
   const parts = fs.readdirSync(SRC).filter((f) => f.endsWith('.gs') && !EXCLUDE.has(f)).sort()

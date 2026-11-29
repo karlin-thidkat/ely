@@ -1,7 +1,7 @@
 /**
  * הגשת האתר (Web App) וקבלת Webhook מ-Cardcom.
  */
-function doGet(e) { return Web.get(e || {}); }
+function doGet(e) { return typeof RETIRED_TO !== 'undefined' ? retiredPage_() : Web.get(e || {}); }
 function doPost(e) { return Web.post(e || {}); }
 
 /** הכללת קובץ HTML בתבנית. */
@@ -57,6 +57,11 @@ var Web = (function () {
     var p = e.parameter || {};
     if (p.hook === 'mail') return mailRelay(e);
     if (p.hook) return cardcomHook(e);
+    if (typeof RETIRED_TO !== 'undefined') {
+      // האתר הישן הוחלף – קריאות API מפנות לכתובת החדשה (קיים רק בגרסת Apps Script)
+      return ContentService.createTextOutput(JSON.stringify({ ok: false, error: { code: 'MOVED', message: 'המערכת עברה לכתובת חדשה: ' + RETIRED_TO } }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
     var t0 = Date.now();
     var req = null;
     try { req = JSON.parse((e.postData && e.postData.contents) || ''); } catch (x) { req = null; }
