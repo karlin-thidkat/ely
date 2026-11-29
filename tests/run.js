@@ -575,6 +575,41 @@ test('cache: display reads come from CacheService, writes go to the sheet and re
   } finally { sh.getDataRange = orig; }
 });
 
+test('reset: resetSalesData keeps customers/catalog/settings; resetAllData keeps only settings', () => {
+  g.Db.reset();
+  const custBefore = rows('Customers').length;
+  assert.ok(rows('Orders').length > 0 && custBefore > 0 && rows('Products').length > 0);
+  const salesWithReports = rows('Sales').filter((s) => s.reportFileId).length;
+  store.trashed = [];
+  g.Db.reset();
+  g.resetSalesData();
+  g.Db.reset();
+  ['Sales', 'Orders', 'OrderCartons', 'Payments', 'Holds', 'EmailQueue', 'AuditLog', 'SaleProducts'].forEach((t) => assert.strictEqual(rows(t).length, 0, t + ' cleared'));
+  assert.strictEqual(rows('Customers').length, custBefore, 'customers kept');
+  assert.ok(rows('Products').length > 0 && rows('Stations').length > 0, 'catalog kept');
+  assert.strictEqual(store.trashed.length, salesWithReports, 'report files trashed');
+  assert.strictEqual(ok('app.boot').businessName, 'מכירת עופות', 'settings kept, display (cache) consistent');
+  g.Db.reset();
+  g.resetAllData();
+  g.Db.reset();
+  ['Customers', 'Sessions', 'Products', 'Stations', 'CartonTypes'].forEach((t) => assert.strictEqual(rows(t).length, 0, t + ' cleared'));
+  assert.ok(rows('Settings').length > 0, 'settings kept');
+  const r = call('orders.mine', {}, adminTok);
+  assert.ok(!r.ok, 'old session no longer valid');
+});
+
+test('reset is blocked in production card mode while real holds are active', () => {
+  g.Db.reset();
+  g.Util.withLock(() => g.Db.insert('Holds', { orderId: 'o1', saleId: 's1', amount: 100, used: 0, released: 0, status: 'ACTIVE' }));
+  const orig = g.Config.cardcomMode;
+  g.Config.cardcomMode = () => 'production';
+  try {
+    assert.throws(() => g.resetAllData(), /מסגרות אשראי פעילות/);
+    g.Db.reset();
+    assert.strictEqual(rows('Holds').length, 1, 'nothing deleted');
+  } finally { g.Config.cardcomMode = orig; }
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

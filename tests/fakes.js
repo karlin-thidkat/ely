@@ -101,7 +101,7 @@ function createEnv(opts) {
   const DriveApp = {
     createFolder: (n) => { const fid = 'f' + (++seq); store.folders[fid] = n; return folder(fid); },
     getFolderById: (id) => folder(id),
-    getFileById: (id) => ({ moveTo() {}, makeCopy: (n) => ({ getId: () => 'copy' + (++seq) }), getId: () => id })
+    getFileById: (id) => ({ moveTo() {}, makeCopy: (n) => ({ getId: () => 'copy' + (++seq) }), getId: () => id, setTrashed: (v) => { (store.trashed = store.trashed || []).push(id); } })
   };
   const PropertiesService = {
     getScriptProperties: () => ({
