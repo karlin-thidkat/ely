@@ -173,6 +173,49 @@ await test('requests are serialized: concurrent confirms cannot interleave', asy
   assert.ok(order.indexOf('b1') > order.indexOf('a1'));
 });
 
+await test('mail via Google: Cloudflare → signed request → the real Apps Script relay → MailApp', async () => {
+  const { load } = require('./harness.js');
+  const SECRET = 'relay-test-secret-' + Date.now();
+  const gas = load({ props: { ENV: 'dev', MAIL_RELAY_SECRET: SECRET } });
+  gas.setup();
+  const RELAY = 'https://script.example.test/exec';
+  let relayCalls = 0;
+  const relayFetch = async (url, init) => {
+    if (url.startsWith(RELAY)) {
+      relayCalls++;
+      const params = Object.fromEntries(new URL(url).searchParams.entries());
+      const out = gas.Web.post({ parameter: params, postData: { contents: init.body } }).getContent();
+      return new Response(out, { status: 200 });
+    }
+    return fakeFetch(url, init);
+  };
+  const db2 = createSql(':memory:');
+  const env2 = Object.assign({}, env, { MAIL_PROVIDER: 'google', GAS_RELAY_URL: RELAY, GAS_RELAY_SECRET: SECRET });
+  const c2 = new AppCore({ sql: db2.sql, transactionSync: db2.transactionSync, env: env2, fetchImpl: relayFetch, log: () => {} });
+  const r2 = async (a, p) => JSON.parse((await c2.post({}, JSON.stringify({ a, p }))).body);
+  await r2('auth.register', { name: 'לקוח', email: 'relay@example.test', password: 'Passw0rd1' });
+  await r2('auth.requestReset', { email: 'relay@example.test' });
+  await c2.tick();
+  await c2.flushOutbox();
+  assert.ok(relayCalls >= 1, 'relay called');
+  assert.ok(gas.__store.mails.some((m) => m.to === 'relay@example.test'), 'Gmail (MailApp) received the message');
+  assert.ok(c2.recentMails(5).every((m) => m.status === 'SENT'));
+  // wrong secret → rejected by Apps Script, kept for retry (not lost)
+  c2.setEnv(Object.assign({}, env2, { GAS_RELAY_SECRET: 'wrong' }));
+  const before = gas.__store.mails.length;
+  await r2('auth.requestReset', { email: 'relay@example.test' });
+  await c2.tick();
+  await c2.flushOutbox();
+  assert.strictEqual(gas.__store.mails.length, before, 'forged request not sent');
+  const last = db2.sql.exec('SELECT status, last_error FROM _outbox ORDER BY id DESC LIMIT 1').toArray()[0];
+  assert.strictEqual(last.status, 'PENDING');
+  assert.ok(/forbidden/.test(last.last_error));
+  // Apps Script without the secret configured → relay disabled
+  delete gas.__store.props.MAIL_RELAY_SECRET; gas.Config.reset();
+  const off = JSON.parse(gas.Web.post({ parameter: { hook: 'mail' }, postData: { contents: '{}' } }).getContent());
+  assert.strictEqual(off.error, 'disabled');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

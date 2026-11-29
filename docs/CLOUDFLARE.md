@@ -49,7 +49,14 @@ node tests/cf-core.mjs
 4. הגדרת המנהלים (סוד, לא בקוד): `npx wrangler secret put ADMIN_EMAILS` ולהקליד את כתובת המנהל.
 5. כניסה עם Google: ב-Google Cloud Console, בלקוח ה-OAuth הקיים, להוסיף את הכתובת החדשה
    ל-Authorized JavaScript origins. ואז `npx wrangler secret put GOOGLE_CLIENT_ID` (אותו Client ID).
-6. דוא"ל (כשמחליטים על ספק): `MAIL_PROVIDER` = `resend` או `brevo`, `MAIL_FROM` = כתובת שולח מאומתת,
+6. דוא"ל דרך Google (מומלץ – חינם, בלי דומיין): גרסת Apps Script משמשת שליח (`?hook=mail`).
+   - ב-Apps Script: מעדכנים את הקוד מהענף הזה ופריסה חדשה, ואז ב-Script Properties מוסיפים `MAIL_RELAY_SECRET`
+     (מחרוזת אקראית ארוכה).
+   - ב-Cloudflare: `MAIL_PROVIDER=google`, `GAS_RELAY_URL` = כתובת ה-/exec, ואת אותו סוד:
+     `npx wrangler secret put GAS_RELAY_SECRET`.
+   - הבקשה חתומה (HMAC) ותקפה 10 דקות; בלי הסוד השליח כבוי. המכסה היא מכסת Gmail של החשבון
+     (כ-100 נמענים ביום בחשבון רגיל, 1,500 ב-Workspace).
+7. לחלופין ספק דוא"ל חיצוני: `MAIL_PROVIDER` = `resend` או `brevo`, `MAIL_FROM` = כתובת שולח מאומתת,
    והמפתח כסוד: `npx wrangler secret put RESEND_API_KEY` (או `BREVO_API_KEY`). עד אז `MAIL_PROVIDER=log` –
    המיילים נשמרים בתיבת היוצא ולא נשלחים.
 

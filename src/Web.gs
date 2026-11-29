@@ -55,6 +55,7 @@ var Web = (function () {
    */
   function post(e) {
     var p = e.parameter || {};
+    if (p.hook === 'mail') return mailRelay(e);
     if (p.hook) return cardcomHook(e);
     var t0 = Date.now();
     var req = null;
@@ -87,6 +88,33 @@ var Web = (function () {
       Alerts.safeRaise('WEBHOOK_ERROR', 'שגיאה בעיבוד Webhook מ-Cardcom: ' + (err && err.message), 'LowProfile', lp, null);
       return out('ERROR');
     }
+  }
+
+  /**
+   * שליח דוא"ל עבור גרסת Cloudflare: הבקשה חתומה ב-HMAC עם סוד משותף (MAIL_RELAY_SECRET ב-Script Properties
+   * ו-GAS_RELAY_SECRET ב-Cloudflare), ותקפה 10 דקות בלבד. בלי הסוד – כבוי.
+   * גוף: { ts, to, subject, html, name, replyTo, sig }  sig = HMAC-SHA256 של ts, to, subject, html מופרדים בשורה חדשה
+   */
+  function mailRelay(e) {
+    var reply = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
+    var secret = Config.get('MAIL_RELAY_SECRET', '');
+    if (!secret) return reply({ ok: false, error: 'disabled' });
+    var b = null;
+    try { b = JSON.parse((e.postData && e.postData.contents) || ''); } catch (x) { b = null; }
+    if (!b || !b.sig || !b.ts) return reply({ ok: false, error: 'bad request' });
+    var NL = String.fromCharCode(10);
+    var expect = Util.hmacHex([String(b.ts), String(b.to), String(b.subject), String(b.html)].join(NL), secret);
+    if (!Util.safeEqual(String(b.sig), expect)) return reply({ ok: false, error: 'forbidden' });
+    if (Math.abs(Time.now() - Number(b.ts)) > 10 * 60000) return reply({ ok: false, error: 'expired' });
+    var cache = CacheService.getScriptCache();
+    if (cache.get('relay:' + expect.slice(0, 40))) return reply({ ok: true, duplicate: true });
+    if (!Util.isEmail(Util.normEmail(b.to))) return reply({ ok: false, error: 'bad recipient' });
+    if (MailApp.getRemainingDailyQuota() <= 0) return reply({ ok: false, error: 'quota' });
+    var opts = { to: Util.normEmail(b.to), subject: String(b.subject).slice(0, 250), htmlBody: String(b.html), name: String(b.name || APP.NAME).slice(0, 100) };
+    if (b.replyTo && Util.isEmail(b.replyTo)) opts.replyTo = String(b.replyTo);
+    MailApp.sendEmail(opts);
+    cache.put('relay:' + expect.slice(0, 40), '1', 1200);
+    return reply({ ok: true });
   }
 
   return { get: get, post: post, page: page, bootJson: bootJson };

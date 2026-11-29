@@ -3,13 +3,18 @@
  *   log    – לא נשלח בפועל; נשמר בתיבת היוצא בלבד (פיתוח/בדיקות). ברירת המחדל.
  *   resend – Resend (RESEND_API_KEY כסוד, MAIL_FROM – כתובת שולח מדומיין מאומת)
  *   brevo  – Brevo (BREVO_API_KEY כסוד, MAIL_FROM – כתובת שולח מאומתת)
+ *   google – דרך גרסת Apps Script הקיימת (Gmail של בעל המערכת): GAS_RELAY_URL = כתובת ה-/exec,
+ *            GAS_RELAY_SECRET כסוד – אותו ערך כמו MAIL_RELAY_SECRET ב-Script Properties.
  * מפתחות ה-API נשמרים כסודות של Cloudflare (wrangler secret put) – לעולם לא בקוד.
  */
+import { createHmac } from 'node:crypto';
+
 export async function sendMail(env, row, fetchImpl) {
   const provider = String(env.MAIL_PROVIDER || 'log');
   const from = String(env.MAIL_FROM || '');
   const name = row.from_name || '';
   if (provider === 'log') return;
+  if (provider === 'google') return sendViaGoogle(env, row, fetchImpl);
   if (!from) throw new Error('MAIL_FROM is not configured');
   let res;
   if (provider === 'resend') {
@@ -30,4 +35,20 @@ export async function sendMail(env, row, fetchImpl) {
     throw new Error('Unknown MAIL_PROVIDER ' + provider);
   }
   if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + (await res.text()).slice(0, 200));
+}
+
+async function sendViaGoogle(env, row, fetchImpl) {
+  if (!env.GAS_RELAY_URL || !env.GAS_RELAY_SECRET) throw new Error('GAS_RELAY_URL / GAS_RELAY_SECRET are not configured');
+  const ts = Date.now();
+  const sig = createHmac('sha256', String(env.GAS_RELAY_SECRET))
+    .update([String(ts), String(row.to_addr), String(row.subject), String(row.html)].join(String.fromCharCode(10)), 'utf8').digest('hex');
+  const url = env.GAS_RELAY_URL + (env.GAS_RELAY_URL.indexOf('?') >= 0 ? '&' : '?') + 'hook=mail';
+  const res = await fetchImpl(url, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain' }, redirect: 'follow',
+    body: JSON.stringify({ ts, to: row.to_addr, subject: row.subject, html: row.html, name: row.from_name || '', replyTo: row.reply_to || '', sig })
+  });
+  const text = await res.text();
+  let j = null;
+  try { j = JSON.parse(text); } catch (e) { j = null; }
+  if (!j || !j.ok) throw new Error('Google relay: ' + (j ? j.error : 'HTTP ' + res.status + ' ' + text.slice(0, 120)));
 }
