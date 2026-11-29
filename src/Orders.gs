@@ -354,6 +354,30 @@ var Orders = (function () {
     return adminView(order.id);
   }
 
+  /**
+   * מחיקה לצמיתות של הזמנה (מנהל) – כולל הקרטונים והמשקלים שלה. ללקוח לא נשלחת הודעה.
+   * חסום כשיש כסף רשום (תשלום או מסגרת פעילה) – שם יש לבטל/לזכות, כדי לשמור על תיעוד כספי.
+   */
+  function adminDelete(actor, p) {
+    var order = Db.getOrThrow('Orders', p.orderId, 'ההזמנה לא נמצאה');
+    var paid = (Number(order.chargedAmount) || 0) > 0 ||
+      Db.first('Payments', function (x) { return x.orderId === order.id && x.status === 'SUCCESS'; });
+    Util.assert(!paid, 'LOCKED', 'להזמנה יש תשלום רשום – לא ניתן למחוק אותה. ניתן לבטל אותה או לבצע זיכוי.');
+    var hold = Db.first('Holds', function (h) { return h.orderId === order.id && h.status === 'ACTIVE'; });
+    Util.assert(!hold, 'LOCKED', 'להזמנה יש תפיסת מסגרת פעילה – יש לבטל אותה קודם (המסגרת תשוחרר), ואז למחוק.');
+    var mine = function (r) { return r.orderId === order.id; };
+    Db.removeWhere('OrderCartons', mine);
+    Db.removeWhere('WeightUpdates', mine);
+    Db.removeWhere('Holds', mine);
+    Db.removeWhere('Payments', mine);
+    Db.removeWhere('Orders', function (r) { return r.id === order.id; });
+    Audit.log(actor, 'ORDER_DELETED', 'Order', order.id, {
+      customerName: order.customerName, status: order.status, items: order.items, estimatedTotal: order.estimatedTotal
+    }, null, order.saleId);
+    Sales.markDirty(order.saleId);
+    return { deleted: true, saleId: order.saleId };
+  }
+
   function adminList(saleId) {
     var sale = Sales.getOrThrow(saleId);
     var stations = {};
@@ -440,7 +464,7 @@ var Orders = (function () {
   return {
     catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
     saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
-    adminUpdate: adminUpdate, adminCancel: adminCancel, adminList: adminList, adminView: adminView,
+    adminUpdate: adminUpdate, adminCancel: adminCancel, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
     customerHome: customerHome, customerSale: customerSale, syncCartons: syncCartons
   };
 })();

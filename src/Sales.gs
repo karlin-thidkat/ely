@@ -1,5 +1,5 @@
 /**
- * ניהול מכירות: יצירה (העתקה מהמכירה הקודמת), עריכה, פרסום, פתיחה, סגירה
+ * ניהול מכירות: יצירה (מהקטלוג, או העתקה ממכירה שנבחרה), עריכה, פרסום, פתיחה, סגירה
  * (אוטומטית או ידנית), פתיחת טבלאות משקלים והשלמה.
  *
  * מחזור חיים: DRAFT → SCHEDULED → OPEN → CLOSED → WEIGHTS_OPEN → COMPLETED
@@ -41,11 +41,6 @@ var Sales = (function () {
   }
   function stations(saleId) { return Db.where('SaleStations', function (r) { return r.saleId === saleId; }); }
 
-  function latest() {
-    var all = Db.all('Sales').sort(function (a, b) { return b.createdAt - a.createdAt; });
-    return all[0] || null;
-  }
-
   function validateDates(openAt, closeAt) {
     Util.assert(openAt && closeAt, 'VALIDATION', 'יש להגדיר מועד פתיחה ומועד סגירה');
     Util.assert(openAt < closeAt, 'VALIDATION', 'מועד הסגירה חייב להיות אחרי מועד הפתיחה');
@@ -56,7 +51,8 @@ var Sales = (function () {
     Util.assert(name, 'VALIDATION', 'יש להזין שם למכירה');
     var openAt = Time.fromInput(p.openAt), closeAt = Time.fromInput(p.closeAt);
     validateDates(openAt, closeAt);
-    var src = p.copyFromSaleId ? getOrThrow(p.copyFromSaleId) : latest();
+    // ברירת מחדל: הכל מהקטלוג (מוצרים פעילים, מחירים, קרטונים ותחנות). העתקה ממכירה – רק אם נבחרה במפורש.
+    var src = p.copyFromSaleId ? getOrThrow(p.copyFromSaleId) : null;
     var fee = (p.orderFee !== undefined && p.orderFee !== '' && p.orderFee !== null) ? Number(p.orderFee)
       : (src ? src.orderFee : Settings.get('defaultOrderFee'));
     Util.assert(isFinite(fee) && fee >= 0, 'VALIDATION', 'דמי הזמנה לא תקינים');
@@ -97,6 +93,36 @@ var Sales = (function () {
     Db.insertMany('SaleStations', Db.where('Stations', function (s) { return s.active; }).map(function (s) {
       return { saleId: toId, stationId: s.id, name: s.name, address: s.address, notes: s.notes, active: true };
     }));
+  }
+
+  /** טעינה מחדש של מוצרים, קרטונים ותחנות מהקטלוג – רק לפני פתיחה ורק כשאין הזמנות (גם לא טיוטות). */
+  function reloadFromCatalog(actor, saleId) {
+    var s = getOrThrow(saleId);
+    Util.assert(beforeOpen(s), 'LOCKED', 'ניתן לטעון מהקטלוג רק לפני פתיחת המכירה');
+    Util.assert(!Db.first('Orders', function (o) { return o.saleId === saleId; }), 'LOCKED', 'כבר יש הזמנות במכירה – לא ניתן לטעון אותה מחדש מהקטלוג');
+    var mine = function (r) { return r.saleId === saleId; };
+    Db.removeWhere('SaleProducts', mine);
+    Db.removeWhere('SaleCartonTypes', mine);
+    Db.removeWhere('SaleStations', mine);
+    copyFromCatalog(saleId);
+    Db.update('Sales', saleId, { copiedFromSaleId: '' });
+    Audit.log(actor, 'SALE_RELOADED_FROM_CATALOG', 'Sale', saleId, {}, null, saleId);
+    markDirty(saleId);
+  }
+
+  /** מחיקת מוצר מהמכירה – רק אם אף הזמנה (כולל טיוטות ומבוטלות) לא כוללת אותו; אחרת מסתירים אותו. */
+  function deleteProduct(actor, saleId, saleProductId) {
+    var s = getOrThrow(saleId);
+    Util.assert(['weights', 'completed'].indexOf(phase(s)) < 0, 'LOCKED', 'לא ניתן למחוק מוצרים לאחר פתיחת טבלאות המשקלים');
+    var row = Db.getOrThrow('SaleProducts', saleProductId, 'המוצר לא נמצא');
+    Util.assert(row.saleId === saleId, 'FORBIDDEN', 'אין הרשאה');
+    var has = function (list) { return (list || []).some(function (i) { return i.saleProductId === saleProductId; }); };
+    var used = Db.first('Orders', function (o) { return o.saleId === saleId && (has(o.items) || has(o.draftItems)); }) ||
+      Db.first('OrderCartons', function (c) { return c.saleProductId === saleProductId; });
+    Util.assert(!used, 'LOCKED', 'המוצר כבר נמצא בהזמנות או בסלים של לקוחות – לא ניתן למחוק אותו. כדי שלא יוצג יותר, יש לבטל את «זמין להזמנה».');
+    Db.removeWhere('SaleProducts', function (r) { return r.id === saleProductId; });
+    Audit.log(actor, 'SALE_PRODUCT_DELETED', 'SaleProduct', saleProductId, { name: row.name }, null, saleId);
+    markDirty(saleId);
   }
 
   function update(actor, saleId, p) {
@@ -359,7 +385,7 @@ var Sales = (function () {
   return {
     get: get, getOrThrow: getOrThrow, phase: phase, beforeOpen: beforeOpen, cartonTypes: cartonTypes, products: products,
     stations: stations, create: create, update: update, saveCartonType: saveCartonType, saveProduct: saveProduct,
-    addFromCatalog: addFromCatalog, saveStation: saveStation, publish: publish, openNow: openNow, close: close,
+    addFromCatalog: addFromCatalog, reloadFromCatalog: reloadFromCatalog, deleteProduct: deleteProduct, saveStation: saveStation, publish: publish, openNow: openNow, close: close,
     openWeights: openWeights, complete: complete, markDirty: markDirty, summary: summary, adminView: adminView, listAll: listAll
   };
 })();

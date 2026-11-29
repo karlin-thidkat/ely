@@ -853,7 +853,7 @@
       html += d.alerts.length ? '<div class="card table-wrap"><table><thead><tr><th>מועד</th><th>סוג</th><th>הודעה</th><th></th></tr></thead><tbody>' +
         d.alerts.map(function (a) {
           return '<tr><td class="small">' + esc(a.tsText) + '</td><td>' + chip(a.kind, 'bad') + '</td><td>' + esc(a.message) +
-            (a.entity === 'Order' ? ' <a href="#" ' + navAttr('adminOrder', { orderId: a.entityId }) + '>להזמנה</a>' : '') + '</td>' +
+            (a.entity === 'Order' && a.action !== 'ORDER_DELETED' ? ' <a href="#" ' + navAttr('adminOrder', { orderId: a.entityId }) + '>להזמנה</a>' : '') + '</td>' +
             '<td><button class="btn small" data-a="ackAlert" data-id="' + a.id + '">טופל</button></td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="card muted">אין התראות פתוחות</div>';
       html += '<h2>מכירות אחרונות</h2>' + salesTable(d.sales);
@@ -879,17 +879,17 @@
     });
   };
   A.newSale = function () {
-    var opts = [{ value: '', label: 'המכירה האחרונה (ברירת מחדל)' }].concat((S.ctx.sales || []).map(function (s) { return { value: s.id, label: s.name }; }));
+    var opts = [{ value: '', label: 'הקטלוג (ברירת מחדל)' }].concat((S.ctx.sales || []).map(function (s) { return { value: s.id, label: 'העתקה ממכירה: ' + s.name }; }));
     formModal({
       title: 'מכירה חדשה', submit: 'יצירה',
-      note: 'המוצרים, המחירים, הגדרות הקרטונים (כולל משקל מרבי) ותחנות החלוקה יועתקו מהמכירה שנבחרה. ניתן לערוך הכל לפני הפרסום. המכירה הקודמת לא תשתנה.',
+      note: 'המוצרים הפעילים, המחירים, סוגי הקרטונים (כולל משקל מרבי) ותחנות החלוקה ייטענו מהקטלוג. ניתן לערוך הכל לפני הפרסום.',
       fields: [
         { name: 'name', label: 'שם המכירה', required: true },
         { name: 'openAt', label: 'פתיחה', type: 'datetime', required: true },
         { name: 'closeAt', label: 'סגירה', type: 'datetime', required: true },
         { name: 'distributionAt', label: 'מועד חלוקה', type: 'datetime' },
-        { name: 'orderFee', label: 'דמי הזמנה (₪) – ריק = כמו במכירה הקודמת', type: 'number', step: '0.01', min: 0 },
-        { name: 'copyFromSaleId', label: 'העתקה ממכירה', type: 'select', options: opts }
+        { name: 'orderFee', label: 'דמי הזמנה (₪) – ריק = ברירת המחדל מההגדרות', type: 'number', step: '0.01', min: 0 },
+        { name: 'copyFromSaleId', label: 'מקור המוצרים והמחירים', type: 'select', options: opts }
       ]
     }, function (v) { return call('admin.sales.create', v).then(function (s) { go('adminSale', { saleId: s.id }); }); });
   };
@@ -899,7 +899,7 @@
       S.ctx.catalog = c;
       var ctName = {};
       c.cartonTypes.forEach(function (t) { ctName[t.id] = t.name; });
-      return '<p class="note small">הקטלוג משמש בסיס למכירה הראשונה ולהוספת מוצרים למכירה. מכירה חדשה מעתיקה את הנתונים מהמכירה הקודמת.</p>' +
+      return '<p class="note small">כל מכירה חדשה נבנית מהקטלוג: המוצרים הפעילים, המחירים, הקרטונים והתחנות. שינוי או מחיקה כאן לא משפיעים על מכירות שכבר נוצרו.</p>' +
         '<h2>סוגי קרטונים</h2><p><button class="btn small" data-a="editCT">הוספת סוג קרטון</button></p>' +
         '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>משקל מרבי</th><th>משקל משוער</th><th>פעיל</th><th></th></tr></thead><tbody>' +
         c.cartonTypes.map(function (t) {
@@ -910,7 +910,7 @@
         '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>קרטון / יחידות</th><th>מחיר</th><th>פעיל</th><th></th></tr></thead><tbody>' +
         c.products.map(function (p) {
           return '<tr><td>' + esc(p.name) + '</td><td>' + (isUnit(p) ? 'יחידות' + (p.unitLabel ? ' (' + esc(p.unitLabel) + ')' : '') : esc(ctName[p.cartonTypeId] || '')) + '</td><td>' + priceText(p) + '</td><td>' + (p.active ? '✓' : '—') + '</td>' +
-            '<td><button class="btn small" data-a="editProd" data-id="' + p.id + '">עריכה</button></td></tr>';
+            '<td class="row"><button class="btn small" data-a="editProd" data-id="' + p.id + '">עריכה</button><button class="btn small danger" data-a="deleteProd" data-id="' + p.id + '">מחיקה</button></td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<h2>תחנות חלוקה</h2><p><button class="btn small" data-a="editStation">הוספת תחנה</button></p>' +
         '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
@@ -946,6 +946,13 @@
       { name: 'sortOrder', label: 'סדר הצגה', type: 'number', value: p.sortOrder || 0 },
       { name: 'active', label: 'פעיל', type: 'checkbox', value: p.id ? p.active : true }
     ] }, function (v) { v.id = p.id; return call('admin.catalog.saveProduct', v).then(reloadAdmin('catalog')); });
+  };
+  A.deleteProd = function (el) {
+    var p = find(S.ctx.catalog.products, el.getAttribute('data-id'));
+    confirmDialog('מחיקת מוצר', '<p>המוצר <b>' + esc(p.name) + '</b> יימחק מהקטלוג ולא ייכלל במכירות חדשות.</p><p class="small muted">מכירות שכבר נוצרו לא ישתנו.</p>', 'מחיקה', true).then(function (y) {
+      if (!y) return;
+      busy(el, call('admin.catalog.deleteProduct', { id: p.id })).then(function () { toast('המוצר נמחק'); go('admin', { tab: 'catalog' }); });
+    });
   };
   A.editStation = function (el) {
     var s = find(S.ctx.catalog.stations, el.getAttribute('data-id'));
@@ -1136,13 +1143,14 @@
     var locked = phase === 'weights' || phase === 'completed';
     sb((locked ? '<p class="note small">לאחר פתיחת טבלאות המשקלים לא ניתן לשנות מחירים.</p>' :
       (phase === 'open' || phase === 'closed' ? '<p class="note small">שינוי מחיר ישלח הודעת דוא"ל ללקוחות שהמוצר בהזמנה שלהם (ההזמנה נשארת פעילה).</p>' : '')) +
-      (!locked ? '<p class="row"><button class="btn small" data-a="editSaleProd">מוצר חדש</button><button class="btn small" data-a="addFromCatalog">הוספה מהקטלוג</button></p>' : '') +
+      (!locked ? '<p class="row"><button class="btn small" data-a="editSaleProd">מוצר חדש</button><button class="btn small" data-a="addFromCatalog">הוספה מהקטלוג</button>' +
+        (v.canEditMaxWeight && !(v.counts.confirmed + v.counts.drafts + v.counts.cancelled) ? '<button class="btn small" data-a="reloadFromCatalog">טעינה מחדש מהקטלוג</button>' : '') + '</p>' : '') +
       '<div class="card table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון / יחידות</th><th>משקל מרבי</th><th>מחיר</th><th>פעיל</th><th></th></tr></thead><tbody>' +
       v.products.map(function (p) {
         var c = ct[p.saleCartonTypeId] || {};
         return '<tr><td>' + esc((p.icon ? p.icon + ' ' : '') + p.name) + (p.category ? '<div class="small muted">' + esc(p.category) + '</div>' : '') + '</td><td>' +
           (isUnit(p) ? 'יחידות' + (p.unitLabel ? ' (' + esc(p.unitLabel) + ')' : '') : esc(c.name)) + '</td><td>' + (isUnit(p) ? '—' : kg(c.maxWeightKg)) + '</td><td>' + priceText(p) + '</td><td>' + (p.active ? '✓' : '—') + '</td>' +
-          '<td>' + (!locked ? '<button class="btn small" data-a="editSaleProd" data-id="' + p.id + '">עריכה</button>' : '') + '</td></tr>';
+          '<td class="row">' + (!locked ? '<button class="btn small" data-a="editSaleProd" data-id="' + p.id + '">עריכה</button><button class="btn small danger" data-a="deleteSaleProd" data-id="' + p.id + '">מחיקה</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>');
   };
   A.editSaleProd = function (el) {
@@ -1165,6 +1173,20 @@
       if (!d.saleCartonTypeId) d.saleCartonTypeId = p.saleCartonTypeId;
       if (!d.soldBy) d.soldBy = p.soldBy || 'KG';
       return call('admin.sales.saveProduct', d).then(afterSaleSave);
+    });
+  };
+  A.deleteSaleProd = function (el) {
+    var v = S.ctx.v, p = find(v.products, el.getAttribute('data-id'));
+    confirmDialog('מחיקת מוצר מהמכירה', '<p>המוצר <b>' + esc(p.name) + '</b> יימחק מהמכירה "' + esc(v.sale.name) + '".</p><p class="small muted">אם לקוחות כבר הוסיפו אותו לסל – לא ניתן למחוק; במקום זאת אפשר לבטל את «זמין להזמנה».</p>', 'מחיקה', true).then(function (y) {
+      if (!y) return;
+      busy(el, call('admin.sales.deleteProduct', { saleId: v.sale.id, id: p.id })).then(afterSaleSave);
+    });
+  };
+  A.reloadFromCatalog = function (el) {
+    var v = S.ctx.v;
+    confirmDialog('טעינה מחדש מהקטלוג', '<p>כל המוצרים, המחירים, סוגי הקרטונים והתחנות במכירה "' + esc(v.sale.name) + '" יוחלפו בנתוני הקטלוג הנוכחיים.</p><p class="small muted">שינויים שנעשו במכירה עצמה יימחקו.</p>', 'טעינה מהקטלוג', true).then(function (y) {
+      if (!y) return;
+      busy(el, call('admin.sales.reloadFromCatalog', { saleId: v.sale.id })).then(afterSaleSave);
     });
   };
   A.addFromCatalog = function () {
@@ -1291,6 +1313,9 @@
     } else {
       html += '<div class="card"><h2>פריטים</h2>' + linesTable(o.confirmed ? o.confirmed.lines : []) + '</div>';
     }
+    if (!(o.chargedAmount > 0)) {
+      html += '<p class="row"><button class="btn danger" type="button" data-a="adminDeleteOrder">מחיקת ההזמנה</button></p>';
+    }
     if (o.cartons.length) {
       html += '<h2>קרטונים ומשקלים</h2><div class="card table-wrap"><table><thead><tr><th>#</th><th>מוצר</th><th>מרבי</th><th>הוזן</th><th>סופי</th><th>מקור</th><th>סכום</th></tr></thead><tbody>' +
         o.cartons.map(function (c) {
@@ -1337,6 +1362,15 @@
     confirmDialog('ביטול ההזמנה', '<p>ההזמנה תבוטל ותפיסת המסגרת תשוחרר. הפעולה תתועד.</p>', 'ביטול ההזמנה', true).then(function (y) {
       if (!y) return;
       busy(el, call('admin.orders.cancel', { orderId: S.ctx.o.id })).then(function (v) { S.ctx.o = v; toast('ההזמנה בוטלה'); renderAdminOrder(); });
+    });
+  };
+
+  A.adminDeleteOrder = function (el) {
+    var o = S.ctx.o;
+    confirmDialog('מחיקת ההזמנה', '<p>ההזמנה של <b>' + esc(o.customer ? o.customer.name : '') + '</b> תימחק לצמיתות, כולל הקרטונים והמשקלים שלה. <b>לא ניתן לשחזר.</b></p>' +
+      '<p class="small muted">ללקוח לא תישלח הודעה. כדי לבטל עם הודעה ללקוח – «ביטול ההזמנה».</p>', 'מחיקה לצמיתות', true).then(function (y) {
+      if (!y) return;
+      busy(el, call('admin.orders.delete', { orderId: o.id })).then(function (r) { toast('ההזמנה נמחקה'); go('adminSale', { saleId: r.saleId, tab: 'orders' }); });
     });
   };
 

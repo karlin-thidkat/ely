@@ -1,6 +1,6 @@
 /**
  * קטלוג ראשי: סוגי קרטונים (עם משקל מרבי), מוצרים ומחירי בסיס, תחנות חלוקה.
- * מכירה חדשה מעתיקה את הנתונים מהמכירה הקודמת (או מהקטלוג אם אין מכירה קודמת).
+ * מכירה חדשה נבנית מהקטלוג (אלא אם נבחרה במפורש מכירה להעתקה).
  */
 var Catalog = (function () {
   function positive(v, label) {
@@ -62,6 +62,14 @@ var Catalog = (function () {
     return out;
   }
 
+  /** מחיקת מוצר מהקטלוג. מכירות קיימות לא מושפעות – לכל מכירה עותק משלה של המוצר. */
+  function deleteProduct(actor, id) {
+    var row = Db.getOrThrow('Products', id, 'המוצר לא נמצא');
+    Db.removeWhere('Products', function (r) { return r.id === id; });
+    Audit.log(actor, 'PRODUCT_DELETED', 'Product', id, { name: row.name });
+    return { deleted: true };
+  }
+
   function saveStation(actor, p) {
     var rec = { name: Util.str(p.name, 80), address: Util.str(p.address, 200), notes: Util.str(p.notes, 300), active: p.active !== false };
     Util.assert(rec.name, 'VALIDATION', 'יש להזין שם תחנה');
@@ -70,5 +78,5 @@ var Catalog = (function () {
     return out;
   }
 
-  return { get: get, saveCartonType: saveCartonType, saveProduct: saveProduct, saveStation: saveStation, positive: positive, isUnit: isUnit, priceOf: priceOf, pricing: pricing };
+  return { get: get, saveCartonType: saveCartonType, saveProduct: saveProduct, deleteProduct: deleteProduct, saveStation: saveStation, positive: positive, isUnit: isUnit, priceOf: priceOf, pricing: pricing };
 })();

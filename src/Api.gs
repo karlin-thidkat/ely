@@ -83,6 +83,7 @@ var Api = (function () {
   route('admin.catalog', 'admin', false, function () { return Catalog.get(); });
   route('admin.catalog.saveCartonType', 'admin', true, function (ctx, p) { return Catalog.saveCartonType(ctx.actor, p); });
   route('admin.catalog.saveProduct', 'admin', true, function (ctx, p) { return Catalog.saveProduct(ctx.actor, p); });
+  route('admin.catalog.deleteProduct', 'admin', true, function (ctx, p) { return Catalog.deleteProduct(ctx.actor, p.id); });
   route('admin.catalog.saveStation', 'admin', true, function (ctx, p) { return Catalog.saveStation(ctx.actor, p); });
 
   route('admin.sales.list', 'admin', false, function () { return Sales.listAll(); });
@@ -92,6 +93,8 @@ var Api = (function () {
   route('admin.sales.saveCartonType', 'admin', true, function (ctx, p) { Sales.saveCartonType(ctx.actor, p.saleId, p); return Sales.adminView(p.saleId); });
   route('admin.sales.saveProduct', 'admin', true, function (ctx, p) { Sales.saveProduct(ctx.actor, p.saleId, p); return Sales.adminView(p.saleId); });
   route('admin.sales.addFromCatalog', 'admin', true, function (ctx, p) { Sales.addFromCatalog(ctx.actor, p.saleId, p.productId); return Sales.adminView(p.saleId); });
+  route('admin.sales.deleteProduct', 'admin', true, function (ctx, p) { Sales.deleteProduct(ctx.actor, p.saleId, p.id); return Sales.adminView(p.saleId); });
+  route('admin.sales.reloadFromCatalog', 'admin', true, function (ctx, p) { Sales.reloadFromCatalog(ctx.actor, p.saleId); return Sales.adminView(p.saleId); });
   route('admin.sales.saveStation', 'admin', true, function (ctx, p) { Sales.saveStation(ctx.actor, p.saleId, p); return Sales.adminView(p.saleId); });
   route('admin.sales.publish', 'admin', true, function (ctx, p) { Sales.publish(ctx.actor, p.saleId); return Sales.adminView(p.saleId); });
   route('admin.sales.openNow', 'admin', true, function (ctx, p) { Sales.openNow(ctx.actor, p.saleId); return Sales.adminView(p.saleId); });
@@ -103,6 +106,7 @@ var Api = (function () {
   route('admin.orders.get', 'admin', false, function (ctx, p) { return Orders.adminView(p.orderId); });
   route('admin.orders.update', 'admin', true, function (ctx, p) { return Orders.adminUpdate(ctx.actor, p); });
   route('admin.orders.cancel', 'admin', true, function (ctx, p) { return Orders.adminCancel(ctx.actor, p); });
+  route('admin.orders.delete', 'admin', true, function (ctx, p) { return Orders.adminDelete(ctx.actor, p); });
   route('admin.payments.list', 'admin', false, function (ctx, p) { return Payments.listForSale(p.saleId); });
   route('admin.payments.refund', 'admin', true, function (ctx, p) { return Payments.refund(ctx.actor, p); });
   route('admin.payments.markPaid', 'admin', true, function (ctx, p) { return Payments.markPaid(ctx.actor, p); });

@@ -444,8 +444,8 @@ test('email toggles: disabled type is dropped from the queue without record; app
   ok('admin.settings.save', { toggles: { PRICE_CHANGE: true } }, adminTok);
 });
 
-test('new sale copies products, prices, carton max weights and stations from the previous sale', () => {
-  const s = ok('admin.sales.create', { name: 'מכירה הבאה', openAt: '2026-12-20T08:00', closeAt: '2026-12-23T20:00' }, adminTok);
+test('new sale copied from a chosen sale takes its products, prices, carton max weights and stations', () => {
+  const s = ok('admin.sales.create', { name: 'מכירה הבאה', openAt: '2026-12-20T08:00', closeAt: '2026-12-23T20:00', copyFromSaleId: saleId }, adminTok);
   const v = ok('admin.sales.get', { saleId: s.id }, adminTok);
   assert.strictEqual(v.products.find((p) => p.name === 'עוף שלם').pricePerKg, 44);
   assert.strictEqual(v.cartonTypes.find((c) => c.name === 'קרטון גדול').maxWeightKg, 10);
