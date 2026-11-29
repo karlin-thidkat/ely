@@ -335,7 +335,8 @@ var Sales = (function () {
         confirmed: count('CONFIRMED'), drafts: count('DRAFT'), cancelled: count('CANCELLED'),
         weightsOpen: orders.filter(function (o) { return o.weightsStatus === 'OPEN'; }).length,
         weightsDone: orders.filter(function (o) { return o.weightsStatus === 'FINISHED' || o.weightsStatus === 'DEFAULTED'; }).length,
-        chargeFailed: orders.filter(function (o) { return o.paymentStatus === 'CHARGE_FAILED'; }).length
+        chargeFailed: orders.filter(function (o) { return o.paymentStatus === 'CHARGE_FAILED'; }).length,
+        awaitingPayment: orders.filter(function (o) { return o.status === 'CONFIRMED' && o.paymentStatus === 'AWAITING_PAYMENT'; }).length
       },
       canEditMaxWeight: beforeOpen(s)
     };

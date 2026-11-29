@@ -13,6 +13,7 @@ var EMAIL_TYPES = {
   WEIGHTS_REMINDER: 'תזכורת להשלמת עדכון משקלים (יום שלישי)',
   CHARGE_RECEIPT: 'סיכום חיוב סופי',
   CHARGE_FAILED: 'כישלון חיוב + קישור לעדכון אמצעי תשלום',
+  PAYMENT_REQUEST: 'בקשת תשלום בקישור (נדרים פלוס) לאחר אישור המשקלים',
   PASSWORD_RESET: 'קוד חד-פעמי לשחזור סיסמה',
   ADMIN_ALERT: 'התראות למנהל (תקלות סגירה/תשלום)'
 };
@@ -43,6 +44,7 @@ var Settings = (function () {
     quietEndTime: '22:00',
     sessionDays: 30,
     backupKeep: 30,
+    paymentLinkUrl: '',            // קישור לדף התשלום בנדרים פלוס. ריק = סליקת אשראי (Cardcom/סימולציה)
     lastMorningReminderDay: ''
   };
   var TIME_KEYS = ['morningReminderTime', 'weightsOpenTime', 'weightsReminderTime', 'defaultChargeTime', 'quietStartTime', 'quietEndTime'];
@@ -80,6 +82,11 @@ var Settings = (function () {
       return n;
     }
     if ((key === 'termsUrl' || key === 'accessibilityUrl') && v) Util.assert(/^https:\/\/[^\s"'<>]+$/.test(String(v).trim()), 'VALIDATION', 'כתובת קישור חייבת להתחיל ב-https://');
+    if (key === 'paymentLinkUrl' && v) {
+      v = String(v).trim();
+      Util.assert(/^https:\/\/(nedar\.im|(www\.)?matara\.pro)\/[^\s"'<>#]+$/.test(v), 'VALIDATION', 'קישור התשלום חייב להיות קישור של נדרים פלוס (https://nedar.im/...)');
+      return v.slice(0, 300);
+    }
     if (key === 'contactEmail' && v) Util.assert(Util.isEmail(String(v).trim()), 'VALIDATION', 'כתובת מייל ליצירת קשר לא תקינה');
     if (key === 'replyTo' && v) Util.assert(Util.isEmail(v), 'VALIDATION', 'כתובת Reply-To לא תקינה');
     if (key === 'adminAlertEmails' && v) {

@@ -42,7 +42,9 @@ var Templates = (function () {
         html: layout(isUpdate ? 'ההזמנה שלך עודכנה' : 'ההזמנה שלך אושרה',
           '<p>שלום ' + e(c.name) + ',</p><p>' + (isUpdate ? 'השינויים בהזמנה נשמרו.' : 'הזמנתך במכירה "' + e(sale.name) + '" אושרה.') + '</p>' +
           linesTable(calc) +
-          '<p>מסגרת אשראי שנתפסה (לפי המשקל המרבי לכל קרטון): <b>' + Util.fmtMoney(calc.maxTotal) + '</b></p>' +
+          (Payments.linkMode()
+            ? '<p>סכום משוער: <b>' + Util.fmtMoney(calc.estTotal) + '</b>. התשלום יתבצע לאחר השקילה, לפי המשקל בפועל – יישלח אליך קישור לתשלום מאובטח.</p>'
+            : '<p>מסגרת אשראי שנתפסה (לפי המשקל המרבי לכל קרטון): <b>' + Util.fmtMoney(calc.maxTotal) + '</b></p>') +
           '<p>ניתן לערוך או לבטל את ההזמנה עד ' + e(Time.fmtLong(sale.closeAt)) + '.</p>' +
           button(link('sale', { sale: sale.id }), 'לאזור האישי'))
       };
@@ -51,7 +53,7 @@ var Templates = (function () {
       return {
         subject: 'ביטול הזמנה – ' + sale.name,
         html: layout('ההזמנה בוטלה', '<p>שלום ' + e(c.name) + ',</p><p>הזמנתך במכירה "' + e(sale.name) +
-          '" בוטלה ותפיסת המסגרת בכרטיס האשראי שוחררה.</p>')
+          '" בוטלה' + (Payments.linkMode() ? '.' : ' ותפיסת המסגרת בכרטיס האשראי שוחררה.') + '</p>')
       };
     },
     priceChange: function (c, sale, calc) {
@@ -111,7 +113,25 @@ var Templates = (function () {
         html: layout('סיכום חיוב סופי', '<p>שלום ' + e(c.name) + ',</p>' +
           '<table style="border-collapse:collapse;width:100%">' + rows + '</table>' +
           (order.orderFee ? '<div>דמי הזמנה: ' + Util.fmtMoney(order.orderFee) + '</div>' : '') +
-          '<p><b>סה"כ חויב: ' + Util.fmtMoney(order.finalAmount) + '</b></p><p>יתרת תפיסת המסגרת שלא נוצלה שוחררה.</p>')
+          (Payments.linkMode()
+            ? '<p><b>התשלום התקבל. סה"כ: ' + Util.fmtMoney(order.finalAmount) + '</b></p><p>תודה!</p>'
+            : '<p><b>סה"כ חויב: ' + Util.fmtMoney(order.finalAmount) + '</b></p><p>יתרת תפיסת המסגרת שלא נוצלה שוחררה.</p>'))
+      };
+    },
+    paymentRequest: function (c, sale, order, cartons, due, url) {
+      var rows = cartons.map(function (x) {
+        return '<tr><td style="padding:3px 8px">' + e(x.productName) + ' #' + x.seq + '</td><td style="padding:3px 8px">' +
+          x.finalWeightKg + ' ק"ג</td><td style="padding:3px 8px">' + Util.fmtMoney(x.finalAmount) + '</td></tr>';
+      }).join('');
+      return {
+        subject: 'לתשלום: ' + Util.fmtMoney(due) + ' – ' + sale.name,
+        html: layout('המשקלים אושרו – לתשלום', '<p>שלום ' + e(c.name) + ',</p>' +
+          '<table style="border-collapse:collapse;width:100%">' + rows + '</table>' +
+          (order.orderFee ? '<div>דמי הזמנה: ' + Util.fmtMoney(order.orderFee) + '</div>' : '') +
+          '<p><b>סכום לתשלום: ' + Util.fmtMoney(due) + '</b></p>' +
+          (url ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + button(url, 'לתשלום מאובטח')
+            : '<p>קישור לתשלום יישלח בהמשך.</p>') +
+          '<p class="small">אפשר לשלם גם מהאזור האישי באתר.</p>' + button(link('home', {}), 'לאזור האישי'))
       };
     },
     chargeFailed: function (c, sale, order, due, isRetry) {
@@ -189,6 +209,10 @@ var Notify = (function () {
     chargeReceipt: function (order, sale, cartons) {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue('CHARGE_RECEIPT', c.email, Templates.chargeReceipt(c, sale, order, cartons), { dedupeKey: 'receipt:' + order.id, sendNow: true });
+    },
+    paymentRequest: function (order, sale, due, url) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('PAYMENT_REQUEST', c.email, Templates.paymentRequest(c, sale, order, Weights.cartons(order.id), due, url), { dedupeKey: 'payreq:' + order.id, sendNow: true });
     },
     chargeFailed: function (order, sale, due, isRetry) {
       var c = customer(order.customerId); if (!c) return;

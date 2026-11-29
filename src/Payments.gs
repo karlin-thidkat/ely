@@ -38,6 +38,66 @@ var Payments = (function () {
     }), function (p) { return p.amount; });
   }
 
+  // ---------------- תשלום בקישור (נדרים פלוס) ----------------
+  /**
+   * מצב «תשלום בקישור» – פעיל כשמוגדר קישור לדף התשלום (Settings.paymentLinkUrl):
+   * ההזמנה מאושרת ללא תפיסת מסגרת; לאחר אישור המשקלים הלקוח מקבל קישור לתשלום הסכום הסופי
+   * בדף המאובטח של נדרים פלוס, והמנהל מסמן «שולם» לאחר שהתשלום מופיע בנדרים פלוס.
+   */
+  function linkMode() { return !!String(Settings.get('paymentLinkUrl') || '').trim(); }
+  function dueOf(order) { return Util.money((order.finalAmount || 0) - chargedTotal(order.id)); }
+  /** מספר הזמנה קצר לזיהוי התשלום בנדרים פלוס (מופיע בשדה «עבור»). */
+  function orderRef(order) { return String(order.id).replace(/^[a-z]+_/, '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase(); }
+  /** קישור התשלום ללקוח: סכום נעול, תשלום אחד בשקלים, שם וטלפון ממולאים, ומספר ההזמנה בשדה «עבור». */
+  function payUrl(order) {
+    var base = String(Settings.get('paymentLinkUrl') || '').trim();
+    var due = dueOf(order);
+    if (!base || !(due > 0)) return '';
+    var c = Db.get('Customers', order.customerId) || {};
+    var sale = Sales.get(order.saleId) || {};
+    var q = [
+      ['Amount', String(due)], ['AmountLock', '1'], ['ClientName', c.name || ''], ['Phone', c.phone || ''],
+      ['comment', 'הזמנה ' + orderRef(order) + (sale.name ? ' – ' + sale.name : '')],
+      ['OnlyShekel', '1'], ['OnlyNormal', '1'], ['PaymentLock', '1'], ['HideParameters', '1']
+    ].filter(function (kv) { return kv[1] !== ''; })
+      .map(function (kv) { return kv[0] + '=' + encodeURIComponent(kv[1]); }).join('&');
+    return base + (base.indexOf('?') >= 0 ? '&' : '?') + q;
+  }
+  /** במקום חיוב: העברת ההזמנה ל«ממתין לתשלום» ושליחת קישור לתשלום ללקוח. אידמפוטנטי. */
+  function requestPayment(order, actor) {
+    var charged = chargedTotal(order.id);
+    if (charged + 0.009 >= order.finalAmount) return settle(order.id, null, actor, false);
+    if (activeHolds(order.id).length) releaseHolds(order, null, actor, 'PAY_BY_LINK');
+    if (order.paymentStatus !== 'AWAITING_PAYMENT') {
+      Db.update('Orders', order.id, { paymentStatus: 'AWAITING_PAYMENT', chargedAmount: charged });
+      var o = Db.get('Orders', order.id);
+      Audit.log(actor, 'PAYMENT_REQUESTED', 'Order', order.id, { finalAmount: o.finalAmount, due: dueOf(o), saleId: o.saleId }, null, o.saleId);
+      Notify.paymentRequest(o, Sales.get(o.saleId), dueOf(o), payUrl(o));
+      Sales.markDirty(o.saleId);
+    }
+    return Db.get('Orders', order.id);
+  }
+  /** המנהל מסמן שהתקבל תשלום בנדרים פלוס (מלא או חלקי). */
+  function markPaid(actor, p) {
+    var order = Db.getOrThrow('Orders', Util.str(p.orderId, 64), 'ההזמנה לא נמצאה');
+    Util.assert(order.status === 'CONFIRMED' && order.finalAmount != null, 'STATE', 'ניתן לסמן תשלום רק לאחר אישור המשקלים');
+    Util.assert(order.paymentStatus !== 'CHARGED', 'STATE', 'ההזמנה כבר שולמה במלואה');
+    var due = dueOf(order);
+    var amt = Util.money(p.amount);
+    Util.assert(amt > 0 && amt <= due + 0.009, 'VALIDATION', 'הסכום חייב להיות גדול מ-0 ועד היתרה לתשלום (' + Util.fmtMoney(due) + ')');
+    var ref = Util.str(p.reference, 60);
+    var id = Util.id('man');
+    Db.insert('Payments', {
+      id: id, orderId: order.id, customerId: order.customerId, saleId: order.saleId, type: 'CHARGE', amount: amt, status: 'SUCCESS',
+      transactionId: ref, responseText: 'שולם בנדרים פלוס – סומן ידנית', payload: { manual: true, note: Util.str(p.note, 300) }, actorId: actor.id
+    });
+    Audit.log(actor, 'PAYMENT_MARKED_PAID', 'Order', order.id, { amount: amt, reference: ref, saleId: order.saleId }, id, order.saleId);
+    var charged = chargedTotal(order.id);
+    if (charged + 0.009 >= order.finalAmount) settle(order.id, null, actor, false);
+    else { Db.update('Orders', order.id, { chargedAmount: charged, paymentStatus: 'AWAITING_PAYMENT' }); Sales.markDirty(order.saleId); }
+    return Orders.adminView(order.id);
+  }
+
   // ---------------- דף תשלום מאובטח (LowProfile) ----------------
   /** kind: HOLD | HOLD_INCREASE | TOKEN_UPDATE */
   function startCheckout(kind, order, amount, payload, actor) {
@@ -274,6 +334,7 @@ var Payments = (function () {
   function chargeFinal(orderId, actor) {
     var order = Db.get('Orders', orderId);
     if (order.paymentStatus === 'CHARGED') return order;
+    if (linkMode()) return requestPayment(order, actor);
     var round = order.chargeRound || 1;
     var due = Util.money(order.finalAmount - chargedTotal(order.id));
     var failure = null;
@@ -393,7 +454,10 @@ var Payments = (function () {
       id: rid, orderId: op.orderId, customerId: op.customerId, saleId: op.saleId, type: 'REFUND', amount: amt, status: 'PENDING',
       paymentMethodId: op.paymentMethodId, payload: { refOf: op.id, reason: Util.str(p.reason, 300) }, actorId: actor.id
     });
-    var r = Gateway().refund(op, amt, rid);
+    // תשלום שסומן ידנית (נדרים פלוס) – הזיכוי עצמו מתבצע בממשק נדרים פלוס; כאן הוא נרשם בלבד
+    var r = (op.payload && op.payload.manual)
+      ? { ok: true, code: 0, message: 'זיכוי ידני – יש לבצע אותו בממשק נדרים פלוס' }
+      : Gateway().refund(op, amt, rid);
     if (!r.ok) {
       Db.update('Payments', rid, { status: r.uncertain ? 'PENDING' : 'FAILED', responseCode: String(r.code || ''), responseText: r.message || '' });
       Audit.log(actor, 'REFUND_FAILED', 'Order', op.orderId, { paymentId: op.id, amount: amt, message: r.message, saleId: op.saleId }, rid);
@@ -414,6 +478,8 @@ var Payments = (function () {
     x.statusLabel = PAYMENT_OP_STATUS_LABELS[p.status] || p.status;
     x.createdAtText = Time.fmt(p.createdAt);
     x.refundable = p.status === 'SUCCESS' && CHARGE_TYPES.indexOf(p.type) >= 0;
+    x.manual = !!(p.payload && p.payload.manual);
+    if (x.manual) x.typeLabel = 'תשלום בנדרים פלוס (סומן ידנית)';
     return x;
   }
   function listForOrder(orderId) {
@@ -451,6 +517,7 @@ var Payments = (function () {
     startCheckout: startCheckout, verifyCheckout: verifyCheckout, checkReturn: checkReturn, increaseHold: increaseHold,
     releaseHold: releaseHold, releaseHolds: releaseHolds, chargeFinal: chargeFinal, retryAfterUpdate: retryAfterUpdate,
     resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
-    listForOrder: listForOrder, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts
+    listForOrder: listForOrder, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
+    linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid
   };
 })();

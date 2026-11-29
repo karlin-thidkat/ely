@@ -28,7 +28,8 @@ var Api = (function () {
       googleEnabled: Auth.googleEnabled(),
       googleClientId: Auth.googleClientId(),
       env: Config.env(),
-      mockPayments: (function () { try { return Config.cardcomMode() === 'mock'; } catch (e) { return false; } })()
+      payByLink: Payments.linkMode(),
+      mockPayments: (function () { try { return !Payments.linkMode() && Config.cardcomMode() === 'mock'; } catch (e) { return false; } })()
     };
   });
   route('auth.register', 'public', true, function (ctx, p) { return Auth.register(p); });
@@ -104,6 +105,7 @@ var Api = (function () {
   route('admin.orders.cancel', 'admin', true, function (ctx, p) { return Orders.adminCancel(ctx.actor, p); });
   route('admin.payments.list', 'admin', false, function (ctx, p) { return Payments.listForSale(p.saleId); });
   route('admin.payments.refund', 'admin', true, function (ctx, p) { return Payments.refund(ctx.actor, p); });
+  route('admin.payments.markPaid', 'admin', true, function (ctx, p) { return Payments.markPaid(ctx.actor, p); });
 
   route('admin.settings.get', 'admin', false, function () { return { settings: Settings.all(), toggles: Settings.emailToggles() }; });
   route('admin.settings.save', 'admin', true, function (ctx, p) { return Settings.save(ctx.actor, p.settings, p.toggles); });

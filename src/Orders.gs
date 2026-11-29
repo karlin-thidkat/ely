@@ -7,8 +7,9 @@
 var ORDER_STATUS_LABELS = { DRAFT: 'טיוטה (לא אושרה)', CONFIRMED: 'מאושרת', CANCELLED: 'בוטלה' };
 var WEIGHTS_STATUS_LABELS = { '': '—', OPEN: 'ממתין להזנת משקלים', FINISHED: 'המשקלים אושרו', DEFAULTED: 'חויב אוטומטית (יום רביעי)' };
 var PAYMENT_STATUS_LABELS = {
-  '': '—', HELD: 'מסגרת נתפסה', RELEASED: 'המסגרת שוחררה', CHARGING: 'בתהליך חיוב', CHARGED: 'חויב',
-  CHARGE_FAILED: 'החיוב נכשל – נדרש עדכון אמצעי תשלום', CHARGE_PENDING: 'ממתין לאימות חיוב'
+  '': '—', HELD: 'מסגרת נתפסה', RELEASED: 'המסגרת שוחררה', CHARGING: 'בתהליך חיוב', CHARGED: 'שולם',
+  CHARGE_FAILED: 'החיוב נכשל – נדרש עדכון אמצעי תשלום', CHARGE_PENDING: 'ממתין לאימות חיוב',
+  PAY_LATER: 'תשלום לאחר השקילה', AWAITING_PAYMENT: 'ממתין לתשלום'
 };
 
 var Orders = (function () {
@@ -106,7 +107,10 @@ var Orders = (function () {
       confirmedAtText: Time.fmt(order.confirmedAt),
       weightsStatus: order.weightsStatus || '', weightsStatusLabel: WEIGHTS_STATUS_LABELS[order.weightsStatus || ''],
       finalAmount: order.finalAmount, chargedAmount: order.chargedAmount || 0,
-      paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''] || order.paymentStatus
+      paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''] || order.paymentStatus,
+      due: order.finalAmount != null ? Payments.dueOf(order) : null,
+      payUrl: order.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(order) : '',
+      orderRef: Payments.orderRef(order)
     };
   }
 
@@ -168,6 +172,11 @@ var Orders = (function () {
     var c = calc(sale, items, cat);
     var actor = { id: user.id, role: user.role };
 
+    if (order.status === 'DRAFT' && Payments.linkMode()) {
+      // תשלום בקישור: ההזמנה מאושרת מיד, ללא תפיסת מסגרת. התשלום – לאחר אישור המשקלים.
+      applyItems(order, sale, items, stationId, actor, true, cat);
+      return { status: 'CONFIRMED', order: view(Db.get('Orders', order.id), sale, cat) };
+    }
     if (order.status === 'DRAFT') {
       var co = Payments.startCheckout('HOLD', order, c.maxTotal, { items: items, stationId: stationId, maxTotal: c.maxTotal, priceVersion: sale.priceVersion }, actor);
       Db.update('Orders', order.id, { pendingOpId: co.opId });
@@ -181,7 +190,7 @@ var Orders = (function () {
     opts = opts || {};
     var cat = opts.cat || catalog(sale.id);
     var c = calc(sale, items, cat);
-    var delta = Util.money(c.maxTotal - (order.holdTotal || 0));
+    var delta = Payments.linkMode() ? 0 : Util.money(c.maxTotal - (order.holdTotal || 0));
     var payload = { items: items, stationId: stationId, maxTotal: c.maxTotal };
     if (delta > 0) {
       var r = Payments.increaseHold(order, delta, payload, actor);
@@ -207,7 +216,7 @@ var Orders = (function () {
     Db.update('Orders', order.id, {
       status: 'CONFIRMED', items: items, stationId: stationId, draftItems: isNew ? null : draftLeft, draftStationId: '',
       maxTotal: c.maxTotal, estimatedTotal: c.estTotal, orderFee: c.fee,
-      confirmedAt: order.confirmedAt || Time.now(), cancelledAt: null, pendingOpId: '', paymentStatus: 'HELD', updatedBy: actor.id
+      confirmedAt: order.confirmedAt || Time.now(), cancelledAt: null, pendingOpId: '', paymentStatus: Payments.linkMode() ? 'PAY_LATER' : 'HELD', updatedBy: actor.id
     });
     syncCartons(Db.get('Orders', order.id), items, sale, cat);
     Payments.recalcHoldTotal(order.id);

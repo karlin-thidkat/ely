@@ -154,7 +154,7 @@ async function main() {
     await clickText('אישור, סיימתי להזין את כל המשקלים');
     await click('#m-ok');
     await waitFor(hasText('סכום סופי'), 'final charge result', 20000);
-    const status = await ev('document.body.innerText.includes("חויב")');
+    const status = await ev('document.body.innerText.includes("שולם")');
     ok('weights locked and final charge done: ' + status);
     await shot('09-weights-final');
 
