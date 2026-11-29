@@ -4,8 +4,20 @@
     {
       "name": "preview",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["-e", "process.env.PORT='8801';require('./dev/preview.js')"],
+      "runtimeArgs": [
+        "-e",
+        "process.env.PORT='8801';require('./dev/preview.js')"
+      ],
       "port": 8801
+    },
+    {
+      "name": "preview-cf",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "-e",
+        "process.env.PORT='8802';import('./dev/preview-cf.mjs')"
+      ],
+      "port": 8802
     }
   ]
 }

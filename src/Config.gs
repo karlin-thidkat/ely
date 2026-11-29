@@ -12,7 +12,8 @@
  *   PASSWORD_PEPPER      נוצר ע"י setup()
  *   WEBHOOK_SECRET       נוצר ע"י setup()
  *   GOOGLE_CLIENT_ID     להתחברות עם Google (Client ID ציבורי, ללא סוד)
- *   CARDCOM_MODE         mock | sandbox | production   (ברירת מחדל mock)
+ *   CARDCOM_MODE         mock | sandbox | production | off   (ברירת מחדל mock)
+ *                        off = אין סליקת אשראי באתר; התשלום רק בקישור (נדרים פלוס). מותר גם בייצור.
  *   CARDCOM_TERMINAL / CARDCOM_API_NAME / CARDCOM_API_PASSWORD
  *   CARDCOM_API_BASE     ברירת מחדל https://secure.cardcom.solutions/api/v11
  *   CARDCOM_HOLD_WITH_TOKEN  true | false – תפיסת מסגרת נוספת בשרת באמצעות Token
@@ -49,7 +50,8 @@ var Config = (function () {
   /** מצב הסליקה, עם הגנה מפני שימוש בייצור בסביבת פיתוח ולהפך. */
   function cardcomMode() {
     var m = get('CARDCOM_MODE', 'mock');
-    if (['mock', 'sandbox', 'production'].indexOf(m) < 0) throw new AppError('CONFIG', 'ערך CARDCOM_MODE לא תקין');
+    if (['mock', 'sandbox', 'production', 'off'].indexOf(m) < 0) throw new AppError('CONFIG', 'ערך CARDCOM_MODE לא תקין');
+    if (m === 'off') return m;   // ללא סליקה באתר – אין סיכון של חיוב מדומה או אמיתי
     if (m === 'production' && !isProd()) throw new AppError('CONFIG', 'אסור להשתמש במסוף Cardcom של ייצור מחוץ לסביבת ייצור (ENV=prod)');
     if (m !== 'production' && isProd()) throw new AppError('CONFIG', 'בסביבת ייצור חובה CARDCOM_MODE=production');
     return m;

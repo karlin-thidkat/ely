@@ -110,17 +110,25 @@ var Scheduler = (function () {
     var today = Time.dayKey(now);
     var t = Time.hhmm(Settings.get('morningReminderTime'));
     if (Time.minutesOfDay(now) < t.h * 60 + t.m) return;
-    if (Settings.get('lastMorningReminderDay') === today) return;
+    // אישור הזמנות חסום זמנית – לא מזכירים לאשר בזמן החסימה
+    if (Settings.confirmPause()) return;
+    // חסימה שהסתיימה: תזכורת אחת לכל מי שהסל שלו לא אושר, מיד בסיום החסימה (גם אם תזכורת הבוקר כבר יצאה היום)
+    var pauseKey = String(Settings.get('confirmPauseUntil') || '');
+    var pauseDue = function () { return !!pauseKey && Settings.get('pauseReminderSentFor') !== pauseKey; };
+    var morningDue = function () { return Settings.get('lastMorningReminderDay') !== today; };
+    if (!morningDue() && !pauseDue()) return;
     Util.withLock(function () {
-      if (Settings.get('lastMorningReminderDay') === today) return;
+      var m = morningDue(), pz = pauseDue();
+      if (!m && !pz) return;
       Db.all('Sales').filter(function (s) { return Sales.phase(s) === 'open'; }).forEach(function (sale) {
         Db.where('Orders', function (o) {
           if (o.saleId !== sale.id) return false;
           if (o.status === 'DRAFT') return (o.draftItems || []).length > 0;
           return o.status === 'CONFIRMED' && (o.draftItems != null || !!o.draftStationId);   // שינויים שלא אושרו
-        }).forEach(function (o) { Notify.draftReminder(o, sale); });
+        }).forEach(function (o) { Notify.draftReminder(o, sale, pz ? pauseKey : ''); });
       });
-      Settings.setRaw('lastMorningReminderDay', today, Actor.system);
+      if (m) Settings.setRaw('lastMorningReminderDay', today, Actor.system);
+      if (pz) Settings.setRaw('pauseReminderSentFor', pauseKey, Actor.system);
     });
   }
 

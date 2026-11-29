@@ -62,7 +62,7 @@ var Templates = (function () {
           '<p>שלום ' + e(c.name) + ',</p><p>' + (isUpdate ? 'השינויים בהזמנה נשמרו.' : 'הזמנתך במכירה "' + e(sale.name) + '" אושרה.') + '</p>' +
           linesTable(calc) +
           (Payments.linkMode()
-            ? '<p>סכום משוער: <b>' + Util.fmtMoney(calc.estTotal) + '</b>. התשלום יתבצע לאחר השקילה, לפי המשקל בפועל – יישלח אליך קישור לתשלום מאובטח.</p>'
+            ? '<p>סכום משוער: <b>' + Util.fmtMoney(calc.estTotal) + '</b>. <b>התשלום ייגבה לאחר עדכון המשקלים</b>, לפי המשקל בפועל – לאחר העדכון יישלח אליך קישור לתשלום מאובטח.</p>'
             : '<p>מסגרת אשראי שנתפסה (לפי המשקל המרבי לכל קרטון): <b>' + Util.fmtMoney(calc.maxTotal) + '</b></p>') +
           '<p>ניתן לערוך או לבטל את ההזמנה עד ' + e(Time.fmtLong(sale.closeAt)) + '.</p>' +
           button(link('sale', { sale: sale.id }), 'לאזור האישי'))
@@ -203,9 +203,11 @@ var Notify = (function () {
           });
         });
     },
-    draftReminder: function (order, sale) {
+    draftReminder: function (order, sale, pauseKey) {
       var c = customer(order.customerId); if (!c) return;
-      Email.enqueue('DRAFT_REMINDER', c.email, Templates.draftReminder(c, sale), { dedupeKey: 'draft:' + order.id + ':' + Time.dayKey(Time.now()) });
+      // תזכורת בסיום חסימת אישור – מפתח משלה, כדי שתצא גם אם תזכורת הבוקר כבר נשלחה היום
+      var key = pauseKey ? 'draft:' + order.id + ':pause:' + pauseKey : 'draft:' + order.id + ':' + Time.dayKey(Time.now());
+      Email.enqueue('DRAFT_REMINDER', c.email, Templates.draftReminder(c, sale), { dedupeKey: key });
     },
     closingReminder: function (order, sale) {
       var c = customer(order.customerId); if (!c) return;

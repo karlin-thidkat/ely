@@ -15,7 +15,9 @@
  *    (ראו docs/CARDCOM.md).
  */
 function Gateway() {
-  return Config.cardcomMode() === 'mock' ? MockGateway : CardcomGateway;
+  var m = Config.cardcomMode();
+  if (m === 'off') throw new AppError('CONFIG', 'סליקת אשראי אינה פעילה באתר (CARDCOM_MODE=off). יש להגדיר קישור לדף התשלום בנדרים פלוס.');
+  return m === 'mock' ? MockGateway : CardcomGateway;
 }
 
 var CardcomGateway = (function () {

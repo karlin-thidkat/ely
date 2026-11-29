@@ -17,7 +17,9 @@ function test(name, fn) {
 }
 const J = (x) => JSON.parse(JSON.stringify(x));
 const ADMIN = 'admin@example.test';
-const g = load({ props: { ENV: 'dev', ADMIN_EMAILS: ADMIN, WEBAPP_URL: 'https://app.test/exec' } });
+// --live: אותן בדיקות בתצורת האתר החי (ENV=prod, ללא סליקה באתר – תשלום בקישור בלבד)
+const LIVE = process.argv.includes('--live');
+const g = load({ props: Object.assign({ ENV: 'dev', ADMIN_EMAILS: ADMIN, WEBAPP_URL: 'https://app.test/exec' }, LIVE ? { ENV: 'prod', CARDCOM_MODE: 'off' } : {}) });
 if (!CF) g.setup();
 const at = (y, m, d, h, mi) => g.Time.fromLocal(y, m, d, h, mi || 0);
 const setNow = (ms) => g.Time.setNow(ms);
@@ -37,13 +39,19 @@ setNow(at(2026, 12, 1, 10, 0));
 let admin, c1, c2, saleId, prodA, stationId, o1, o2;
 const LINK = 'https://nedar.im/TEST1';
 
-console.log('Running pay-by-link tests (' + (CF ? 'Cloudflare' : 'Apps Script') + ')…');
+console.log('Running pay-by-link tests (' + (CF ? 'Cloudflare' : 'Apps Script') + (LIVE ? ', live config' : '') + ')…');
 
 test('setting: only a Nedarim Plus https link is accepted; boot exposes the mode', () => {
   admin = ok('auth.register', { name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234' }).token;
   c1 = ok('auth.register', { name: 'לקוח אחד', email: 'c1@example.test', password: 'Passw0rd1', phone: '050-0000000' }).token;
   c2 = ok('auth.register', { name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2' }).token;
   assert.strictEqual(ok('app.boot', {}, c1).payByLink, false);
+  if (LIVE) {
+    const dash = ok('admin.dashboard', {}, admin);
+    assert.strictEqual(dash.env, 'prod');
+    assert.strictEqual(dash.cardcomMode, 'off', 'live config is valid (no CONFIG error)');
+    assert.strictEqual(ok('app.boot', {}, c1).mockPayments, false, 'no test-environment banner');
+  }
   fails('admin.settings.save', { settings: { paymentLinkUrl: 'https://evil.example/pay' } }, admin, 'VALIDATION');
   fails('admin.settings.save', { settings: { paymentLinkUrl: 'http://nedar.im/TEST1' } }, admin, 'VALIDATION');
   ok('admin.settings.save', { settings: { paymentLinkUrl: LINK } }, admin);

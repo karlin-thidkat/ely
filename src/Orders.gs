@@ -9,7 +9,7 @@ var WEIGHTS_STATUS_LABELS = { '': '—', OPEN: 'ממתין להזנת משקלי
 var PAYMENT_STATUS_LABELS = {
   '': '—', HELD: 'מסגרת נתפסה', RELEASED: 'המסגרת שוחררה', CHARGING: 'בתהליך חיוב', CHARGED: 'שולם',
   CHARGE_FAILED: 'החיוב נכשל – נדרש עדכון אמצעי תשלום', CHARGE_PENDING: 'ממתין לאימות חיוב',
-  PAY_LATER: 'תשלום לאחר השקילה', AWAITING_PAYMENT: 'ממתין לתשלום'
+  PAY_LATER: 'ייגבה לאחר עדכון המשקלים', AWAITING_PAYMENT: 'ממתין לתשלום'
 };
 
 var Orders = (function () {
@@ -165,6 +165,8 @@ var Orders = (function () {
   /** «אישור הזמנה» / «אישור שינויים» */
   function confirm(user, p) {
     var sale = Sales.getOrThrow(p.saleId);
+    var pause = Settings.confirmPause();
+    Util.assert(!pause, 'CONFIRM_PAUSED', pause && pause.message);
     Util.assert(Sales.phase(sale) === 'open', 'SALE_CLOSED', 'המכירה סגורה – לא ניתן לאשר הזמנה');
     var order = forCustomerSale(sale.id, user.id);
     Util.assert(order && order.status !== 'CANCELLED', 'VALIDATION', 'הסל ריק');
@@ -430,7 +432,8 @@ var Orders = (function () {
       }),
       stations: Sales.stations(sale.id).filter(function (s) { return s.active; }).map(function (s) { return { id: s.id, name: s.name, address: s.address }; }),
       order: order ? view(order, sale, cat) : null,
-      maxCartonsPerProduct: Number(Settings.get('maxCartonsPerProduct')) || 30
+      maxCartonsPerProduct: Number(Settings.get('maxCartonsPerProduct')) || 30,
+      confirmPause: Settings.confirmPause()
     };
   }
 

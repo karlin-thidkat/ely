@@ -14,8 +14,9 @@
   "triggers": { "crons": ["*/5 * * * *", "0 1 * * *"] },
   "observability": { "enabled": true },
   "vars": {
-    "ENV": "dev",
-    "CARDCOM_MODE": "mock",
+    // ייצור: אין סליקת אשראי באתר – התשלום בקישור לנדרים פלוס בלבד (הגדרה paymentLinkUrl בממשק הניהול)
+    "ENV": "prod",
+    "CARDCOM_MODE": "off",
     // דוא"ל נשלח דרך Gmail של גרסת Apps Script (סוד: GAS_RELAY_SECRET, ראו setupMailRelay ב-Setup.gs)
     "MAIL_PROVIDER": "google",
     "GAS_RELAY_URL": "https://script.google.com/macros/s/AKfycbxx2g-gFQE3ZW48O07nrGqGm8P0QooCP78cTNczgxr2TCPfzh6Qp-NtT9FMcxM1eKeb/exec",

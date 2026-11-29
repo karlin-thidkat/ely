@@ -45,10 +45,13 @@ var Settings = (function () {
     sessionDays: 30,
     backupKeep: 30,
     paymentLinkUrl: '',            // קישור לדף התשלום בנדרים פלוס. ריק = סליקת אשראי (Cardcom/סימולציה)
-    lastMorningReminderDay: ''
+    confirmPauseUntil: '',         // חסימה זמנית של אישור הזמנות עד מועד זה (yyyy-MM-ddTHH:mm, שעון ישראל). ריק = ללא חסימה
+    lastMorningReminderDay: '',
+    pauseReminderSentFor: ''       // פנימי: לאיזו חסימה כבר נשלחה התזכורת שבסיומה
   };
   var TIME_KEYS = ['morningReminderTime', 'weightsOpenTime', 'weightsReminderTime', 'defaultChargeTime', 'quietStartTime', 'quietEndTime'];
-  var EDITABLE = Object.keys(DEFAULTS).filter(function (k) { return k !== 'lastMorningReminderDay'; });
+  var INTERNAL = ['lastMorningReminderDay', 'pauseReminderSentFor'];
+  var EDITABLE = Object.keys(DEFAULTS).filter(function (k) { return INTERNAL.indexOf(k) < 0; });
 
   function get(key) {
     var row = Db.get('Settings', key);
@@ -87,6 +90,10 @@ var Settings = (function () {
       Util.assert(/^https:\/\/(nedar\.im|(www\.)?matara\.pro)\/[^\s"'<>#]+$/.test(v), 'VALIDATION', 'קישור התשלום חייב להיות קישור של נדרים פלוס (https://nedar.im/...)');
       return v.slice(0, 300);
     }
+    if (key === 'confirmPauseUntil') {
+      if (v === null || v === undefined || String(v).trim() === '') return '';
+      return Time.toInput(Time.fromInput(String(v).trim()));
+    }
     if (key === 'contactEmail' && v) Util.assert(Util.isEmail(String(v).trim()), 'VALIDATION', 'כתובת מייל ליצירת קשר לא תקינה');
     if (key === 'replyTo' && v) Util.assert(Util.isEmail(v), 'VALIDATION', 'כתובת Reply-To לא תקינה');
     if (key === 'adminAlertEmails' && v) {
@@ -99,6 +106,7 @@ var Settings = (function () {
     Object.keys(values || {}).forEach(function (k) {
       if (EDITABLE.indexOf(k) < 0) return;
       var v = validate(k, values[k]);
+      if (k === 'confirmPauseUntil' && v && v !== get(k)) Util.assert(Time.fromInput(v) > Time.now(), 'VALIDATION', 'מועד סיום החסימה חייב להיות בעתיד');
       if (v !== get(k)) { setRaw(k, v, actor); changed[k] = v; }
     });
     Object.keys(toggles || {}).forEach(function (t) {
@@ -109,6 +117,16 @@ var Settings = (function () {
     if (Object.keys(changed).length) Audit.log(actor, 'SETTINGS_CHANGED', 'Settings', '', changed);
     return { settings: all(), toggles: emailToggles() };
   }
+  /** חסימה זמנית של אישור הזמנות: null כשאין חסימה (או שהמועד עבר), אחרת המועד והודעה ללקוח. */
+  function confirmPause() {
+    var s = get('confirmPauseUntil');
+    if (!s) return null;
+    var until;
+    try { until = Time.fromInput(s); } catch (e) { return null; }
+    if (!until || Time.now() >= until) return null;
+    var when = Time.fmtLong(until).replace(/ (\d{2}:\d{2})$/, ' בשעה $1');
+    return { until: until, untilText: when, message: 'אישור הזמנות חסום כרגע. החל מ' + when + ' ניתן יהיה לסגור הזמנות. הסל שלך נשמר, ובמועד זה תישלח אליך הודעה בדוא"ל לסגירת ההזמנה.' };
+  }
   function alertRecipients() {
     var list = String(get('adminAlertEmails') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     return list.length ? list : Config.adminEmails();
@@ -116,6 +134,6 @@ var Settings = (function () {
 
   return {
     DEFAULTS: DEFAULTS, get: get, setRaw: setRaw, emailEnabled: emailEnabled, all: all,
-    emailToggles: emailToggles, save: save, alertRecipients: alertRecipients
+    emailToggles: emailToggles, save: save, alertRecipients: alertRecipients, confirmPause: confirmPause
   };
 })();

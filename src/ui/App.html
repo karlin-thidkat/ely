@@ -524,6 +524,8 @@
       (cd ? '<span class="mchip">נסגרת בעוד <b>' + esc(cd) + '</b></span>' : '') +
       (s.distributionAtText ? '<span class="mchip">חלוקה: <b>' + esc(s.distributionAtText) + '</b></span>' : '') +
       '</div></div>' + phaseChip(s) + '</section>';
+    var paused = editable && d.confirmPause;
+    if (paused) html += '<div class="note" style="margin-bottom:14px"><b>' + esc(d.confirmPause.message) + '</b> בינתיים אפשר למלא את הסל – הוא נשמר אוטומטית.</div>';
     if (o) {
       html += '<div class="row" style="margin-bottom:10px">' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : (o.status === 'DRAFT' ? 'warn' : '')) +
         (o.hasPendingChanges ? chip('יש שינויים שטרם אושרו – הם לא ייכנסו לתוקף עד לאישור', 'warn') : '') + '</div>';
@@ -561,13 +563,14 @@
       '<div class="big"><span>סכום משוער</span><span>' + money(c.est) + '</span></div>' +
       (payByLink() ? '' : '<div><span>מסגרת אשראי שתיתפס (לפי משקל מרבי)</span><span>' + money(c.max) + '</span></div>') + '</div>' +
       '<p class="small muted">הסכום הסופי עשוי להשתנות לפי המשקל בפועל של כל קרטון. הסל נשמר אוטומטית כטיוטה – טיוטה אינה הזמנה ' +
-      (payByLink() ? 'עד ללחיצה על «אישור הזמנה». התשלום – לאחר השקילה, בקישור מאובטח.</p>' : 'ולא תחויב עד ללחיצה על «אישור הזמנה».</p>') +
+      (payByLink() ? 'עד ללחיצה על «אישור הזמנה». <b>התשלום ייגבה לאחר עדכון המשקלים</b>, בקישור מאובטח.</p>' : 'ולא תחויב עד ללחיצה על «אישור הזמנה».</p>') +
       '<div class="row"><span id="save-state" class="small muted"></span></div>' +
+      (paused ? '<p class="note small"><b>האישור חסום כעת.</b> ' + esc(d.confirmPause.message) + '</p>' : '') +
       '<div class="row" style="margin-top:10px">';
     if (!o || o.status !== 'CONFIRMED') {
-      html += '<button class="btn primary" data-a="confirmOrder"' + (c.count ? '' : ' disabled') + '>אישור הזמנה</button>';
+      html += '<button class="btn primary" data-a="confirmOrder"' + (c.count && !paused ? '' : ' disabled') + '>אישור הזמנה</button>';
     } else {
-      html += '<button class="btn primary" data-a="confirmOrder"' + (o.hasPendingChanges ? '' : ' disabled') + '>אישור שינויים</button>' +
+      html += '<button class="btn primary" data-a="confirmOrder"' + (o.hasPendingChanges && !paused ? '' : ' disabled') + '>אישור שינויים</button>' +
         (o.hasPendingChanges ? '<button class="btn" data-a="discardChanges">ביטול השינויים</button>' : '') +
         '<button class="btn danger right" data-a="cancelOrder">ביטול ההזמנה</button>';
     }
@@ -575,12 +578,13 @@
     html += '<div class="cartbar"><div class="in"><div><div class="small muted">' + countText(c) + ' · סכום משוער</div>' +
       '<div class="sum">' + money(c.est) + '</div></div>' +
       ((!o || o.status !== 'CONFIRMED')
-        ? '<button class="btn primary" data-a="confirmOrder"' + (c.count ? '' : ' disabled') + '>אישור הזמנה</button>'
-        : '<button class="btn primary" data-a="confirmOrder"' + (o.hasPendingChanges ? '' : ' disabled') + '>אישור שינויים</button>') +
+        ? '<button class="btn primary" data-a="confirmOrder"' + (c.count && !paused ? '' : ' disabled') + '>' + (paused ? 'האישור חסום כעת' : 'אישור הזמנה') + '</button>'
+        : '<button class="btn primary" data-a="confirmOrder"' + (o.hasPendingChanges && !paused ? '' : ' disabled') + '>' + (paused ? 'האישור חסום כעת' : 'אישור שינויים') + '</button>') +
       '</div></div>';
     if (o && o.status === 'CONFIRMED') {
       html += '<div class="card"><h3>ההזמנה המאושרת כעת</h3>' + linesTable(o.confirmed.lines) +
-        '<p class="small">תחנה: ' + esc(o.confirmedStationName) + (payByLink() ? '' : ' · מסגרת שנתפסה: ' + money(o.holdTotal)) + ' · אושרה: ' + esc(o.confirmedAtText) + '</p></div>';
+        '<p class="small">תחנה: ' + esc(o.confirmedStationName) + (payByLink() ? '' : ' · מסגרת שנתפסה: ' + money(o.holdTotal)) + ' · אושרה: ' + esc(o.confirmedAtText) + '</p>' +
+        (payByLink() && o.paymentStatus !== 'CHARGED' ? '<p class="note small"><b>התשלום ייגבה לאחר עדכון המשקלים.</b> לאחר העדכון יישלח אליך קישור לתשלום מאובטח לפי הסכום הסופי.</p>' : '') + '</div>';
     }
     setMain(html);
   }
@@ -664,7 +668,7 @@
         (c.fee ? '<div><span>דמי הזמנה</span><span>' + money(c.fee) + '</span></div>' : '') +
         '<div class="big"><span>סכום משוער</span><span>' + money(c.est) + '</span></div></div>';
       var body = summary + (payByLink()
-        ? '<p>ההזמנה תאושר מיד – <b>ללא תשלום כעת</b>.</p><p class="small muted">לאחר השקילה ואישור המשקלים יישלח אליך קישור לתשלום מאובטח בנדרים פלוס, לפי הסכום הסופי.</p>'
+        ? '<p>ההזמנה תאושר מיד – <b>ללא תשלום כעת</b>. <b>התשלום ייגבה לאחר עדכון המשקלים.</b></p><p class="small muted">לאחר עדכון המשקלים יישלח אליך קישור לתשלום מאובטח בנדרים פלוס, לפי הסכום הסופי.</p>'
         : isNew
         ? '<p>תועבר/י לדף תשלום מאובטח של Cardcom. תיתפס מסגרת אשראי של <b>' + money(c.max) + '</b> – לפי המשקל המרבי של כל קרטון. זו אינה גבייה.</p><p class="small muted">החיוב הסופי ייקבע לפי המשקל בפועל, לאחר הזנת המשקלים. פרטי הכרטיס אינם נשמרים באתר.</p>'
         : '<p>המסגרת הכוללת תותאם ל-<b>' + money(c.max) + '</b> (כעת: ' + money(o.holdTotal) + '). אם נדרשת תפיסה נוספת – השינוי ייכנס לתוקף רק לאחר אישור חברת האשראי.</p>');
@@ -674,10 +678,10 @@
           if (r.status === 'REDIRECT') {
             redirectModal('מעבר לתשלום מאובטח', 'סכום תפיסת המסגרת: <b>' + money(r.delta || r.maxTotal) + '</b>. ההזמנה תאושר רק לאחר אישור Cardcom.', r.redirectUrl, 'מעבר לדף התשלום של Cardcom');
           } else {
-            toast(r.unchanged ? 'אין שינויים לאישור' : (isNew ? 'ההזמנה אושרה! אישור נשלח לדוא"ל' : 'השינויים אושרו'));
+            toast(r.unchanged ? 'אין שינויים לאישור' : (isNew ? (payByLink() ? 'ההזמנה אושרה! התשלום ייגבה לאחר עדכון המשקלים' : 'ההזמנה אושרה! אישור נשלח לדוא"ל') : 'השינויים אושרו'));
             go('sale', { saleId: d.sale.id });
           }
-        }, function (e) { if (e.code === 'PRICES_CHANGED') go('sale', { saleId: d.sale.id }); });
+        }, function (e) { if (e.code === 'PRICES_CHANGED' || e.code === 'CONFIRM_PAUSED') go('sale', { saleId: d.sale.id }); });
       });
     }).catch(fail);
   };
@@ -972,7 +976,8 @@
     ['defaultChargeDayOffset', 'חיוב ברירת מחדל – ימים אחרי הפתיחה (3 = היום הרביעי)', 'number'], ['defaultChargeTime', 'שעת חיוב ברירת מחדל', 'time'],
     ['quietStartTime', 'תחילת חלון השבת (יום שישי)', 'time'], ['quietEndTime', 'סיום חלון השבת (שבת)', 'time'],
     ['sessionDays', 'משך התחברות (ימים)', 'number'], ['backupKeep', 'מספר גיבויים לשמירה', 'number'],
-    ['paymentLinkUrl', 'קישור לדף התשלום בנדרים פלוס (למשל https://nedar.im/…). ריק = סליקת אשראי', 'url']
+    ['paymentLinkUrl', 'קישור לדף התשלום בנדרים פלוס (למשל https://nedar.im/…). ריק = סליקת אשראי', 'url'],
+    ['confirmPauseUntil', 'חסימת אישור הזמנות עד (הלקוחות יכולים רק למלא סל; בסיום תישלח תזכורת לסגירת ההזמנה). ריק = ללא חסימה', 'datetime']
   ];
   ADMIN.settings = function () {
     return call('admin.settings.get').then(function (d) {
