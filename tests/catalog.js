@@ -39,9 +39,9 @@ let admin, c1, c2, ct, chicken, wings, oldProd, sale1, sale2;
 console.log('Running catalog & delete tests (' + (CF ? 'Cloudflare' : 'Apps Script') + ')…');
 
 test('setup: catalog, first sale', () => {
-  admin = ok('auth.register', { name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234' }).token;
-  c1 = ok('auth.register', { name: 'לקוח אחד', email: 'c1@example.test', password: 'Passw0rd1' }).token;
-  c2 = ok('auth.register', { name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2' }).token;
+  admin = ok('auth.register', { name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' }).token;
+  c1 = ok('auth.register', { name: 'לקוח אחד', email: 'c1@example.test', password: 'Passw0rd1', phone: '050-1234567' }).token;
+  c2 = ok('auth.register', { name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '050-1234567' }).token;
   ok('admin.settings.save', { settings: { paymentLinkUrl: 'https://nedar.im/TEST1', defaultOrderFee: 10 } }, admin);
   ct = ok('admin.catalog.saveCartonType', { name: 'קרטון', maxWeightKg: 10, estWeightKg: 9 }, admin).id;
   chicken = ok('admin.catalog.saveProduct', { name: 'עוף שלם', cartonTypeId: ct, pricePerKg: 40 }, admin).id;

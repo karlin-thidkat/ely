@@ -79,6 +79,7 @@
       if (r && r.ok) { if (!READ_ACTIONS.test(action)) vcClear(); return r.data; }
       var err = (r && r.error) || { code: 'SERVER', message: 'שגיאה' };
       if (err.code === 'AUTH' && S.user) { setToken(''); S.user = null; renderNav(); go('login'); }
+      if (err.code === 'PHONE_REQUIRED' && S.user) { S.user.phone = ''; requirePhone(); }
       throw err;
     }, function () { throw { code: 'NETWORK', message: 'תקלת תקשורת. נסו שוב.' }; });
   }
@@ -95,7 +96,26 @@
   function loading(text) { setMain('<div class="loading">' + esc(text || 'טוען…') + '</div>'); }
 
   function openModal(html) { $('modal-box').innerHTML = html; $('modal').classList.remove('hidden'); var f = $('modal-box').querySelector('input,select,textarea,button'); if (f) f.focus(); }
-  function closeModal() { $('modal').classList.add('hidden'); $('modal-box').innerHTML = ''; }
+  function closeModal() { if (S.phoneLock) return; $('modal').classList.add('hidden'); $('modal-box').innerHTML = ''; }
+
+  /** חלון חוסם למשתמש מחובר שאין לו מספר טלפון: אי אפשר לסגור אותו בלי למלא (או לצאת מהחשבון). */
+  function requirePhone() {
+    if (!S.user || String(S.user.phone || '').trim() || S.phoneLock) return;
+    S.phoneLock = true;
+    $('modal').classList.add('locked');
+    openModal('<h2>נא למלא מספר טלפון</h2><p>כדי להמשיך להזמין יש להוסיף מספר טלפון לחשבון.</p>' +
+      '<form id="phone-form">' + fieldHtml({ name: 'phone', label: 'טלפון', type: 'tel', required: true, autocomplete: 'tel' }) +
+      '<div class="row" style="margin-top:14px"><button class="btn primary" type="submit">שמירה והמשך</button>' +
+      '<button class="btn" type="button" id="phone-logout">יציאה מהחשבון</button></div></form>');
+    $('phone-form').onsubmit = function (e) {
+      e.preventDefault();
+      var btn = e.target.querySelector('[type=submit]');
+      busy(btn, call('profile.update', { name: S.user.name, phone: formData(e.target).phone })).then(function (u) {
+        S.user = u; S.phoneLock = false; $('modal').classList.remove('locked'); closeModal(); toast('מספר הטלפון נשמר');
+      }).catch(function () {});
+    };
+    $('phone-logout').onclick = function () { S.phoneLock = false; $('modal').classList.remove('locked'); closeModal(); A.logout(); };
+  }
 
   function confirmDialog(title, bodyHtml, okText, danger) {
     return new Promise(function (resolve) {
@@ -203,6 +223,7 @@
     renderNav();
     loading();
     window.scrollTo(0, 0);
+    requirePhone();
     Promise.resolve().then(function () { return (VIEWS[S.view] || VIEWS.home)(S.params); }).catch(function (e) {
       setMain('<div class="note bad">' + esc((e && e.message) || 'שגיאה') + '</div><p><button class="btn" data-a="nav" data-v="home">חזרה</button></p>');
     });
@@ -359,7 +380,7 @@
       '<form data-submit="register">' +
       fieldHtml({ name: 'name', label: 'שם מלא', required: true, autocomplete: 'name' }) +
       fieldHtml({ name: 'email', label: 'מייל', type: 'email', required: true, autocomplete: 'email' }) +
-      fieldHtml({ name: 'phone', label: 'טלפון', type: 'tel', autocomplete: 'tel' }) +
+      fieldHtml({ name: 'phone', label: 'טלפון', type: 'tel', required: true, autocomplete: 'tel' }) +
       fieldHtml({ name: 'password', label: 'סיסמה', type: 'password', required: true, autocomplete: 'new-password', hint: '8 תווים לפחות, אותיות וספרות' }) +
       fieldHtml({ name: 'password2', label: 'אימות סיסמה', type: 'password', required: true, autocomplete: 'new-password' }) +
       '<button class="btn primary block" type="submit">הרשמה</button></form>' +
@@ -409,7 +430,7 @@
     setMain('<div class="card form"><h1>הפרופיל שלי</h1><form data-submit="profile">' +
       fieldHtml({ name: 'name', label: 'שם מלא', value: u.name, required: true }) +
       fieldHtml({ name: 'email', label: 'דוא"ל', value: u.email, disabled: true }) +
-      fieldHtml({ name: 'phone', label: 'טלפון', value: u.phone || '' }) +
+      fieldHtml({ name: 'phone', label: 'טלפון', type: 'tel', value: u.phone || '', required: true, autocomplete: 'tel' }) +
       '<p><button class="btn primary" type="submit">שמירה</button></p></form>' +
       '<p class="small muted">התחברות: ' + (u.hasPassword ? 'סיסמה' : '') + (u.hasPassword && u.hasGoogle ? ' + ' : '') + (u.hasGoogle ? 'Google' : '') + '</p></div>');
   };

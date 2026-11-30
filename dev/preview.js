@@ -37,7 +37,7 @@ function seed() {
     if (!r.ok) throw new Error(action + ': ' + JSON.stringify(r.error));
     return JSON.parse(JSON.stringify(r.data));
   };
-  const admin = A('auth.register', { name: 'מנהל הדגמה', email: 'admin@example.test', password: 'Admin1234' }).token;
+  const admin = A('auth.register', { name: 'מנהל הדגמה', email: 'admin@example.test', password: 'Admin1234', phone: '050-1234567' }).token;
   A('auth.register', { name: 'לקוח הדגמה', email: 'customer@example.test', password: 'Demo1234', phone: '050-0000000' });
   A('admin.settings.save', {
     settings: {

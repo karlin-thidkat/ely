@@ -126,6 +126,8 @@ var Api = (function () {
     return r;
   });
 
+  var NEEDS_PHONE = { 'shop.saveDraft': 1, 'shop.confirm': 1 };
+
   function handle(action, payload, token) {
     var reqId = Util.id('req');
     try {
@@ -136,6 +138,8 @@ var Api = (function () {
         var user = Auth.resolve(token);
         if (r.role !== 'public' && !user) throw new AppError('AUTH', 'יש להתחבר מחדש');
         if (r.role === 'admin' && user.role !== 'admin') throw new AppError('FORBIDDEN', 'אין הרשאה לפעולה זו');
+        // טלפון חובה: בלי מספר טלפון בפרופיל לא ניתן למלא או לאשר הזמנה
+        if (NEEDS_PHONE[action] && !Auth.hasPhone(user)) throw new AppError('PHONE_REQUIRED', 'יש להשלים מספר טלפון לפני המשך ההזמנה');
         var ctx = { user: user, actor: user ? { id: user.id, role: user.role } : Actor.system, reqId: reqId };
         return r.fn(ctx, payload);
       };

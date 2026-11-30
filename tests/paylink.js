@@ -42,9 +42,9 @@ const LINK = 'https://nedar.im/TEST1';
 console.log('Running pay-by-link tests (' + (CF ? 'Cloudflare' : 'Apps Script') + (LIVE ? ', live config' : '') + ')…');
 
 test('setting: only a Nedarim Plus https link is accepted; boot exposes the mode', () => {
-  admin = ok('auth.register', { name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234' }).token;
+  admin = ok('auth.register', { name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' }).token;
   c1 = ok('auth.register', { name: 'לקוח אחד', email: 'c1@example.test', password: 'Passw0rd1', phone: '050-0000000' }).token;
-  c2 = ok('auth.register', { name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2' }).token;
+  c2 = ok('auth.register', { name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '050-1234567' }).token;
   assert.strictEqual(ok('app.boot', {}, c1).payByLink, false);
   if (LIVE) {
     const dash = ok('admin.dashboard', {}, admin);

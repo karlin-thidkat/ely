@@ -30,6 +30,15 @@ var Auth = (function () {
     return Db.first('Customers', function (c) { return c.email === email; });
   }
 
+  /** טלפון חובה: ספרות, רווחים ומקפים (ו-+ בהתחלה); 9–15 ספרות. */
+  function requirePhone(v) {
+    var phone = Util.str(v, 20);
+    Util.assert(phone, 'VALIDATION', 'יש להזין מספר טלפון');
+    Util.assert(/^\+?[0-9]{9,15}$/.test(phone.replace(/[\s\-]/g, '')), 'VALIDATION', 'מספר טלפון לא תקין');
+    return phone;
+  }
+  function hasPhone(c) { return !!(c && String(c.phone || '').trim()); }
+
   function publicUser(c) {
     return c ? { id: c.id, name: c.name, email: c.email, phone: c.phone, role: c.role, hasPassword: !!c.passwordHash, hasGoogle: !!c.googleSub } : null;
   }
@@ -67,10 +76,9 @@ var Auth = (function () {
   function register(p) {
     var email = Util.normEmail(p.email);
     var name = Util.str(p.name, 80);
-    var phone = Util.str(p.phone, 20);
     Util.assert(name.length >= 2, 'VALIDATION', 'יש להזין שם מלא');
     Util.assert(Util.isEmail(email), 'VALIDATION', 'כתובת דוא"ל לא תקינה');
-    if (phone) Util.assert(/^[0-9+\-\s]{7,20}$/.test(phone), 'VALIDATION', 'מספר טלפון לא תקין');
+    var phone = requirePhone(p.phone);
     var pw = checkPasswordPolicy(p.password);
     Util.assert(!byEmail(email), 'EMAIL_EXISTS', 'לא ניתן להירשם עם כתובת זו. אם כבר יש לך חשבון – התחבר/י או שחזר/י סיסמה.');
     var salt = Util.uuid();
@@ -156,9 +164,8 @@ var Auth = (function () {
 
   function updateProfile(user, p) {
     var name = Util.str(p.name, 80);
-    var phone = Util.str(p.phone, 20);
     Util.assert(name.length >= 2, 'VALIDATION', 'יש להזין שם מלא');
-    if (phone) Util.assert(/^[0-9+\-\s]{7,20}$/.test(phone), 'VALIDATION', 'מספר טלפון לא תקין');
+    var phone = requirePhone(p.phone);
     var c = Db.update('Customers', user.id, { name: name, phone: phone });
     return publicUser(c);
   }
@@ -247,7 +254,7 @@ var Auth = (function () {
     register: register, login: login, logout: logout, resolve: resolve, requestReset: requestReset,
     resetPassword: resetPassword, updateProfile: updateProfile, publicUser: publicUser,
     googleEnabled: googleEnabled, googleClientId: googleClientId, verifyGoogleIdToken: verifyGoogleIdToken,
-    googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
+    hasPhone: hasPhone, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
     _hashPassword: hashPassword
   };
 })();
