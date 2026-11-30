@@ -54,7 +54,7 @@ test('setting: only a Nedarim Plus https link is accepted; boot exposes the mode
   }
   fails('admin.settings.save', { settings: { paymentLinkUrl: 'https://evil.example/pay' } }, admin, 'VALIDATION');
   fails('admin.settings.save', { settings: { paymentLinkUrl: 'http://nedar.im/TEST1' } }, admin, 'VALIDATION');
-  ok('admin.settings.save', { settings: { paymentLinkUrl: LINK } }, admin);
+  ok('admin.settings.save', { settings: { paymentLinkUrl: LINK, prepayMax: false } }, admin);
   const b = ok('app.boot', {}, c1);
   assert.strictEqual(b.payByLink, true);
   assert.strictEqual(b.mockPayments, false, 'no "demo payments" banner when real payments go to Nedarim');

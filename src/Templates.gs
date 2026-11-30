@@ -53,26 +53,54 @@ var Templates = (function () {
       '<div style="color:#6b7280;font-size:13px">הסכום הסופי ייקבע לפי המשקל בפועל של כל קרטון.</div>';
   }
 
+  /** גבייה מראש: הנוסח שאושר + הסכום לתשלום וכפתור לתשלום. */
+  function prepayBlock(order, calc, due) {
+    var applied = order.creditApplied || 0;
+    return '<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:12px;margin:12px 0">' +
+      '<p style="margin:0 0 6px"><b>שימו לב: התשלום מתבצע כבר עכשיו</b></p>' +
+      '<p style="margin:0">בגלל תקלה זמנית בנדרים פלוס, החיוב מתבצע כבר באישור ההזמנה, לפי המשקל המרבי של כל קרטון. ' +
+      'אחרי השקילה נחשב את המחיר לפי המשקל בפועל. אם שילמתם יותר, ההפרש יישמר לזכותכם וינוכה אוטומטית מההזמנה הבאה.</p></div>' +
+      '<p>סכום לפי משקל מרבי: <b>' + Util.fmtMoney(calc.maxTotal) + '</b>' +
+      (applied ? '<br>זיכוי מהזמנה קודמת: <b>−' + Util.fmtMoney(applied) + '</b>' : '') +
+      (due > 0 ? '<br><b>לתשלום עכשיו: ' + Util.fmtMoney(due) + '</b>' : '<br><b>לא נדרש תשלום נוסף.</b>') + '</p>' +
+      (due > 0 ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + button(Payments.payUrl(order), 'לתשלום מאובטח') : '');
+  }
+
   return {
     link: link,
-    orderConfirmed: function (c, sale, calc, isUpdate) {
+    creditEarned: function (c, sale, order, paid, credit, balance) {
+      return {
+        subject: 'המשקל עודכן – ' + Util.fmtMoney(credit) + ' לזכותך – ' + sale.name,
+        html: layout('המשקל של ההזמנה שלך עודכן',
+          '<p>שלום ' + e(c.name) + ',</p><p>המשקל של ההזמנה שלך עודכן.</p>' +
+          '<p>שילמת: <b>' + Util.fmtMoney(paid) + '</b> · המחיר לפי המשקל בפועל: <b>' + Util.fmtMoney(order.finalAmount) + '</b></p>' +
+          '<p style="font-size:17px"><b>' + Util.fmtMoney(credit) + ' נשמרו לזכותך</b> וינוכו אוטומטית מההזמנה הבאה.</p>' +
+          (balance > credit + 0.009 ? '<p>יתרת הזיכוי הכוללת שלך: <b>' + Util.fmtMoney(balance) + '</b></p>' : '') +
+          button(link('home', {}), 'לאזור האישי'))
+      };
+    },
+    orderConfirmed: function (c, sale, calc, isUpdate, order) {
+      var prepay = Payments.prepayMode() && order;
+      var due = prepay ? Payments.dueOf(order) : 0;
       return {
         subject: (isUpdate ? 'עדכון הזמנה – ' : 'אישור הזמנה – ') + sale.name,
         html: layout(isUpdate ? 'ההזמנה שלך עודכנה' : 'ההזמנה שלך אושרה',
           '<p>שלום ' + e(c.name) + ',</p><p>' + (isUpdate ? 'השינויים בהזמנה נשמרו.' : 'הזמנתך במכירה "' + e(sale.name) + '" אושרה.') + '</p>' +
           linesTable(calc) +
-          (Payments.linkMode()
+          (prepay ? prepayBlock(order, calc, due)
+            : Payments.linkMode()
             ? '<p>סכום משוער: <b>' + Util.fmtMoney(calc.estTotal) + '</b>. <b>התשלום ייגבה לאחר עדכון המשקלים</b>, לפי המשקל בפועל – לאחר העדכון יישלח אליך קישור לתשלום מאובטח.</p>'
             : '<p>מסגרת אשראי שנתפסה (לפי המשקל המרבי לכל קרטון): <b>' + Util.fmtMoney(calc.maxTotal) + '</b></p>') +
           '<p>ניתן לערוך או לבטל את ההזמנה עד ' + e(Time.fmtLong(sale.closeAt)) + '.</p>' +
           button(link('sale', { sale: sale.id }), 'לאזור האישי'))
       };
     },
-    orderCancelled: function (c, sale) {
+    orderCancelled: function (c, sale, credited) {
       return {
         subject: 'ביטול הזמנה – ' + sale.name,
         html: layout('ההזמנה בוטלה', '<p>שלום ' + e(c.name) + ',</p><p>הזמנתך במכירה "' + e(sale.name) +
-          '" בוטלה' + (Payments.linkMode() ? '.' : ' ותפיסת המסגרת בכרטיס האשראי שוחררה.') + '</p>')
+          '" בוטלה' + (Payments.linkMode() ? '.' : ' ותפיסת המסגרת בכרטיס האשראי שוחררה.') + '</p>' +
+          (credited > 0 ? '<p><b>' + Util.fmtMoney(credited) + ' נשמרו לזכותך</b> וינוכו אוטומטית מההזמנה הבאה.</p>' : ''))
       };
     },
     priceChange: function (c, sale, calc) {
@@ -183,11 +211,15 @@ var Notify = (function () {
   return {
     orderConfirmed: function (order, sale, calc, isUpdate) {
       var c = customer(order.customerId); if (!c) return;
-      Email.enqueue(isUpdate ? 'ORDER_UPDATED' : 'ORDER_CONFIRMED', c.email, Templates.orderConfirmed(c, sale, calc, isUpdate), { sendNow: true });
+      Email.enqueue(isUpdate ? 'ORDER_UPDATED' : 'ORDER_CONFIRMED', c.email, Templates.orderConfirmed(c, sale, calc, isUpdate, order), { sendNow: true });
     },
-    orderCancelled: function (order, sale) {
+    orderCancelled: function (order, sale, credited) {
       var c = customer(order.customerId); if (!c) return;
-      Email.enqueue('ORDER_CANCELLED', c.email, Templates.orderCancelled(c, sale), { sendNow: true });
+      Email.enqueue('ORDER_CANCELLED', c.email, Templates.orderCancelled(c, sale, credited), { sendNow: true });
+    },
+    creditEarned: function (order, sale, paid, credit, balance) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('CREDIT_EARNED', c.email, Templates.creditEarned(c, sale, order, paid, credit, balance), { dedupeKey: 'credit:' + order.id, sendNow: true });
     },
     /** מצרף שינויי מחיר רצופים להודעה אחת (המתנה של 10 דקות). */
     priceChanged: function (sale, productIds) {

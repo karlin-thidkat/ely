@@ -29,6 +29,7 @@ var Api = (function () {
       googleClientId: Auth.googleClientId(),
       env: Config.env(),
       payByLink: Payments.linkMode(),
+      prepay: Payments.prepayMode(),
       mockPayments: (function () { try { return !Payments.linkMode() && Config.cardcomMode() === 'mock'; } catch (e) { return false; } })()
     };
   });
@@ -117,7 +118,14 @@ var Api = (function () {
   route('admin.audit.list', 'admin', false, function (ctx, p) { return Audit.list(p); });
   route('admin.alerts.list', 'admin', false, function (ctx, p) { return Alerts.list(!p.all); });
   route('admin.alerts.ack', 'admin', true, function (ctx, p) { return Alerts.ack(ctx.actor, p.alertId); });
-  route('admin.customers.list', 'admin', false, function () { return Auth.listCustomers(); });
+  route('admin.customers.list', 'admin', false, function () {
+    return Auth.listCustomers().map(function (c) { c.creditBalance = Payments.creditBalance(c.id); return c; });
+  });
+  route('admin.customers.credits', 'admin', false, function (ctx, p) {
+    var id = Util.str(p.customerId, 64);
+    return { balance: Payments.creditBalance(id), rows: Payments.creditRows(id).map(function (r) { r.createdAtText = Time.fmt(r.createdAt); return r; }) };
+  });
+  route('admin.customers.setCredit', 'admin', true, function (ctx, p) { return Payments.setCredit(ctx.actor, p); });
   route('admin.report.rebuild', 'admin', true, function (ctx, p) { var r = Reports.build(p.saleId); Audit.log(ctx.actor, 'REPORT_BUILT', 'Sale', p.saleId, null, null, p.saleId); return r; });
   route('admin.report.download', 'admin', false, function (ctx, p) { return Reports.download(p.saleId); });
   route('admin.backup.now', 'admin', false, function (ctx) {

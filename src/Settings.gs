@@ -14,6 +14,7 @@ var EMAIL_TYPES = {
   CHARGE_RECEIPT: 'סיכום חיוב סופי',
   CHARGE_FAILED: 'כישלון חיוב + קישור לעדכון אמצעי תשלום',
   PAYMENT_REQUEST: 'בקשת תשלום בקישור (נדרים פלוס) לאחר אישור המשקלים',
+  CREDIT_EARNED: 'הפרש משקל שנשמר כזיכוי (גבייה מראש)',
   PASSWORD_RESET: 'קוד חד-פעמי לשחזור סיסמה',
   ADMIN_ALERT: 'התראות למנהל (תקלות סגירה/תשלום)'
 };
@@ -45,6 +46,7 @@ var Settings = (function () {
     sessionDays: 30,
     backupKeep: 30,
     paymentLinkUrl: '',            // קישור לדף התשלום בנדרים פלוס. ריק = סליקת אשראי (Cardcom/סימולציה)
+    prepayMax: true,               // בתשלום בקישור: גבייה באישור ההזמנה לפי המשקל המרבי; ההפרש אחרי השקילה נשמר כזיכוי למכירה הבאה
     confirmPauseUntil: '',         // חסימה זמנית של אישור הזמנות עד מועד זה (yyyy-MM-ddTHH:mm, שעון ישראל). ריק = ללא חסימה
     lastMorningReminderDay: '',
     pauseReminderSentFor: ''       // פנימי: לאיזו חסימה כבר נשלחה התזכורת שבסיומה
@@ -90,6 +92,7 @@ var Settings = (function () {
       Util.assert(/^https:\/\/(nedar\.im|(www\.)?matara\.pro)\/[^\s"'<>#]+$/.test(v), 'VALIDATION', 'קישור התשלום חייב להיות קישור של נדרים פלוס (https://nedar.im/...)');
       return v.slice(0, 300);
     }
+    if (typeof def === 'boolean') return v === true || v === 'true' || v === 1 || v === '1' || v === 'on';
     if (key === 'confirmPauseUntil') {
       if (v === null || v === undefined || String(v).trim() === '') return '';
       return Time.toInput(Time.fromInput(String(v).trim()));

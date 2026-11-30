@@ -45,7 +45,8 @@ var Weights = (function () {
         paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''],
         finalAmount: order.finalAmount, chargedAmount: order.chargedAmount || 0, holdTotal: order.holdTotal || 0, orderFee: fee,
         due: order.finalAmount != null ? Payments.dueOf(order) : null, orderRef: Payments.orderRef(order),
-        payUrl: order.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(order) : ''
+        payUrl: order.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(order) : '',
+        creditApplied: order.creditApplied || 0, creditEarned: order.creditEarned || 0
       },
       sale: { id: sale.id, name: sale.name, defaultChargeAtText: Time.fmtLong(sale.defaultChargeAt), weightsReminderAtText: Time.fmtLong(sale.weightsReminderAt) },
       cartons: list,

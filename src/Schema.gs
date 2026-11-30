@@ -31,7 +31,8 @@ var SCHEMA = {
   Orders: ['id', 'saleId', 'customerId', 'customerName', 'status', 'stationId', 'items:j', 'draftItems:j', 'draftStationId',
     'pendingOpId', 'orderFee:n', 'estimatedTotal:n', 'maxTotal:n', 'holdTotal:n', 'confirmedAt:n', 'cancelledAt:n',
     'weightsStatus', 'weightsFinishedAt:n', 'finalAmount:n', 'chargedAmount:n', 'refundedAmount:n', 'paymentStatus',
-    'chargeRound:n', 'retryAllowance:n', 'adminNotes', 'createdAt:n', 'updatedAt:n', 'updatedBy'],
+    'chargeRound:n', 'retryAllowance:n', 'adminNotes', 'createdAt:n', 'updatedAt:n', 'updatedBy',
+    'creditApplied:n', 'creditEarned:n'],
   OrderCartons: ['id', 'orderId', 'saleId', 'customerId', 'saleProductId', 'productName', 'cartonTypeName', 'seq:n',
     'maxWeightKg:n', 'status', 'weightKg:n', 'weightEnteredAt:n', 'finalWeightKg:n', 'weightSource', 'pricePerKg:n',
     'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n', 'unit:b', 'unitPrice:n'],
@@ -44,6 +45,9 @@ var SCHEMA = {
   Payments: ['id', 'orderId', 'customerId', 'saleId', 'type', 'amount:n', 'status', 'holdId', 'paymentMethodId',
     'lowProfileId', 'transactionId', 'approvalNumber', 'responseCode', 'responseText', 'payload:j', 'actorId',
     'createdAt:n', 'updatedAt:n'],
+  // יתרת זיכוי ללקוח (גבייה מראש לפי משקל מרבי): כל שורה = תנועה; היתרה = סכום התנועות.
+  //   kind: EARNED (הפרש משקל) | CANCELLED (הזמנה ששולמה ובוטלה) | APPLIED (נוצל בהזמנה, שלילי) | RETURNED (ניצול שבוטל) | ADJUST (תיקון ידני)
+  Credits: ['id', 'customerId', 'amount:n', 'kind', 'orderId', 'saleId', 'note', 'actorId', 'createdAt:n', 'updatedAt:n'],
 
   EmailQueue: ['id', 'type', 'to', 'subject', 'html', 'dueAt:n', 'status', 'attempts:n', 'lastError', 'dedupeKey',
     'createdAt:n', 'sentAt:n'],
@@ -59,5 +63,5 @@ var ID_PREFIX = {
   Customers: 'cus', Sessions: 'ses', PasswordResets: 'pwr', CartonTypes: 'ctp', Products: 'prd', Stations: 'stn',
   Sales: 'sal', SaleCartonTypes: 'sct', SaleProducts: 'spr', SaleStations: 'sst', Orders: 'ord', OrderCartons: 'crt',
   WeightUpdates: 'wgt', PaymentMethods: 'pmt', Holds: 'hld', Payments: 'pay', EmailQueue: 'eml', AuditLog: 'aud',
-  Alerts: 'alr', MockCardcom: 'mck'
+  Alerts: 'alr', MockCardcom: 'mck', Credits: 'crd'
 };

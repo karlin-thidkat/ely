@@ -9,7 +9,8 @@ var WEIGHTS_STATUS_LABELS = { '': '—', OPEN: 'ממתין להזנת משקלי
 var PAYMENT_STATUS_LABELS = {
   '': '—', HELD: 'מסגרת נתפסה', RELEASED: 'המסגרת שוחררה', CHARGING: 'בתהליך חיוב', CHARGED: 'שולם',
   CHARGE_FAILED: 'החיוב נכשל – נדרש עדכון אמצעי תשלום', CHARGE_PENDING: 'ממתין לאימות חיוב',
-  PAY_LATER: 'ייגבה לאחר עדכון המשקלים', AWAITING_PAYMENT: 'ממתין לתשלום'
+  PAY_LATER: 'ייגבה לאחר עדכון המשקלים', AWAITING_PAYMENT: 'ממתין לתשלום', PREPAID: 'שולם מראש (לפי משקל מרבי)',
+  CREDITED: 'הסכום הועבר לזיכוי'
 };
 
 var Orders = (function () {
@@ -119,8 +120,9 @@ var Orders = (function () {
       weightsStatus: order.weightsStatus || '', weightsStatusLabel: WEIGHTS_STATUS_LABELS[order.weightsStatus || ''],
       finalAmount: order.finalAmount, chargedAmount: order.chargedAmount || 0,
       paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''] || order.paymentStatus,
-      due: order.finalAmount != null ? Payments.dueOf(order) : null,
+      due: (order.finalAmount != null || (isConfirmed && Payments.prepayMode())) ? Payments.dueOf(order) : null,
       payUrl: order.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(order) : '',
+      creditApplied: order.creditApplied || 0, creditEarned: order.creditEarned || 0,
       orderRef: Payments.orderRef(order)
     };
   }
@@ -233,6 +235,7 @@ var Orders = (function () {
     });
     syncCartons(Db.get('Orders', order.id), items, sale, cat);
     Payments.recalcHoldTotal(order.id);
+    if (Payments.linkMode()) Payments.syncLinkOrder(order.id, actor);   // גבייה מראש: זיכוי קודם + יתרה לתשלום
     Audit.log(actor, isNew ? 'ORDER_CONFIRMED' : 'ORDER_CHANGED', 'Order', order.id,
       { saleId: sale.id, before: isNew ? null : order.items, after: items, stationId: stationId, maxTotal: c.maxTotal }, null, sale.id);
     Sales.markDirty(sale.id);
@@ -303,14 +306,16 @@ var Orders = (function () {
 
   function doCancel(order, sale, actor, reason) {
     Payments.releaseHolds(order, null, actor, 'ORDER_CANCELLED');
+    // תשלום בקישור: מה ששולם (וזיכוי שנוצל) עובר ליתרת הזיכוי של הלקוח
+    var credited = Payments.creditBackOrder(Db.get('Orders', order.id), actor, reason === 'CUSTOMER' ? 'ביטול ע"י הלקוח' : 'ביטול ע"י המנהל');
     syncCartons(order, [], sale);
     Db.update('Orders', order.id, {
       status: 'CANCELLED', items: [], draftItems: null, draftStationId: '', cancelledAt: Time.now(),
-      maxTotal: 0, estimatedTotal: 0, pendingOpId: '', paymentStatus: 'RELEASED', weightsStatus: '', updatedBy: actor.id
+      maxTotal: 0, estimatedTotal: 0, pendingOpId: '', paymentStatus: credited > 0 ? 'CREDITED' : 'RELEASED', weightsStatus: '', updatedBy: actor.id
     });
-    Audit.log(actor, 'ORDER_CANCELLED', 'Order', order.id, { saleId: sale.id, reason: reason, items: order.items }, null, sale.id);
+    Audit.log(actor, 'ORDER_CANCELLED', 'Order', order.id, { saleId: sale.id, reason: reason, items: order.items, credited: credited }, null, sale.id);
     Sales.markDirty(sale.id);
-    Notify.orderCancelled(order, sale);
+    Notify.orderCancelled(order, sale, credited);
   }
 
   function cancel(user, p) {
@@ -365,6 +370,7 @@ var Orders = (function () {
     Util.assert(!paid, 'LOCKED', 'להזמנה יש תשלום רשום – לא ניתן למחוק אותה. ניתן לבטל אותה או לבצע זיכוי.');
     var hold = Db.first('Holds', function (h) { return h.orderId === order.id && h.status === 'ACTIVE'; });
     Util.assert(!hold, 'LOCKED', 'להזמנה יש תפיסת מסגרת פעילה – יש לבטל אותה קודם (המסגרת תשוחרר), ואז למחוק.');
+    if (order.creditApplied > 0) Payments.creditBackOrder(order, actor, 'מחיקת הזמנה');   // זיכוי שנוצל חוזר ליתרה
     var mine = function (r) { return r.orderId === order.id; };
     Db.removeWhere('OrderCartons', mine);
     Db.removeWhere('WeightUpdates', mine);
@@ -411,6 +417,7 @@ var Orders = (function () {
     v.stations = Sales.stations(sale.id);
     v.cartons = Weights.cartons(o.id);
     v.payments = Payments.listForOrder(o.id);
+    v.customerCredit = c ? Payments.creditBalance(c.id) : 0;
     v.holds = Db.where('Holds', function (h) { return h.orderId === o.id; });
     v.audit = Audit.list({ entityId: o.id, limit: 100 });
     v.editable = o.status === 'CONFIRMED' && ['FINISHED', 'DEFAULTED'].indexOf(o.weightsStatus) < 0 && Sales.phase(sale) !== 'completed';
@@ -432,7 +439,8 @@ var Orders = (function () {
         var o = mineBySale[s.id];
         x.myOrder = o ? view(o, s) : null;
         return x;
-      })
+      }),
+      creditBalance: Payments.creditBalance(user.id)
     };
   }
 
@@ -457,7 +465,8 @@ var Orders = (function () {
       stations: Sales.stations(sale.id).filter(function (s) { return s.active; }).map(function (s) { return { id: s.id, name: s.name, address: s.address }; }),
       order: order ? view(order, sale, cat) : null,
       maxCartonsPerProduct: Number(Settings.get('maxCartonsPerProduct')) || 30,
-      confirmPause: Settings.confirmPause()
+      confirmPause: Settings.confirmPause(),
+      creditBalance: Payments.creditBalance(user.id)
     };
   }
 

@@ -4,7 +4,7 @@
   "private": true,
   "description": "מערכת מכירת עופות – Google Apps Script + Sheets + Cardcom",
   "scripts": {
-    "test": "node tests/run.js && node tests/paylink.js && node tests/units.js && node tests/pause.js && node tests/paylink.js --live && node tests/pause.js --live && node tests/catalog.js && node tests/phone.js",
+    "test": "node tests/run.js && node tests/paylink.js && node tests/units.js && node tests/pause.js && node tests/paylink.js --live && node tests/pause.js --live && node tests/catalog.js && node tests/phone.js && node tests/prepay.js",
     "preview": "node dev/preview.js",
     "build-site": "node dev/build-site.js",
     "ui-smoke": "node dev/ui-smoke.js",

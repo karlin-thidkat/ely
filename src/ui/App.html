@@ -141,6 +141,23 @@
   }
   /** מצב תשלום בקישור (נדרים פלוס): אין תפיסת מסגרת; התשלום לאחר אישור המשקלים. */
   function payByLink() { return !!(S.app && S.app.payByLink); }
+  /** גבייה מראש: התשלום באישור ההזמנה לפי המשקל המרבי; ההפרש אחרי השקילה נשמר כזיכוי. */
+  function prepay() { return !!(S.app && S.app.prepay); }
+  var PREPAY_NOTICE = '<b>שימו לב: התשלום מתבצע כבר עכשיו</b><br>בגלל תקלה זמנית בנדרים פלוס, החיוב מתבצע כבר באישור ההזמנה, לפי המשקל המרבי של כל קרטון. ' +
+    'אחרי השקילה נחשב את המחיר לפי המשקל בפועל. אם שילמתם יותר, ההפרש יישמר לזכותכם וינוכה אוטומטית מההזמנה הבאה.';
+  var PREPAY_SHORT = 'התשלום נגבה באישור ההזמנה לפי המשקל המרבי. ההפרש לאחר השקילה יקוזז מההזמנה הבאה.';
+  function creditNote(bal) {
+    return bal > 0 ? '<div class="note" style="margin-bottom:14px">יש לך זיכוי של <b>' + money(bal) + '</b> מהזמנה קודמת. הוא ינוכה מהתשלום.</div>' : '';
+  }
+  /** מצב התשלום של הזמנה מאושרת בגבייה מראש (לפני השקילה): כפתור לתשלום או «שולם מראש». */
+  function prepayStatus(o) {
+    if (!o || o.status !== 'CONFIRMED' || o.finalAmount != null) return '';
+    var credit = o.creditApplied > 0 ? '<br>זיכוי מהזמנה קודמת: <b>' + money(o.creditApplied) + '</b>' : '';
+    if (o.payUrl) return '<div class="note"><p>' + PREPAY_NOTICE + '</p><p>לתשלום עכשיו: <b>' + money(o.due) + '</b>' + credit +
+      '<br><span class="small">התשלום בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא.</span></p>' + payButton(o) + '</div>';
+    if (o.paymentStatus === 'PREPAID') return '<p class="note small">✓ <b>שולם מראש לפי המשקל המרבי.</b>' + credit + '<br>' + PREPAY_SHORT + '</p>';
+    return '';
+  }
   /** כפתור לתשלום בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). */
   function payButton(o, cls) {
     if (!o || !o.payUrl) return '';
@@ -157,7 +174,7 @@
     return parts.join(' · ') || '0 פריטים';
   }
   var SOLD_BY_OPTIONS = [{ value: 'KG', label: 'לפי משקל (ק"ג), בקרטונים' }, { value: 'UNIT', label: 'ביחידות – מחיר קבוע ליחידה, ללא שקילה' }];
-  function payChipCls(st) { return st === 'CHARGED' ? 'ok' : (st === 'CHARGE_FAILED' ? 'bad' : (st === 'AWAITING_PAYMENT' ? 'warn' : '')); }
+  function payChipCls(st) { return st === 'CHARGED' || st === 'PREPAID' ? 'ok' : (st === 'CHARGE_FAILED' ? 'bad' : (st === 'AWAITING_PAYMENT' ? 'warn' : '')); }
   /** מודאל קישור לדף חיצוני (Cardcom) – ניווט החלון הראשי דורש לחיצה של המשתמש. */
   function redirectModal(title, text, url, linkText) {
     openModal('<h2>' + esc(title) + '</h2><p>' + text + '</p><div class="row">' +
@@ -493,6 +510,7 @@
       hero += '<p>אין כרגע מכירה פתוחה. נעדכן במייל כשתיפתח מכירה חדשה.</p>';
     }
     hero += '</div>' + (window.LOGO_URL ? '<img class="hero-seal" src="' + esc(window.LOGO_URL) + '" alt="">' : '') + '</section>';
+    hero += creditNote(d.creditBalance);
     if (!d.sales.length) return setMain(hero);
     var html = hero + '<h2 class="sec">המכירות שלי</h2><div class="grid">' + d.sales.map(function (s) {
       var o = s.myOrder;
@@ -510,7 +528,7 @@
       if (o) {
         st = '<div class="row" style="margin:6px 0">' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : (o.status === 'DRAFT' ? 'warn' : '')) +
           (o.hasPendingChanges ? chip('שינויים שלא אושרו', 'warn') : '') +
-          (o.paymentStatus === 'CHARGE_FAILED' || o.paymentStatus === 'AWAITING_PAYMENT' ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</div>';
+          (o.paymentStatus === 'CHARGE_FAILED' || o.paymentStatus === 'AWAITING_PAYMENT' || o.paymentStatus === 'PREPAID' ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</div>';
         if (o.status === 'CONFIRMED') st += '<div class="small">' + countText(o.confirmed) + ' · סכום משוער <b>' + money(o.confirmed.estTotal) + '</b>' +
           (o.finalAmount != null ? ' · סכום סופי <b>' + money(o.finalAmount) + '</b>' : '') + '</div>';
         st += orderSteps(s, o);
@@ -560,6 +578,7 @@
       '</div></div>' + phaseChip(s) + '</section>';
     var paused = editable && d.confirmPause;
     if (paused) html += '<div class="note" style="margin-bottom:14px"><b>' + esc(d.confirmPause.message) + '</b> בינתיים אפשר למלא את הסל – הוא נשמר אוטומטית.</div>';
+    if (editable && prepay()) html += creditNote(d.creditBalance);
     if (o) {
       html += '<div class="row" style="margin-bottom:10px">' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : (o.status === 'DRAFT' ? 'warn' : '')) +
         (o.hasPendingChanges ? chip('יש שינויים שטרם אושרו – הם לא ייכנסו לתוקף עד לאישור', 'warn') : '') + '</div>';
@@ -569,7 +588,7 @@
         html += '<div class="card">' + (o && o.status === 'DRAFT' ? 'הסל לא אושר לפני סגירת המכירה ולכן לא הפך להזמנה ולא חויב.' : 'אין לך הזמנה במכירה זו.') + '</div>';
       } else {
         html += '<div class="card"><h2>ההזמנה שלך (צפייה בלבד)</h2>' + linesTable(o.confirmed.lines) +
-          '<p>תחנת חלוקה: ' + esc(o.confirmedStationName) + '</p>' + totalsHtml(o.confirmed.estTotal, o.confirmed.fee, o.confirmed.maxTotal) + '</div>';
+          '<p>תחנת חלוקה: ' + esc(o.confirmedStationName) + '</p>' + totalsHtml(o.confirmed.estTotal, o.confirmed.fee, o.confirmed.maxTotal) + prepayStatus(o) + '</div>';
         if (o.weightsStatus) html += '<p><button class="btn primary" ' + navAttr('weights', { orderId: o.id }) + '>לטבלת המשקלים</button></p>';
       }
       return setMain(html);
@@ -591,13 +610,18 @@
         '<span><b>' + esc(st.name) + '</b>' + (st.address ? '<span class="small muted">' + esc(st.address) + '</span>' : '') + '</span></label>';
     }).join('') + '</div></div>';
     var c = clientCalc();
+    var avail = (d.creditBalance || 0) + (o && o.status === 'CONFIRMED' ? (o.creditApplied || 0) : 0);
+    var useCredit = Math.min(avail, c.max);
     html += stepHead(3, 'סיכום ואישור') + '<div class="card" id="summary"><div class="totals">' +
       '<div><span>פריטים</span><span>' + countText(c) + '</span></div>' +
       (c.fee ? '<div><span>דמי הזמנה</span><span>' + money(c.fee) + '</span></div>' : '') +
       '<div class="big"><span>סכום משוער</span><span>' + money(c.est) + '</span></div>' +
-      (payByLink() ? '' : '<div><span>מסגרת אשראי שתיתפס (לפי משקל מרבי)</span><span>' + money(c.max) + '</span></div>') + '</div>' +
+      (prepay() ? '<div><span>לתשלום באישור (לפי משקל מרבי)</span><span>' + money(c.max) + '</span></div>' +
+        (useCredit > 0 ? '<div><span>זיכוי מהזמנה קודמת</span><span>−' + money(useCredit) + '</span></div>' : '')
+        : (payByLink() ? '' : '<div><span>מסגרת אשראי שתיתפס (לפי משקל מרבי)</span><span>' + money(c.max) + '</span></div>')) + '</div>' +
       '<p class="small muted">הסכום הסופי עשוי להשתנות לפי המשקל בפועל של כל קרטון. הסל נשמר אוטומטית כטיוטה – טיוטה אינה הזמנה ' +
-      (payByLink() ? 'עד ללחיצה על «אישור הזמנה». <b>התשלום ייגבה לאחר עדכון המשקלים</b>, בקישור מאובטח.</p>' : 'ולא תחויב עד ללחיצה על «אישור הזמנה».</p>') +
+      (prepay() ? 'עד ללחיצה על «אישור הזמנה».</p><p class="small"><b>' + PREPAY_SHORT + '</b></p>'
+        : payByLink() ? 'עד ללחיצה על «אישור הזמנה». <b>התשלום ייגבה לאחר עדכון המשקלים</b>, בקישור מאובטח.</p>' : 'ולא תחויב עד ללחיצה על «אישור הזמנה».</p>') +
       '<div class="row"><span id="save-state" class="small muted"></span></div>' +
       (paused ? '<p class="note small"><b>האישור חסום כעת.</b> ' + esc(d.confirmPause.message) + '</p>' : '') +
       '<div class="row" style="margin-top:10px">';
@@ -618,7 +642,8 @@
     if (o && o.status === 'CONFIRMED') {
       html += '<div class="card"><h3>ההזמנה המאושרת כעת</h3>' + linesTable(o.confirmed.lines) +
         '<p class="small">תחנה: ' + esc(o.confirmedStationName) + (payByLink() ? '' : ' · מסגרת שנתפסה: ' + money(o.holdTotal)) + ' · אושרה: ' + esc(o.confirmedAtText) + '</p>' +
-        (payByLink() && o.paymentStatus !== 'CHARGED' ? '<p class="note small"><b>התשלום ייגבה לאחר עדכון המשקלים.</b> לאחר העדכון יישלח אליך קישור לתשלום מאובטח לפי הסכום הסופי.</p>' : '') + '</div>';
+        (prepay() ? prepayStatus(o)
+          : payByLink() && o.paymentStatus !== 'CHARGED' ? '<p class="note small"><b>התשלום ייגבה לאחר עדכון המשקלים.</b> לאחר העדכון יישלח אליך קישור לתשלום מאובטח לפי הסכום הסופי.</p>' : '') + '</div>';
     }
     setMain(html);
   }
@@ -701,7 +726,13 @@
         (station ? '<div><span>תחנת חלוקה</span><span>' + esc(station) + '</span></div>' : '') +
         (c.fee ? '<div><span>דמי הזמנה</span><span>' + money(c.fee) + '</span></div>' : '') +
         '<div class="big"><span>סכום משוער</span><span>' + money(c.est) + '</span></div></div>';
-      var body = summary + (payByLink()
+      var avail = (d.creditBalance || 0) + (o && o.status === 'CONFIRMED' ? (o.creditApplied || 0) : 0);
+      var dueNow = r2(Math.max(0, c.max - (o && o.status === 'CONFIRMED' ? (o.chargedAmount || 0) : 0) - avail));
+      var body = summary + (prepay()
+        ? '<div class="note">' + PREPAY_NOTICE + '</div><p>' + (dueNow > 0
+          ? 'לאחר האישור יופיע כפתור לתשלום מאובטח בנדרים פלוס: <b>' + money(dueNow) + '</b>' + (avail > 0 ? ' (אחרי ניכוי זיכוי של ' + money(Math.min(avail, c.max)) + ')' : '') + '.'
+          : '<b>לא נדרש תשלום נוסף</b>' + (avail > 0 ? ' – הסכום מכוסה מהזיכוי ומתשלום קודם.' : '.')) + '</p>'
+        : payByLink()
         ? '<p>ההזמנה תאושר מיד – <b>ללא תשלום כעת</b>. <b>התשלום ייגבה לאחר עדכון המשקלים.</b></p><p class="small muted">לאחר עדכון המשקלים יישלח אליך קישור לתשלום מאובטח בנדרים פלוס, לפי הסכום הסופי.</p>'
         : isNew
         ? '<p>תועבר/י לדף תשלום מאובטח של Cardcom. תיתפס מסגרת אשראי של <b>' + money(c.max) + '</b> – לפי המשקל המרבי של כל קרטון. זו אינה גבייה.</p><p class="small muted">החיוב הסופי ייקבע לפי המשקל בפועל, לאחר הזנת המשקלים. פרטי הכרטיס אינם נשמרים באתר.</p>'
@@ -712,8 +743,14 @@
           if (r.status === 'REDIRECT') {
             redirectModal('מעבר לתשלום מאובטח', 'סכום תפיסת המסגרת: <b>' + money(r.delta || r.maxTotal) + '</b>. ההזמנה תאושר רק לאחר אישור Cardcom.', r.redirectUrl, 'מעבר לדף התשלום של Cardcom');
           } else {
-            toast(r.unchanged ? 'אין שינויים לאישור' : (isNew ? (payByLink() ? 'ההזמנה אושרה! התשלום ייגבה לאחר עדכון המשקלים' : 'ההזמנה אושרה! אישור נשלח לדוא"ל') : 'השינויים אושרו'));
+            toast(r.unchanged ? 'אין שינויים לאישור' : (isNew ? (prepay() ? 'ההזמנה אושרה!' : payByLink() ? 'ההזמנה אושרה! התשלום ייגבה לאחר עדכון המשקלים' : 'ההזמנה אושרה! אישור נשלח לדוא"ל') : 'השינויים אושרו'));
             go('sale', { saleId: d.sale.id });
+            if (prepay() && !r.unchanged && r.order && r.order.payUrl) {
+              openModal('<h2>' + (isNew ? 'ההזמנה אושרה – לתשלום' : 'השינויים אושרו – לתשלום ההפרש') + '</h2><p>לתשלום עכשיו: <b>' + money(r.order.due) + '</b>.</p>' +
+                '<p class="small muted">התשלום מתבצע בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא. אפשר לשלם גם מאוחר יותר מעמוד ההזמנה.</p>' +
+                '<div class="row">' + payButton(r.order, 'primary') + '<button class="btn" id="m-cancel">אחר כך</button></div>');
+              $('m-cancel').onclick = closeModal;
+            }
           }
         }, function (e) { if (e.code === 'PRICES_CHANGED' || e.code === 'CONFIRM_PAUSED') go('sale', { saleId: d.sale.id }); });
       });
@@ -723,9 +760,9 @@
     busy(el, call('shop.discardChanges', { orderId: S.ctx.d.order.id })).then(function () { go('sale', { saleId: S.ctx.d.sale.id }); });
   };
   A.cancelOrder = function (el) {
-    confirmDialog('ביטול ההזמנה', '<p>ההזמנה תבוטל' + (payByLink() ? '' : ' ותפיסת המסגרת בכרטיס תשוחרר') + '. להמשיך?</p>', 'ביטול ההזמנה', true).then(function (yes) {
+    confirmDialog('ביטול ההזמנה', '<p>ההזמנה תבוטל' + (payByLink() ? '' : ' ותפיסת המסגרת בכרטיס תשוחרר') + '. ' + (prepay() ? 'אם שילמת עליה, הסכום יישמר לזכותך וינוכה מההזמנה הבאה. ' : '') + 'להמשיך?</p>', 'ביטול ההזמנה', true).then(function (yes) {
       if (!yes) return;
-      busy(el, call('shop.cancel', { orderId: S.ctx.d.order.id })).then(function () { toast('ההזמנה בוטלה'); go('sale', { saleId: S.ctx.d.sale.id }); });
+      busy(el, call('shop.cancel', { orderId: S.ctx.d.order.id })).then(function (v) { toast(v && v.paymentStatus === 'CREDITED' ? 'ההזמנה בוטלה – הסכום נשמר לזכותך' : 'ההזמנה בוטלה'); go('sale', { saleId: S.ctx.d.sale.id }); });
     });
   };
 
@@ -765,7 +802,9 @@
       }).join('') + '</tbody></table></div>';
     html += '<div class="totals" style="margin-top:12px">' + (o.orderFee ? '<div><span>דמי הזמנה</span><span>' + money(o.orderFee) + '</span></div>' : '') +
       (o.finalAmount != null
-        ? '<div class="big"><span>סכום סופי</span><span>' + money(o.finalAmount) + '</span></div><div><span>' + (payByLink() ? 'שולם' : 'נגבה') + '</span><span>' + money(o.chargedAmount) + '</span></div>'
+        ? '<div class="big"><span>סכום סופי</span><span>' + money(o.finalAmount) + '</span></div><div><span>' + (payByLink() ? 'שולם' : 'נגבה') + '</span><span>' + money(o.chargedAmount) + '</span></div>' +
+          (o.creditApplied > 0 ? '<div><span>זיכוי שנוצל</span><span>' + money(o.creditApplied) + '</span></div>' : '') +
+          (o.creditEarned > 0 ? '<div><span>נשמר לזכותך למכירה הבאה</span><span>' + money(o.creditEarned) + '</span></div>' : '')
         : '<div class="big"><span>סכום משוער כעת</span><span>' + money(w.runningTotal) + '</span></div>' + (payByLink() ? '' : '<div><span>מסגרת שנתפסה</span><span>' + money(o.holdTotal) + '</span></div>')) +
       '</div></div>';
     if (Object.keys(S.ctx.missing).length) {
@@ -774,6 +813,7 @@
     if (w.open) html += '<p><button class="btn primary" data-a="finishWeights">אישור, סיימתי להזין את כל המשקלים</button></p>';
     else {
       html += '<p>' + chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) + '</p>';
+      if (o.creditEarned > 0) html += '<div class="note"><p>המשקל של ההזמנה עודכן. <b>' + money(o.creditEarned) + ' נשמרו לזכותך</b> וינוכו אוטומטית מההזמנה הבאה.</p></div>';
       if (o.payUrl) html += '<div class="note"><p>המשקלים אושרו. נותר לתשלום: <b>' + money(o.due) + '</b>.<br>התשלום מתבצע בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא.</p>' + payButton(o) + '</div>';
       if (o.paymentStatus === 'CHARGE_FAILED') html += '<p><button class="btn danger" ' + navAttr('payupdate', { orderId: o.id }) + '>עדכון אמצעי תשלום</button></p>';
     }
@@ -797,7 +837,11 @@
       renderWeights();
       return toast('לא הוזן משקל ל-' + empty.length + ' קרטונים', true);
     }
-    confirmDialog('אישור משקלים סופי', payByLink()
+    var paidAhead = r2((w.order.chargedAmount || 0) + (w.order.creditApplied || 0));
+    confirmDialog('אישור משקלים סופי', prepay() && paidAhead > 0
+      ? '<p>לאחר האישור לא ניתן יהיה לשנות את המשקלים. הסכום לפי המשקל: <b>' + money(w.runningTotal) + '</b>. ' +
+        (paidAhead > w.runningTotal ? 'כבר שילמת ' + money(paidAhead) + ' – ההפרש (<b>' + money(r2(paidAhead - w.runningTotal)) + '</b>) יישמר לזכותך למכירה הבאה.' : 'נותר לתשלום: <b>' + money(r2(w.runningTotal - paidAhead)) + '</b>.') + '</p>'
+      : payByLink()
       ? '<p>לאחר האישור לא ניתן יהיה לשנות את המשקלים. הסכום לתשלום: <b>' + money(w.runningTotal) + '</b> – יוצג כפתור לתשלום מאובטח, וקישור יישלח גם לדוא"ל.</p>'
       : '<p>לאחר האישור לא ניתן יהיה לשנות את המשקלים, ויבוצע חיוב סופי של <b>' + money(w.runningTotal) +
       '</b>. יתרת המסגרת שלא נוצלה תשוחרר.</p>', payByLink() ? 'אישור המשקלים' : 'אישור וחיוב').then(function (yes) {
@@ -805,7 +849,7 @@
       busy(el, call('weights.finish', { orderId: w.order.id })).then(function (r) {
         S.ctx.w = r; S.ctx.missing = {};
         renderWeights();
-        toast(r.order.paymentStatus === 'CHARGED' ? 'המשקלים אושרו והחיוב בוצע' : (r.order.paymentStatus === 'AWAITING_PAYMENT' ? 'המשקלים אושרו – אפשר לשלם' : r.order.paymentStatusLabel), r.order.paymentStatus === 'CHARGE_FAILED');
+        toast(r.order.creditEarned > 0 ? 'המשקלים אושרו – ההפרש נשמר לזכותך' : r.order.paymentStatus === 'CHARGED' ? 'המשקלים אושרו והחיוב בוצע' : (r.order.paymentStatus === 'AWAITING_PAYMENT' ? 'המשקלים אושרו – אפשר לשלם' : r.order.paymentStatusLabel), r.order.paymentStatus === 'CHARGE_FAILED');
       }, function (e) {
         if (e.code === 'MISSING_WEIGHTS' && e.data) { S.ctx.missing = {}; e.data.missing.forEach(function (m) { S.ctx.missing[m.id] = 1; }); renderWeights(); }
       });
@@ -1000,12 +1044,33 @@
 
   ADMIN.customers = function () {
     return call('admin.customers.list').then(function (list) {
-      return '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>דוא"ל</th><th>טלפון</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
+      S.ctx.customers = list;
+      return '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>דוא"ל</th><th>טלפון</th><th>זיכוי</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
         list.map(function (c) {
-          return '<tr><td>' + esc(c.name) + '</td><td class="ltr">' + esc(c.email) + '</td><td class="ltr">' + esc(c.phone || '') + '</td><td>' + (c.role === 'admin' ? chip('מנהל', 'warn') : 'לקוח') + '</td>' +
+          return '<tr><td>' + esc(c.name) + '</td><td class="ltr">' + esc(c.email) + '</td><td class="ltr">' + esc(c.phone || '') + '</td>' +
+            '<td>' + (c.creditBalance ? '<b>' + money(c.creditBalance) + '</b> ' : '<span class="muted">—</span> ') + '<button class="btn small" data-a="editCredit" data-id="' + esc(c.id) + '">עדכון</button></td>' +
+            '<td>' + (c.role === 'admin' ? chip('מנהל', 'warn') : 'לקוח') + '</td>' +
             '<td class="small">' + (c.hasPassword ? 'סיסמה ' : '') + (c.hasGoogle ? 'Google' : '') + '</td><td class="small">' + esc(c.createdAtText) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     });
+  };
+
+  var CREDIT_KIND_LABELS = { EARNED: 'הפרש משקל', CANCELLED: 'הזמנה ששולמה ובוטלה', APPLIED: 'נוצל בהזמנה', RETURNED: 'ניצול שבוטל', ADJUST: 'תיקון ידני' };
+  A.editCredit = function (el) {
+    var id = el.getAttribute('data-id');
+    var c = (S.ctx.customers || []).filter(function (x) { return x.id === id; })[0] || {};
+    call('admin.customers.credits', { customerId: id }).then(function (h) {
+      var hist = h.rows.length ? '<div class="table-wrap" style="max-height:220px;overflow:auto;margin-top:8px"><table><thead><tr><th>מועד</th><th>סוג</th><th>סכום</th><th>הערה</th></tr></thead><tbody>' +
+        h.rows.map(function (r) {
+          return '<tr><td class="small">' + esc(r.createdAtText) + '</td><td class="small">' + esc(CREDIT_KIND_LABELS[r.kind] || r.kind) + '</td><td class="ltr">' + money(r.amount) + '</td><td class="small">' + esc(r.note || '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<br>אין תנועות זיכוי.';
+      formModal({ title: 'יתרת זיכוי – ' + (c.name || ''), submit: 'שמירה', note: 'יתרה נוכחית: <b>' + money(h.balance) + '</b>. אחרי החזר כספי בנדרים פלוס – קבעו כאן 0. הפעולה נרשמת ביומן.' + hist, fields: [
+        { name: 'balance', label: 'יתרת זיכוי חדשה (₪)', type: 'number', step: '0.01', min: 0, value: h.balance, required: true },
+        { name: 'note', label: 'סיבה (חובה)', required: true }
+      ] }, function (d) {
+        return call('admin.customers.setCredit', { customerId: id, balance: d.balance, note: d.note }).then(reloadAdmin('customers'));
+      });
+    }).catch(fail);
   };
 
   var SETTING_FIELDS = [
@@ -1020,6 +1085,7 @@
     ['quietStartTime', 'תחילת חלון השבת (יום שישי)', 'time'], ['quietEndTime', 'סיום חלון השבת (שבת)', 'time'],
     ['sessionDays', 'משך התחברות (ימים)', 'number'], ['backupKeep', 'מספר גיבויים לשמירה', 'number'],
     ['paymentLinkUrl', 'קישור לדף התשלום בנדרים פלוס (למשל https://nedar.im/…). ריק = סליקת אשראי', 'url'],
+    ['prepayMax', 'גבייה כבר באישור ההזמנה, לפי המשקל המרבי (ההפרש אחרי השקילה נשמר ללקוח כזיכוי למכירה הבאה). כבוי = תשלום אחרי עדכון המשקלים', 'checkbox'],
     ['confirmPauseUntil', 'חסימת אישור הזמנות עד (הלקוחות יכולים רק למלא סל; בסיום תישלח תזכורת לסגירת ההזמנה). ריק = ללא חסימה', 'datetime']
   ];
   ADMIN.settings = function () {
@@ -1357,8 +1423,10 @@
             '<td class="small">' + (c.unit ? 'מחיר קבוע' : esc(c.weightSource || '')) + '</td><td>' + money(c.finalAmount) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
-    if (o.finalAmount != null && o.paymentStatus !== 'CHARGED' && (o.paymentStatus === 'AWAITING_PAYMENT' || payByLink())) {
-      html += '<div class="card"><h2>תשלום בנדרים פלוס</h2><p>יתרה לתשלום: <b>' + money(o.due) + '</b> · מספר הזמנה בשדה «עבור»: <b class="ltr">' + esc(o.orderRef) + '</b></p>' +
+    var prepaying = prepay() && o.status === 'CONFIRMED' && o.finalAmount == null && o.due > 0;
+    if ((o.finalAmount != null && o.paymentStatus !== 'CHARGED' && (o.paymentStatus === 'AWAITING_PAYMENT' || payByLink())) || prepaying) {
+      html += '<div class="card"><h2>' + (prepaying ? 'תשלום מראש בנדרים פלוס (לפי משקל מרבי)' : 'תשלום בנדרים פלוס') + '</h2><p>יתרה לתשלום: <b>' + money(o.due) + '</b>' +
+        (o.creditApplied > 0 ? ' · זיכוי שנוצל: <b>' + money(o.creditApplied) + '</b>' : '') + ' · מספר הזמנה בשדה «עבור»: <b class="ltr">' + esc(o.orderRef) + '</b></p>' +
         (o.payUrl ? '<p class="small"><a href="' + esc(o.payUrl) + '" target="_blank" rel="noopener">קישור התשלום של הלקוח</a> – ניתן להעתיק ולשלוח ללקוח.</p>' : '') +
         '<p class="small muted">לאחר שהתשלום מופיע בממשק נדרים פלוס – סמנו כאן «שולם». בתשלום מלא יישלח ללקוח אישור.</p>' +
         '<button class="btn primary" data-a="markPaid">סימון כשולם…</button></div>';

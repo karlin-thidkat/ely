@@ -14,7 +14,7 @@ var PAYMENT_TYPE_LABELS = {
   HOLD: 'תפיסת מסגרת', HOLD_INCREASE: 'תפיסת מסגרת נוספת', HOLD_RELEASE: 'שחרור מסגרת', TOKEN_UPDATE: 'עדכון אמצעי תשלום',
   CHARGE: 'חיוב סופי (מתוך המסגרת)', CHARGE_EXTRA: 'חיוב נוסף מעבר למסגרת', CHARGE_RETRY: 'חיוב חוזר לאחר עדכון', REFUND: 'זיכוי'
 };
-var PAYMENT_OP_STATUS_LABELS = { PENDING: 'ממתין', SUCCESS: 'הצליח', FAILED: 'נכשל', VOIDED: 'בוטל', EXPIRED: 'פג תוקף' };
+var PAYMENT_OP_STATUS_LABELS = { PENDING: 'ממתין', SUCCESS: 'הצליח', FAILED: 'נכשל', VOIDED: 'בוטל', EXPIRED: 'פג תוקף', CREDITED: 'הועבר לזיכוי' };
 
 var Payments = (function () {
 
@@ -45,7 +45,102 @@ var Payments = (function () {
    * בדף המאובטח של נדרים פלוס, והמנהל מסמן «שולם» לאחר שהתשלום מופיע בנדרים פלוס.
    */
   function linkMode() { return !!String(Settings.get('paymentLinkUrl') || '').trim(); }
-  function dueOf(order) { return Util.money((order.finalAmount || 0) - chargedTotal(order.id)); }
+  /**
+   * גבייה מראש (זמני, בגלל מגבלה בנדרים פלוס): בתשלום בקישור הלקוח משלם כבר באישור ההזמנה לפי המשקל המרבי.
+   * אחרי השקילה: אם שולם יותר מהסכום הסופי – ההפרש נזקף ליתרת זיכוי של הלקוח ומנוכה אוטומטית בהזמנה הבאה.
+   */
+  function prepayMode() { return linkMode() && Settings.get('prepayMax') !== false; }
+  /** הסכום שההזמנה צריכה לכסות: הסכום הסופי אחרי השקילה; לפני כן – בגבייה מראש, הסכום המרבי. */
+  function targetOf(order) {
+    if (order.finalAmount != null) return order.finalAmount;
+    return prepayMode() && order.status === 'CONFIRMED' ? (order.maxTotal || 0) : 0;
+  }
+  /** יתרה לתשלום: היעד פחות מה ששולם ופחות זיכוי שנוצל. לעולם לא שלילי. */
+  function dueOf(order) { return Util.money(Math.max(0, targetOf(order) - chargedTotal(order.id) - (order.creditApplied || 0))); }
+
+  // ---------------- יתרת זיכוי ----------------
+  function creditBalance(customerId) {
+    return Util.money(Util.sum(Db.where('Credits', function (c) { return c.customerId === customerId; }), function (c) { return c.amount; }));
+  }
+  function creditRows(customerId) {
+    return Db.where('Credits', function (c) { return c.customerId === customerId; }).sort(function (a, b) { return b.createdAt - a.createdAt; });
+  }
+  /** תנועת זיכוי. id קבוע (אופציונלי) מונע רישום כפול בהרצה חוזרת. */
+  function addCredit(customerId, amount, kind, order, actor, note, id) {
+    amount = Util.money(amount);
+    if (!amount) return null;
+    if (id && Db.get('Credits', id)) return Db.get('Credits', id);
+    var row = { customerId: customerId, amount: amount, kind: kind, orderId: order ? order.id : '', saleId: order ? order.saleId : '', note: note || '', actorId: actor.id };
+    if (id) row.id = id;
+    row = Db.insert('Credits', row);
+    Audit.log(actor, 'CREDIT_' + kind, 'Customer', customerId,
+      { amount: amount, orderId: row.orderId, balance: creditBalance(customerId), note: note || '' }, null, row.saleId || null);
+    return row;
+  }
+  /**
+   * אחרי אישור/שינוי הזמנה (לפני השקילה): מתאים את הזיכוי שמנוצל בהזמנה לסכום המרבי, וקובע את מצב התשלום.
+   * בגבייה מראש: יתרה לתשלום → «ממתין לתשלום» (עם קישור); אין יתרה → «שולם מראש».
+   */
+  function syncLinkOrder(orderId, actor) {
+    var order = Db.get('Orders', orderId);
+    if (!linkMode() || order.status !== 'CONFIRMED' || order.finalAmount != null) return order;
+    var applied = Util.money(order.creditApplied || 0);
+    var want = 0;
+    if (prepayMode()) {
+      var available = Util.money(creditBalance(order.customerId) + applied);
+      want = Util.money(Math.min(available, Math.max(0, (order.maxTotal || 0) - chargedTotal(order.id))));
+    }
+    var delta = Util.money(want - applied);
+    if (delta > 0) addCredit(order.customerId, -delta, 'APPLIED', order, actor, 'ניצול זיכוי בהזמנה');
+    else if (delta < 0) addCredit(order.customerId, -delta, 'RETURNED', order, actor, 'החזרת זיכוי שלא נוצל (ההזמנה הוקטנה)');
+    Db.update('Orders', order.id, { creditApplied: want });
+    order = Db.get('Orders', order.id);
+    var status = !prepayMode() ? 'PAY_LATER' : (dueOf(order) > 0 ? 'AWAITING_PAYMENT' : 'PREPAID');
+    return Db.update('Orders', order.id, { paymentStatus: status, chargedAmount: chargedTotal(order.id) });
+  }
+  /**
+   * ביטול/מחיקה של הזמנה בתשלום בקישור: הזיכוי שנוצל חוזר ליתרה, ומה ששולם עובר ליתרת הזיכוי
+   * (שורות התשלום מסומנות «הועבר לזיכוי» כדי שלא ייספרו שוב אם ההזמנה תאושר מחדש).
+   */
+  function creditBackOrder(order, actor, reason) {
+    if (!linkMode() && !(order.creditApplied > 0)) return 0;
+    var applied = Util.money(order.creditApplied || 0);
+    if (applied > 0) addCredit(order.customerId, applied, 'RETURNED', order, actor, 'החזרת זיכוי – ' + reason);
+    var paid = Db.where('Payments', function (p) { return p.orderId === order.id && p.status === 'SUCCESS' && CHARGE_TYPES.indexOf(p.type) >= 0; });
+    var total = Util.sum(paid, function (p) { return p.amount; });
+    if (total > 0) {
+      addCredit(order.customerId, total, 'CANCELLED', order, actor, 'תשלום על הזמנה שבוטלה – ' + reason);
+      Db.updateMany('Payments', paid.map(function (p) { return { id: p.id, patch: { status: 'CREDITED', responseText: (p.responseText || '') + ' · הועבר ליתרת זיכוי' } }; }));
+    }
+    Db.update('Orders', order.id, { creditApplied: 0, chargedAmount: 0 });
+    return Util.money(applied + total);
+  }
+  /** המנהל קובע יתרת זיכוי חדשה ללקוח (למשל 0 אחרי החזר כספי בנדרים). נרשמת תנועת תיקון בהפרש. */
+  function setCredit(actor, p) {
+    var c = Db.getOrThrow('Customers', Util.str(p.customerId, 64), 'הלקוח לא נמצא');
+    var target = Util.money(p.balance);
+    Util.assert(isFinite(target) && target >= 0, 'VALIDATION', 'יתרת הזיכוי חייבת להיות 0 או יותר');
+    var note = Util.str(p.note, 300);
+    Util.assert(note, 'VALIDATION', 'יש לכתוב סיבה (למשל: הוחזר כסף בנדרים פלוס)');
+    var delta = Util.money(target - creditBalance(c.id));
+    if (delta) addCredit(c.id, delta, 'ADJUST', null, actor, note);
+    return { customerId: c.id, balance: creditBalance(c.id), rows: creditRows(c.id) };
+  }
+  /** אחרי השקילה: אם שולם (כולל זיכוי) יותר מהסכום הסופי – ההפרש נזקף ליתרת הזיכוי. אחרת – אישור תשלום מלא. */
+  function settleLink(orderId, actor) {
+    var order = Db.get('Orders', orderId);
+    var charged = chargedTotal(order.id);
+    var over = Util.money(charged + (order.creditApplied || 0) - order.finalAmount);
+    if (over > 0) addCredit(order.customerId, over, 'EARNED', order, actor, 'הפרש בין המשקל המרבי למשקל בפועל', 'cre_' + order.id);
+    Db.update('Orders', orderId, { paymentStatus: 'CHARGED', chargedAmount: charged, creditEarned: over > 0 ? over : 0, retryAllowance: 0 });
+    Audit.log(actor, 'FINAL_CHARGE_COMPLETED', 'Order', orderId,
+      { finalAmount: order.finalAmount, charged: charged, creditApplied: order.creditApplied || 0, creditEarned: over > 0 ? over : 0, saleId: order.saleId });
+    var o = Db.get('Orders', orderId), sale = Sales.get(o.saleId);
+    if (over > 0) Notify.creditEarned(o, sale, Util.money(charged + (o.creditApplied || 0)), over, creditBalance(o.customerId));
+    else Notify.chargeReceipt(o, sale, Weights.cartons(orderId));
+    Sales.markDirty(o.saleId);
+    return o;
+  }
   /** מספר הזמנה קצר לזיהוי התשלום בנדרים פלוס (מופיע בשדה «עבור»). */
   function orderRef(order) { return String(order.id).replace(/^[a-z]+_/, '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase(); }
   /** קישור התשלום ללקוח: סכום נעול, תשלום אחד בשקלים, שם וטלפון ממולאים, ומספר ההזמנה בשדה «עבור». */
@@ -66,7 +161,7 @@ var Payments = (function () {
   /** במקום חיוב: העברת ההזמנה ל«ממתין לתשלום» ושליחת קישור לתשלום ללקוח. אידמפוטנטי. */
   function requestPayment(order, actor) {
     var charged = chargedTotal(order.id);
-    if (charged + 0.009 >= order.finalAmount) return settle(order.id, null, actor, false);
+    if (!(dueOf(order) > 0)) return settleLink(order.id, actor);
     if (activeHolds(order.id).length) releaseHolds(order, null, actor, 'PAY_BY_LINK');
     if (order.paymentStatus !== 'AWAITING_PAYMENT') {
       Db.update('Orders', order.id, { paymentStatus: 'AWAITING_PAYMENT', chargedAmount: charged });
@@ -80,7 +175,7 @@ var Payments = (function () {
   /** המנהל מסמן שהתקבל תשלום בנדרים פלוס (מלא או חלקי). */
   function markPaid(actor, p) {
     var order = Db.getOrThrow('Orders', Util.str(p.orderId, 64), 'ההזמנה לא נמצאה');
-    Util.assert(order.status === 'CONFIRMED' && order.finalAmount != null, 'STATE', 'ניתן לסמן תשלום רק לאחר אישור המשקלים');
+    Util.assert(order.status === 'CONFIRMED' && (order.finalAmount != null || prepayMode()), 'STATE', 'ניתן לסמן תשלום רק לאחר אישור המשקלים');
     Util.assert(order.paymentStatus !== 'CHARGED', 'STATE', 'ההזמנה כבר שולמה במלואה');
     var due = dueOf(order);
     var amt = Util.money(p.amount);
@@ -92,9 +187,11 @@ var Payments = (function () {
       transactionId: ref, responseText: 'שולם בנדרים פלוס – סומן ידנית', payload: { manual: true, note: Util.str(p.note, 300) }, actorId: actor.id
     });
     Audit.log(actor, 'PAYMENT_MARKED_PAID', 'Order', order.id, { amount: amt, reference: ref, saleId: order.saleId }, id, order.saleId);
-    var charged = chargedTotal(order.id);
-    if (charged + 0.009 >= order.finalAmount) settle(order.id, null, actor, false);
-    else { Db.update('Orders', order.id, { chargedAmount: charged, paymentStatus: 'AWAITING_PAYMENT' }); Sales.markDirty(order.saleId); }
+    var o = Db.get('Orders', order.id);
+    if (o.finalAmount == null) syncLinkOrder(o.id, actor);            // גבייה מראש, לפני השקילה
+    else if (!(dueOf(o) > 0)) settleLink(o.id, actor);
+    else Db.update('Orders', o.id, { chargedAmount: chargedTotal(o.id), paymentStatus: 'AWAITING_PAYMENT' });
+    Sales.markDirty(order.saleId);
     return Orders.adminView(order.id);
   }
 
@@ -518,6 +615,8 @@ var Payments = (function () {
     releaseHold: releaseHold, releaseHolds: releaseHolds, chargeFinal: chargeFinal, retryAfterUpdate: retryAfterUpdate,
     resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
     listForOrder: listForOrder, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
-    linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid
+    linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid,
+    prepayMode: prepayMode, creditBalance: creditBalance, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
+    creditBackOrder: creditBackOrder, setCredit: setCredit
   };
 })();
