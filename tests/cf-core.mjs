@@ -52,8 +52,8 @@ await test('setup: tables and internal secrets exist; boot works over /api', asy
 });
 
 await test('registration + email goes to the outbox after commit, flushed by the sender', async () => {
-  adminTok = (await ok('auth.register', { name: 'מנהל', email: ADMIN, password: 'Admin1234', phone: '050-1234567' })).token;
-  await ok('auth.register', { name: 'לקוח', email: 'c1@example.test', password: 'Passw0rd1', phone: '050-1234567' });
+  adminTok = (await ok('auth.register', { name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' })).token;
+  await ok('auth.register', { name: 'לקוח בדיקה', email: 'c1@example.test', password: 'Passw0rd1', phone: '050-1234567' });
   await ok('auth.requestReset', { email: 'c1@example.test' });
   await core.tick();
   const pending = db.sql.exec("SELECT COUNT(*) AS n FROM _outbox WHERE status = 'PENDING'").toArray()[0].n;
@@ -193,7 +193,7 @@ await test('mail via Google: Cloudflare → signed request → the real Apps Scr
   const env2 = Object.assign({}, env, { MAIL_PROVIDER: 'google', GAS_RELAY_URL: RELAY, GAS_RELAY_SECRET: SECRET });
   const c2 = new AppCore({ sql: db2.sql, transactionSync: db2.transactionSync, env: env2, fetchImpl: relayFetch, log: () => {} });
   const r2 = async (a, p) => JSON.parse((await c2.post({}, JSON.stringify({ a, p }))).body);
-  await r2('auth.register', { name: 'לקוח', email: 'relay@example.test', password: 'Passw0rd1', phone: '050-1234567' });
+  await r2('auth.register', { name: 'לקוח בדיקה', email: 'relay@example.test', password: 'Passw0rd1', phone: '050-1234567' });
   await r2('auth.requestReset', { email: 'relay@example.test' });
   await c2.tick();
   await c2.flushOutbox();

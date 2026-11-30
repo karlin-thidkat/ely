@@ -20,7 +20,7 @@ const home = await fetch(BASE + '/');
 ok(home.status === 200 && (await home.text()).includes('window.API_URL = "/api"'), 'site served from Cloudflare assets');
 const boot = await api('app.boot');
 ok(boot.ok, 'app.boot (' + boot.clientMs + 'ms total, ' + boot.ms + 'ms server)');
-const admin = await api('auth.register', { name: 'מנהל', email: 'admin@example.test', password: 'Admin1234', phone: '050-1234567' });
+const admin = await api('auth.register', { name: 'מנהל בדיקה', email: 'admin@example.test', password: 'Admin1234', phone: '050-1234567' });
 const adminTok = admin.ok ? admin.data.token : (await must('auth.login', { email: 'admin@example.test', password: 'Admin1234' })).token;
 ok(!!adminTok, 'admin session');
 const cust = (await must('auth.register', { name: 'לקוח ' + stamp, email: 'c-' + stamp + '@example.test', password: 'Passw0rd1', phone: '050-1234567' })).token;

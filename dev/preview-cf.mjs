@@ -5,7 +5,7 @@
  *   PORT=8802 node dev/preview-cf.mjs     → http://localhost:8802/
  *   /mails – תיבת היוצא
  * משתמשי הדגמה (מקומיים בלבד): admin@example.test / Admin1234 , customer@example.test / Demo1234 ,
- *   nophone@example.test / Demo1234 (בלי טלפון)
+ *   nophone@example.test / Demo1234 (בלי טלפון ובלי שם – כמו כניסה ראשונה עם Google)
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -40,9 +40,9 @@ const A = async (action, p, t) => {
 async function seed() {
   const admin = (await A('auth.register', { name: 'מנהל הדגמה', email: 'admin@example.test', password: 'Admin1234', phone: '050-1234567' })).token;
   await A('auth.register', { name: 'לקוח הדגמה', email: 'customer@example.test', password: 'Demo1234', phone: '050-0000000' });
-  // חשבון ותיק בלי טלפון (נרשם לפני שהטלפון הפך לחובה) – לבדיקת החלון החוסם
+  // חשבון ותיק בלי טלפון ובלי שם מלא – לבדיקת החלון החוסם
   const np = (await A('auth.register', { name: 'לקוח בלי טלפון', email: 'nophone@example.test', password: 'Demo1234', phone: '050-0000001' })).user.id;
-  await core.run((app) => { app.Db.update('Customers', np, { phone: '' }); });
+  await core.run((app) => { app.Db.update('Customers', np, { phone: '', name: 'nophone@example.test' }); });
   await A('admin.settings.save', { settings: {
     businessName: 'מכירת עופות', subtitle: 'השחיטה המיוחדת · איגוד רבני קארלין',
     footerText: 'השחיטה המיוחדת שע"י איגוד רבני קארלין · צדקת רבי יוחנן',

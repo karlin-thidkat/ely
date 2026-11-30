@@ -38,6 +38,15 @@ var Auth = (function () {
     return phone;
   }
   function hasPhone(c) { return !!(c && String(c.phone || '').trim()); }
+  /** שם מלא: לפחות שתי מילים (פרטי ומשפחה), ולא כתובת דוא"ל (Google לפעמים לא מחזירה שם). */
+  function isFullName(v) { var s = String(v || '').trim(); return /\S+\s+\S+/.test(s) && s.indexOf('@') < 0; }
+  function requireFullName(v) {
+    var name = Util.str(v, 80);
+    Util.assert(isFullName(name), 'VALIDATION', 'יש להזין שם מלא (שם פרטי ושם משפחה)');
+    return name;
+  }
+  /** פרטים חובה לפני הזמנה: שם מלא וטלפון. */
+  function profileComplete(c) { return !!c && hasPhone(c) && isFullName(c.name); }
 
   function publicUser(c) {
     return c ? { id: c.id, name: c.name, email: c.email, phone: c.phone, role: c.role, hasPassword: !!c.passwordHash, hasGoogle: !!c.googleSub } : null;
@@ -76,7 +85,7 @@ var Auth = (function () {
   function register(p) {
     var email = Util.normEmail(p.email);
     var name = Util.str(p.name, 80);
-    Util.assert(name.length >= 2, 'VALIDATION', 'יש להזין שם מלא');
+    name = requireFullName(name);
     Util.assert(Util.isEmail(email), 'VALIDATION', 'כתובת דוא"ל לא תקינה');
     var phone = requirePhone(p.phone);
     var pw = checkPasswordPolicy(p.password);
@@ -164,7 +173,7 @@ var Auth = (function () {
 
   function updateProfile(user, p) {
     var name = Util.str(p.name, 80);
-    Util.assert(name.length >= 2, 'VALIDATION', 'יש להזין שם מלא');
+    name = requireFullName(name);
     var phone = requirePhone(p.phone);
     var c = Db.update('Customers', user.id, { name: name, phone: phone });
     return publicUser(c);
@@ -254,7 +263,7 @@ var Auth = (function () {
     register: register, login: login, logout: logout, resolve: resolve, requestReset: requestReset,
     resetPassword: resetPassword, updateProfile: updateProfile, publicUser: publicUser,
     googleEnabled: googleEnabled, googleClientId: googleClientId, verifyGoogleIdToken: verifyGoogleIdToken,
-    hasPhone: hasPhone, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
+    hasPhone: hasPhone, profileComplete: profileComplete, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
     _hashPassword: hashPassword
   };
 })();

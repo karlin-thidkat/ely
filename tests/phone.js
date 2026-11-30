@@ -1,6 +1,7 @@
 'use strict';
 /**
- * טלפון חובה: ברישום, בעדכון פרופיל, וחסימת מילוי/אישור הזמנה למשתמש קיים שאין לו טלפון.
+ * שם מלא וטלפון חובה: ברישום, בעדכון פרופיל, וחסימת מילוי/אישור הזמנה למשתמש שחסר לו אחד מהם
+ * (משתמש ותיק בלי טלפון, או כניסה ראשונה עם Google בלי שם מלא).
  *   node tests/phone.js            (Apps Script)
  *   RUNTIME=cf node tests/phone.js (Cloudflare)
  * כל הנתונים סינתטיים (כתובות example.test, מספרים לדוגמה).
@@ -17,7 +18,7 @@ function test(name, fn) {
 }
 const J = (x) => JSON.parse(JSON.stringify(x));
 const ADMIN = 'admin@example.test';
-const g = load({ props: { ENV: 'prod', CARDCOM_MODE: 'off', ADMIN_EMAILS: ADMIN, WEBAPP_URL: 'https://app.test/exec' } });
+const g = load({ props: { ENV: 'prod', CARDCOM_MODE: 'off', ADMIN_EMAILS: ADMIN, WEBAPP_URL: 'https://app.test/exec', GOOGLE_CLIENT_ID: 'test-client' } });
 if (!CF) g.setup();
 const at = (y, m, d, h, mi) => g.Time.fromLocal(y, m, d, h, mi || 0);
 const setNow = (ms) => g.Time.setNow(ms);
@@ -48,6 +49,14 @@ test('register: phone is required and validated', () => {
   ok('auth.register', { name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '+972 50 123 4567' });
 });
 
+test('register: a full name (first and last) is required', () => {
+  const base = { email: 'n1@example.test', password: 'Passw0rd1', phone: '050-1234567' };
+  assert.ok(/שם מלא/.test(fails('auth.register', Object.assign({ name: 'משה' }, base), null, 'VALIDATION').message));
+  fails('auth.register', Object.assign({ name: 'someone@example.test' }, base), null, 'VALIDATION');
+  fails('auth.register', Object.assign({ name: '  ' }, base), null, 'VALIDATION');
+  fails('profile.update', { name: 'משה', phone: '050-1234567' }, c1, 'VALIDATION');
+});
+
 test('profile: phone cannot be removed', () => {
   fails('profile.update', { name: 'לקוח אחד', phone: '' }, c1, 'VALIDATION');
   assert.strictEqual(ok('profile.update', { name: 'לקוח אחד', phone: '052-7654321' }, c1).phone, '052-7654321');
@@ -70,12 +79,31 @@ test('existing customer without a phone: cannot fill or confirm an order until a
   g.Db.update('Customers', c1Id, { phone: '' }); g.Db.reset();
   assert.ok(!ok('app.boot', {}, c1).user.phone, 'the UI sees the missing phone');
   ok('shop.home', {}, c1);                     // reading still works (the page behind the popup)
-  const e = fails('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, c1, 'PHONE_REQUIRED');
+  const e = fails('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, c1, 'PROFILE_INCOMPLETE');
   assert.ok(/טלפון/.test(e.message));
-  fails('shop.confirm', { saleId }, c1, 'PHONE_REQUIRED');
+  fails('shop.confirm', { saleId }, c1, 'PROFILE_INCOMPLETE');
   ok('profile.update', { name: 'לקוח אחד', phone: '050-1234567' }, c1);
   ok('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, c1);
   assert.strictEqual(ok('shop.confirm', { saleId }, c1).order.status, 'CONFIRMED');
+});
+
+test('first Google sign-in without a full name: ordering is blocked until name and phone are filled', () => {
+  ['no-name', 'יוסי'].forEach((kind, i) => {   // Google returned no name (the email is used), or only a first name
+    const email = 'g' + i + '@example.test';
+    const r = g.Util.withLock(() => g.Auth.googleSignIn({ email, name: kind === 'no-name' ? email : kind, sub: 'sub-' + i, emailVerified: true }));
+    const u = ok('app.boot', {}, r.token).user;
+    assert.ok(!u.phone, 'no phone from Google');
+    fails('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token, 'PROFILE_INCOMPLETE');
+    fails('profile.update', { name: u.name, phone: '050-1234567' }, r.token, 'VALIDATION');   // still not a full name
+    ok('profile.update', { name: 'יוסי כהן', phone: '050-1234567' }, r.token);
+    ok('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token);
+  });
+});
+
+test('existing customer with a one-word name (and a phone) is also asked to complete it', () => {
+  const r = ok('auth.register', { name: 'דוד לוי', email: 'old@example.test', password: 'Passw0rd7', phone: '050-1234567' });
+  g.Db.update('Customers', r.user.id, { name: 'דוד' }); g.Db.reset();
+  fails('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token, 'PROFILE_INCOMPLETE');
 });
 
 console.log(results.join('\n'));

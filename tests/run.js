@@ -87,8 +87,8 @@ test('registration, duplicate prevention, login, admin role from ADMIN_EMAILS', 
   c2 = ok('auth.register', { name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '050-1234567' }).token;
   c3 = ok('auth.register', { name: 'לקוח שלוש', email: 'c3@example.test', password: 'Passw0rd3', phone: '050-1234567' }).token;
   c4 = ok('auth.register', { name: 'לקוח ארבע', email: 'c4@example.test', password: 'Passw0rd4', phone: '050-1234567' }).token;
-  fails('auth.register', { name: 'כפול', email: 'C1@Example.test ', password: 'Passw0rd9', phone: '050-1234567' }, null, 'EMAIL_EXISTS');
-  fails('auth.register', { name: 'חלש', email: 'weak@example.test', password: 'short', phone: '050-1234567' }, null, 'VALIDATION');
+  fails('auth.register', { name: 'כפול כפול', email: 'C1@Example.test ', password: 'Passw0rd9', phone: '050-1234567' }, null, 'EMAIL_EXISTS');
+  fails('auth.register', { name: 'חלש מאוד', email: 'weak@example.test', password: 'short', phone: '050-1234567' }, null, 'VALIDATION');
   fails('auth.login', { email: 'c1@example.test', password: 'wrong-pass1' }, null, 'INVALID_LOGIN');
   const l = ok('auth.login', { email: 'c1@example.test', password: 'Passw0rd1' });
   assert.strictEqual(l.user.role, 'customer');
@@ -474,10 +474,10 @@ test('production guard: mock payments are refused in prod, prod terminal refused
 });
 
 test('formula injection is neutralised when writing to Sheets', () => {
-  const t = ok('auth.register', { name: '=HYPERLINK("http://x")', email: 'inj@example.test', password: 'Passw0rd5', phone: '050-1234567' });
+  const t = ok('auth.register', { name: '=HYPERLINK("http://x") בדיקה', email: 'inj@example.test', password: 'Passw0rd5', phone: '050-1234567' });
   const ss = CF ? null : store.spreadsheets[store.props.DB_SPREADSHEET_ID];
   const c = J(g.Db.get('Customers', t.user.id));
-  assert.strictEqual(c.name, '=HYPERLINK("http://x")', 'value round-trips as text');
+  assert.strictEqual(c.name, '=HYPERLINK("http://x") בדיקה', 'value round-trips as text');
   if (!CF) assert.ok(ss.getSheetByName('Customers'));
 });
 
