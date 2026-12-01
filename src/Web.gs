@@ -56,6 +56,7 @@ var Web = (function () {
   function post(e) {
     var p = e.parameter || {};
     if (p.hook === 'mail') return mailRelay(e);
+    if (p.hook === 'nedarim') return nedarimHook(e);
     if (p.hook) return cardcomHook(e);
     if (typeof RETIRED_TO !== 'undefined') {
       // האתר הישן הוחלף – קריאות API מפנות לכתובת החדשה (קיים רק בגרסת Apps Script)
@@ -70,6 +71,22 @@ var Web = (function () {
       : { ok: false, error: { code: 'BAD_REQUEST', message: 'בקשה לא תקינה' } };
     result.ms = Date.now() - t0;   // זמן עיבוד בשרת (לאבחון ביצועים)
     return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  /**
+   * עדכון עסקה מנדרים פלוס (?hook=nedarim). כותרות החתימה מועברות מה-Worker כפרמטרים nts / nsig
+   * (ב-Cloudflare בלבד – מכתובת הבקשה הם נמחקים, ומחליפים אותם הערכים מהכותרות). האימות ב-Payments.nedarimWebhook.
+   */
+  function nedarimHook(e) {
+    var p = e.parameter || {};
+    var res;
+    try { res = Payments.nedarimWebhook((e.postData && e.postData.contents) || '', p.nts, p.nsig); }
+    catch (err) {
+      Util.rethrowControl(err);
+      Alerts.safeRaise('NEDARIM_WEBHOOK', 'שגיאה בעיבוד עדכון מנדרים פלוס: ' + (err && err.message), 'Webhook', '', null);
+      res = { ok: false, reason: 'ERROR' };
+    }
+    return ContentService.createTextOutput(JSON.stringify(res)).setMimeType(ContentService.MimeType.JSON);
   }
 
   /** Webhook מ-Cardcom. מאומת בסוד בכתובת, ותוכן ההודעה לעולם לא נחשב אמין – תמיד מאמתים מול Cardcom. */

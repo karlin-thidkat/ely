@@ -85,7 +85,14 @@ export default {
       if (request.method !== 'POST' && !url.searchParams.get('hook')) return new Response('POST only', { status: 405 });
       const body = request.method === 'POST' ? await request.text() : '';
       if (body.length > 1_000_000) return new Response('too large', { status: 413 });
-      const out = await stub().api(Object.fromEntries(url.searchParams.entries()), body, url.origin);
+      const params = Object.fromEntries(url.searchParams.entries());
+      // עדכון מנדרים פלוס: כותרות החתימה עוברות כפרמטרים (ערכים שהגיעו בכתובת עצמה – נמחקים)
+      delete params.nts; delete params.nsig;
+      if (params.hook === 'nedarim') {
+        params.nts = request.headers.get('x-nedarim-timestamp') || '';
+        params.nsig = request.headers.get('x-nedarim-signature') || '';
+      }
+      const out = await stub().api(params, body, url.origin);
       return new Response(out.body, { headers: Object.assign({ 'Content-Type': out.type }, SECURITY_HEADERS) });
     }
 

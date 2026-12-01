@@ -115,6 +115,95 @@ var Payments = (function () {
     Db.update('Orders', order.id, { creditApplied: 0, chargedAmount: 0 });
     return Util.money(applied + total);
   }
+  /** עדכון מצב ההזמנה אחרי שנרשם תשלום (ידני או אוטומטי). */
+  function afterPayment(orderId, actor) {
+    var o = Db.get('Orders', orderId);
+    Db.update('Orders', o.id, { payStartedAt: 0 });
+    if (o.finalAmount == null) syncLinkOrder(o.id, actor);            // גבייה מראש, לפני השקילה
+    else if (!(dueOf(o) > 0)) settleLink(o.id, actor);
+    else Db.update('Orders', o.id, { chargedAmount: chargedTotal(o.id), paymentStatus: 'AWAITING_PAYMENT' });
+    Sales.markDirty(o.saleId);
+  }
+
+  // ---------------- אישור תשלום אוטומטי מנדרים פלוס (Webhook) ----------------
+  /**
+   * נדרים פלוס שולחת POST על כל עסקה מוצלחת (הגדרות > API > Webhook > «עדכוני עסקאות»), חתום ב-HMAC-SHA256:
+   * X-Nedarim-Timestamp + X-Nedarim-Signature = "v1=" + hex(HMAC(secret, ts + "." + rawBody)).
+   * הסוד נשמר ב-Cloudflare בשם NEDARIM_WEBHOOK_SECRET. ההזמנה מזוהה לפי «הזמנה XXXXXXXX» בשדה ההערות
+   * (נעול בקישור התשלום). עסקה מזוהה נרשמת כתשלום; כל חריגה – התראה למנהל.
+   */
+  function nedarimWebhook(raw, ts, sig) {
+    var secret = String(Config.get('NEDARIM_WEBHOOK_SECRET', '') || '');
+    if (!secret) {
+      Alerts.safeRaise('NEDARIM_WEBHOOK', 'התקבל עדכון מנדרים פלוס, אבל מפתח החתימה לא הוגדר ב-Cloudflare (NEDARIM_WEBHOOK_SECRET) – התשלום לא נרשם אוטומטית. יש לסמן «שולם» ידנית.', 'Webhook', '', null);
+      return { ok: false, reason: 'NOT_CONFIGURED' };
+    }
+    ts = String(ts || ''); sig = String(sig || '').replace(/^v1=/, '').toLowerCase();
+    var fresh = /^\d{9,11}$/.test(ts) && Math.abs(Time.now() / 1000 - Number(ts)) <= 300;
+    if (!fresh || !Util.safeEqual(Util.hmacHex(ts + '.' + raw, secret), sig)) {
+      Alerts.safeRaise('NEDARIM_WEBHOOK', 'עדכון שהתקבל בשם נדרים פלוס נדחה: ' + (fresh ? 'חתימה לא תואמת' : 'חותמת זמן חסרה או ישנה') + '. לא נרשם תשלום.', 'Webhook', '', null);
+      return { ok: false, reason: 'SIGNATURE' };
+    }
+    var j = null;
+    try { j = JSON.parse(raw); } catch (x) { j = null; }
+    if (!j || typeof j !== 'object') return { ok: false, reason: 'BAD_JSON' };
+    if (j.Status === 'Error') return { ok: true, ignored: 'decline' };          // עדכון סירוב
+    var txId = String(j.TransactionId || '').replace(/[^0-9A-Za-z\-]/g, '').slice(0, 40);
+    if (!txId) return { ok: true, ignored: 'no-transaction' };                  // הקמת הוראת קבע וכו'
+    var amount = Util.money(Number(j.Amount));
+    var who = Util.str(j.ClientName, 60), ref = (/הזמנה\s+([A-Z0-9]{4,12})/.exec(String(j.Comments || '')) || [])[1] || '';
+    var info = { transactionId: txId, amount: amount, clientName: who, comments: Util.str(j.Comments, 200), last4: Util.str(j.LastNum, 4) };
+    if (!String(j.Confirmation || '').trim()) {
+      Alerts.safeRaise('NEDARIM_UNMATCHED', 'עסקה זמנית בנדרים פלוס (ללא מספר אישור – טרם חויבה): ' + Util.fmtMoney(amount) + ', ' + who + '. לא נרשם תשלום.', 'NedarimTransaction', txId, info);
+      return { ok: true, ignored: 'temporary' };
+    }
+    if (String(j.Currency || '1') !== '1' || !(amount > 0)) {
+      Alerts.safeRaise('NEDARIM_UNMATCHED', 'תשלום בנדרים פלוס שלא בשקלים או ללא סכום – לא נרשם אוטומטית (' + who + ', עסקה ' + txId + ').', 'NedarimTransaction', txId, info);
+      return { ok: true, ignored: 'currency' };
+    }
+    return Util.withLock(function () { return applyNedarimPayment(txId, amount, ref, info); });
+  }
+  function applyNedarimPayment(txId, amount, ref, info) {
+    var opId = 'ndr_' + txId;
+    if (Db.get('Payments', opId)) return { ok: true, duplicate: true };
+    var order = ref ? Db.first('Orders', function (o) { return orderRef(o) === ref; }) : null;
+    if (!order) {
+      Alerts.raise('NEDARIM_UNMATCHED', 'התקבל תשלום בנדרים פלוס שלא זוהה להזמנה: ' + Util.fmtMoney(amount) + ', ' + info.clientName +
+        ' (עסקה ' + txId + '). יש לבדוק ולסמן ידנית.', 'NedarimTransaction', txId, info);
+      return { ok: true, matched: false };
+    }
+    var sys = { id: 'nedarim', role: 'system' };
+    var dueBefore = order.status === 'CONFIRMED' ? dueOf(order) : 0;
+    Db.insert('Payments', {
+      id: opId, orderId: order.id, customerId: order.customerId, saleId: order.saleId, type: 'CHARGE', amount: amount, status: 'SUCCESS',
+      transactionId: txId, responseText: 'שולם בנדרים פלוס – אושר אוטומטית', payload: { auto: true, last4: info.last4 }, actorId: sys.id
+    });
+    Audit.log(sys, 'PAYMENT_RECEIVED_AUTO', 'Order', order.id, { amount: amount, transactionId: txId, due: dueBefore, saleId: order.saleId }, opId, order.saleId);
+    if (order.status !== 'CONFIRMED') {
+      // תשלום על הזמנה שבוטלה – כל הסכום נשמר ללקוח כזיכוי
+      creditBackOrder(Db.get('Orders', order.id), sys, 'תשלום שהתקבל אחרי ביטול ההזמנה');
+      Alerts.raise('NEDARIM_OVERPAID', 'התקבל תשלום של ' + Util.fmtMoney(amount) + ' על הזמנה שבוטלה (' + order.customerName + '). הסכום נשמר ללקוח כזיכוי.', 'Order', order.id, info, order.saleId);
+      return { ok: true, matched: true, orderId: order.id, credited: true };
+    }
+    if (amount > dueBefore + 0.009) {
+      Alerts.raise('NEDARIM_OVERPAID', 'תשלום עודף בנדרים פלוס: ' + order.customerName + ' שילם/ה ' + Util.fmtMoney(amount) + ' כשהיתרה לתשלום הייתה ' +
+        Util.fmtMoney(dueBefore) + '. ההפרש יישמר ללקוח כזיכוי (אפשר גם להחזיר בנדרים ולאפס את הזיכוי).', 'Order', order.id, info, order.saleId);
+    }
+    afterPayment(order.id, sys);
+    return { ok: true, matched: true, orderId: order.id };
+  }
+
+  /** הלקוח לחץ על «לתשלום»: עד 30 דקות (או עד שהתשלום נקלט) מוצגת הודעה במקום הכפתור, כדי שלא ישלם פעמיים. */
+  function payStarted(user, p) {
+    var order = Orders.getOwned(user, Util.str(p.orderId, 64));
+    if (order.paymentStatus === 'AWAITING_PAYMENT') Db.update('Orders', order.id, { payStartedAt: Time.now(), payStartedDue: dueOf(order) });
+    return { ok: true };
+  }
+  function payPending(order) {
+    return order.paymentStatus === 'AWAITING_PAYMENT' && order.payStartedAt > Time.now() - 30 * 60000 &&
+      Math.abs((order.payStartedDue || 0) - dueOf(order)) < 0.01;
+  }
+
   /** המנהל קובע יתרת זיכוי חדשה ללקוח (למשל 0 אחרי החזר כספי בנדרים). נרשמת תנועת תיקון בהפרש. */
   function setCredit(actor, p) {
     var c = Db.getOrThrow('Customers', Util.str(p.customerId, 64), 'הלקוח לא נמצא');
@@ -130,13 +219,18 @@ var Payments = (function () {
   function settleLink(orderId, actor) {
     var order = Db.get('Orders', orderId);
     var charged = chargedTotal(order.id);
-    var over = Util.money(charged + (order.creditApplied || 0) - order.finalAmount);
-    if (over > 0) addCredit(order.customerId, over, 'EARNED', order, actor, 'הפרש בין המשקל המרבי למשקל בפועל', 'cre_' + order.id);
-    Db.update('Orders', orderId, { paymentStatus: 'CHARGED', chargedAmount: charged, creditEarned: over > 0 ? over : 0, retryAllowance: 0 });
+    var over = Math.max(0, Util.money(charged + (order.creditApplied || 0) - order.finalAmount));
+    // תוספת לזיכוי ביחס למה שכבר נזקף (למשל תשלום כפול שהגיע אחרי הסגירה). המזהה תלוי בסכום המצטבר → אידמפוטנטי.
+    var add = Util.money(over - (order.creditEarned || 0));
+    if (add > 0) addCredit(order.customerId, add, 'EARNED', order, actor,
+      (order.creditEarned > 0 ? 'תשלום עודף על הזמנה שכבר הושלמה' : 'הפרש בין המשקל המרבי למשקל בפועל'), 'cre_' + order.id + '_' + Math.round(over * 100));
+    var wasCharged = order.paymentStatus === 'CHARGED';
+    Db.update('Orders', orderId, { paymentStatus: 'CHARGED', chargedAmount: charged, creditEarned: over, retryAllowance: 0 });
+    if (wasCharged && !(add > 0)) return Db.get('Orders', orderId);
     Audit.log(actor, 'FINAL_CHARGE_COMPLETED', 'Order', orderId,
-      { finalAmount: order.finalAmount, charged: charged, creditApplied: order.creditApplied || 0, creditEarned: over > 0 ? over : 0, saleId: order.saleId });
+      { finalAmount: order.finalAmount, charged: charged, creditApplied: order.creditApplied || 0, creditEarned: over, saleId: order.saleId });
     var o = Db.get('Orders', orderId), sale = Sales.get(o.saleId);
-    if (over > 0) Notify.creditEarned(o, sale, Util.money(charged + (o.creditApplied || 0)), over, creditBalance(o.customerId));
+    if (add > 0) Notify.creditEarned(o, sale, Util.money(charged + (o.creditApplied || 0)), add, creditBalance(o.customerId));
     else Notify.chargeReceipt(o, sale, Weights.cartons(orderId));
     Sales.markDirty(o.saleId);
     return o;
@@ -153,6 +247,9 @@ var Payments = (function () {
     var q = [
       ['Amount', String(due)], ['AmountLock', '1'], ['ClientName', c.name || ''], ['Phone', c.phone || ''],
       ['comment', 'הזמנה ' + orderRef(order) + (sale.name ? ' – ' + sale.name : '')],
+      // מספר ההזמנה בשדה ההערות, נעול – כך התשלום מזוהה אוטומטית בעדכון מנדרים (Webhook)
+      ['Avour', 'הזמנה ' + orderRef(order)], ['AvourLock', '1'],
+      ['Redirect', Config.appLink('sale', { sale: order.saleId })],
       ['OnlyShekel', '1'], ['OnlyNormal', '1'], ['PaymentLock', '1'], ['HideParameters', '1']
     ].filter(function (kv) { return kv[1] !== ''; })
       .map(function (kv) { return kv[0] + '=' + encodeURIComponent(kv[1]); }).join('&');
@@ -187,11 +284,7 @@ var Payments = (function () {
       transactionId: ref, responseText: 'שולם בנדרים פלוס – סומן ידנית', payload: { manual: true, note: Util.str(p.note, 300) }, actorId: actor.id
     });
     Audit.log(actor, 'PAYMENT_MARKED_PAID', 'Order', order.id, { amount: amt, reference: ref, saleId: order.saleId }, id, order.saleId);
-    var o = Db.get('Orders', order.id);
-    if (o.finalAmount == null) syncLinkOrder(o.id, actor);            // גבייה מראש, לפני השקילה
-    else if (!(dueOf(o) > 0)) settleLink(o.id, actor);
-    else Db.update('Orders', o.id, { chargedAmount: chargedTotal(o.id), paymentStatus: 'AWAITING_PAYMENT' });
-    Sales.markDirty(order.saleId);
+    afterPayment(order.id, actor);
     return Orders.adminView(order.id);
   }
 
@@ -617,6 +710,6 @@ var Payments = (function () {
     listForOrder: listForOrder, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
     linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid,
     prepayMode: prepayMode, creditBalance: creditBalance, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
-    creditBackOrder: creditBackOrder, setCredit: setCredit
+    creditBackOrder: creditBackOrder, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending
   };
 })();

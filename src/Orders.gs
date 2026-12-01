@@ -30,6 +30,29 @@ var Orders = (function () {
     return o;
   }
 
+  /**
+   * אחרי שנרשם תשלום (גבייה מראש, לפני השקילה) הלקוח יכול רק להוסיף: לא להפחית כמויות ולא לבטל.
+   * שינוי אחר – דרך המנהל.
+   */
+  function paidLock(order) {
+    return !!order && order.status === 'CONFIRMED' && order.finalAmount == null && Payments.linkMode() && Payments.chargedTotal(order.id) > 0;
+  }
+  var PAID_LOCK_MSG = 'ההזמנה כבר שולמה – אפשר רק להוסיף מוצרים. להפחתה או לביטול יש לפנות אלינו.';
+  function assertOnlyAdds(order, items) {
+    if (!paidLock(order)) return;
+    var want = {};
+    items.forEach(function (i) { want[i.saleProductId] = i.qty; });
+    (order.items || []).forEach(function (i) {
+      Util.assert((want[i.saleProductId] || 0) >= i.qty, 'PAID_LOCKED', PAID_LOCK_MSG);
+    });
+  }
+  /** תשלומים שנקלטו (לתצוגה ללקוח – «התשלום התקבל»). */
+  function paymentsSummary(order) {
+    var list = Db.where('Payments', function (p) { return p.orderId === order.id && p.status === 'SUCCESS' && CHARGE_TYPES.indexOf(p.type) >= 0; })
+      .sort(function (a, b) { return a.createdAt - b.createdAt; });
+    return list.map(function (p) { return { amount: p.amount, atText: Time.fmt(p.createdAt) }; });
+  }
+
   function normalizeItems(items) {
     var m = {}, order = [];
     (Array.isArray(items) ? items : []).forEach(function (it) {
@@ -123,6 +146,7 @@ var Orders = (function () {
       due: (order.finalAmount != null || (isConfirmed && Payments.prepayMode())) ? Payments.dueOf(order) : null,
       payUrl: order.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(order) : '',
       creditApplied: order.creditApplied || 0, creditEarned: order.creditEarned || 0,
+      payPending: Payments.payPending(order), paidLock: paidLock(order), paid: paymentsSummary(order),
       orderRef: Payments.orderRef(order)
     };
   }
@@ -136,6 +160,7 @@ var Orders = (function () {
     if (stationId) Util.assert(validStation(sale.id, stationId), 'VALIDATION', 'תחנת חלוקה לא תקינה');
     var order = forCustomerSale(sale.id, user.id);
     validateItems(sale, items, order && order.status === 'CONFIRMED' ? order.items : [], cat, false);
+    if (order) assertOnlyAdds(order, items);
     if (!order) {
       order = Db.insert('Orders', {
         saleId: sale.id, customerId: user.id, customerName: user.name, status: 'DRAFT', items: [], draftItems: items,
@@ -184,6 +209,7 @@ var Orders = (function () {
     Util.assert(items.length, 'VALIDATION', order.status === 'CONFIRMED' ? 'להסרת כל הפריטים יש להשתמש בביטול הזמנה' : 'הסל ריק');
     Util.assert(validStation(sale.id, stationId), 'VALIDATION', 'יש לבחור תחנת חלוקה');
     validateItems(sale, items, order.status === 'CONFIRMED' ? order.items : [], cat, false);
+    assertOnlyAdds(order, items);
     var c = calc(sale, items, cat);
     var actor = { id: user.id, role: user.role };
 
@@ -322,6 +348,7 @@ var Orders = (function () {
     var order = getOwned(user, p.orderId);
     var sale = Sales.getOrThrow(order.saleId);
     Util.assert(Sales.phase(sale) === 'open', 'SALE_CLOSED', 'המכירה נסגרה – לא ניתן לבטל את ההזמנה');
+    Util.assert(!paidLock(order), 'PAID_LOCKED', PAID_LOCK_MSG);
     if (order.status === 'CONFIRMED') doCancel(order, sale, { id: user.id, role: user.role }, 'CUSTOMER');
     else if (order.status === 'DRAFT') Db.update('Orders', order.id, { status: 'CANCELLED', draftItems: null, pendingOpId: '' });
     return view(Db.get('Orders', order.id), sale);
@@ -471,7 +498,7 @@ var Orders = (function () {
   }
 
   return {
-    catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
+    paymentsSummary: paymentsSummary, catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
     saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
     adminUpdate: adminUpdate, adminCancel: adminCancel, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
     customerHome: customerHome, customerSale: customerSale, syncCartons: syncCartons

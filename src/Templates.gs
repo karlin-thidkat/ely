@@ -219,7 +219,7 @@ var Notify = (function () {
     },
     creditEarned: function (order, sale, paid, credit, balance) {
       var c = customer(order.customerId); if (!c) return;
-      Email.enqueue('CREDIT_EARNED', c.email, Templates.creditEarned(c, sale, order, paid, credit, balance), { dedupeKey: 'credit:' + order.id, sendNow: true });
+      Email.enqueue('CREDIT_EARNED', c.email, Templates.creditEarned(c, sale, order, paid, credit, balance), { dedupeKey: 'credit:' + order.id + ':' + Math.round((order.creditEarned || credit) * 100), sendNow: true });
     },
     /** מצרף שינויי מחיר רצופים להודעה אחת (המתנה של 10 דקות). */
     priceChanged: function (sale, productIds) {

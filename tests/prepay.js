@@ -87,9 +87,10 @@ test('admin marks paid before weighing → «paid in advance»; adding a carton 
   fails('admin.payments.markPaid', { orderId: o1, amount: 401 }, admin, 'VALIDATION');
   v = ok('admin.payments.markPaid', { orderId: o1, amount: 400 }, admin);
   assert.strictEqual(v.paymentStatus, 'PREPAID');
-  // reducing after payment: nothing to pay; the difference is settled after weighing
-  ok('shop.saveDraft', { saleId: sale1, items: items(p1, 2), stationId: st1 }, c1);
-  o = ok('shop.confirm', { saleId: sale1 }, c1).order;
+  // after payment the customer can only add; the admin reduces → nothing to pay, the difference is settled after weighing
+  fails('shop.saveDraft', { saleId: sale1, items: items(p1, 2), stationId: st1 }, c1, 'PAID_LOCKED');
+  ok('admin.orders.update', { orderId: o1, items: items(p1, 2) }, admin);
+  o = order(c1, sale1);
   assert.strictEqual(o.paymentStatus, 'PREPAID'); assert.strictEqual(o.due, 0);
   assert.strictEqual(credit(c1), 0, 'no credit before weighing');
 });
@@ -98,8 +99,9 @@ test('cancelling a paid order moves the payment to credit; re-confirming uses th
   o3 = ok('shop.saveDraft', { saleId: sale1, items: items(p1, 1), stationId: st1 }, c3).id;
   ok('shop.confirm', { saleId: sale1 }, c3);
   ok('admin.payments.markPaid', { orderId: o3, amount: 415 }, admin);
-  const cancelled = ok('shop.cancel', { orderId: o3 }, c3);
-  assert.strictEqual(cancelled.paymentStatus, 'CREDITED');
+  fails('shop.cancel', { orderId: o3 }, c3, 'PAID_LOCKED');   // paid → only the admin can cancel
+  ok('admin.orders.cancel', { orderId: o3 }, admin);
+  assert.strictEqual(order(c3, sale1).paymentStatus, 'CREDITED');
   assert.strictEqual(credit(c3), 415);
   assert.ok(rows('Payments').filter((p) => p.orderId === o3).every((p) => p.status === 'CREDITED'), 'payment rows are not counted again');
   assert.ok(queued('ORDER_CANCELLED', 'c3@example.test')[0].html.includes('נשמרו לזכותך'));

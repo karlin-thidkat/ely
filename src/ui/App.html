@@ -153,15 +153,59 @@
   function prepayStatus(o) {
     if (!o || o.status !== 'CONFIRMED' || o.finalAmount != null) return '';
     var credit = o.creditApplied > 0 ? '<br>זיכוי מהזמנה קודמת: <b>' + money(o.creditApplied) + '</b>' : '';
-    if (o.payUrl) return '<div class="note"><p>' + PREPAY_NOTICE + '</p><p>לתשלום עכשיו: <b>' + money(o.due) + '</b>' + credit +
+    if (o.payUrl) return paidNote(o) + '<div class="note"><p>' + PREPAY_NOTICE + '</p><p>לתשלום ' + ((o.paid || []).length ? 'ההפרש' : 'עכשיו') + ': <b>' + money(o.due) + '</b>' + credit +
       '<br><span class="small">התשלום בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא.</span></p>' + payButton(o) + '</div>';
-    if (o.paymentStatus === 'PREPAID') return '<p class="note small">✓ <b>שולם מראש לפי המשקל המרבי.</b>' + credit + '<br>' + PREPAY_SHORT + '</p>';
+    if (o.paymentStatus === 'PREPAID') return paidNote(o) + '<p class="note small">' + (credit ? credit.slice(4) + '<br>' : '') + PREPAY_SHORT + '</p>';
     return '';
   }
   /** כפתור לתשלום בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). */
   function payButton(o, cls) {
     if (!o || !o.payUrl) return '';
-    return '<a class="btn ' + (cls || 'gold') + '" href="' + esc(o.payUrl) + '" target="_blank" rel="noopener">לתשלום מאובטח · ' + money(o.due) + '</a>';
+    if (o.payPending && !(S.payRetry && S.payRetry[o.id])) {
+      return '<div class="note small" role="status">⏳ <b>התשלום בבדיקה.</b> אם שילמת – אין צורך לשלם שוב; ההזמנה תתעדכן כאן אוטומטית תוך דקות. ' +
+        '<a href="#" data-a="payRetry" data-id="' + esc(o.id) + '">לא השלמתי את התשלום</a></div>';
+    }
+    return '<a class="btn ' + (cls || 'gold') + '" href="' + esc(o.payUrl) + '" target="_blank" rel="noopener" data-pay="' + esc(o.id) + '">לתשלום מאובטח · ' + money(o.due) + '</a>';
+  }
+  /** «התשלום התקבל» – מוצג באתר (לא רק במייל) לכל תשלום שנקלט. */
+  function paidNote(o) {
+    var list = (o && o.paid) || [];
+    if (!list.length) return '';
+    var total = r2(list.reduce(function (t, p) { return t + p.amount; }, 0));
+    return '<div class="note" style="border-color:var(--ok);margin:10px 0" role="status">✓ <b>התשלום התקבל' + (list.length > 1 ? ' – סה"כ ' + money(total) : ': ' + money(total)) + '</b>' +
+      (list.length > 1 ? '<br><span class="small">' + list.map(function (p) { return money(p.amount) + ' (' + esc(p.atText) + ')'; }).join(' · ') + '</span>' : ' <span class="small muted">(' + esc(list[0].atText) + ')</span>') + '</div>';
+  }
+  // לחיצה על «לתשלום»: הקישור נפתח בלשונית חדשה, וכאן הכפתור מוחלף בהודעה «התשלום בבדיקה» (גם במכשירים אחרים)
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[data-pay]');
+    if (!a) return;
+    var id = a.getAttribute('data-pay');
+    if (S.payRetry) delete S.payRetry[id];
+    call('shop.payStarted', { orderId: id }).catch(function () {}).then(function () {
+      if (!$('modal').classList.contains('hidden')) closeModal();
+      go(S.view, S.params);
+    });
+  });
+  A.payRetry = function (el) { (S.payRetry = S.payRetry || {})[el.getAttribute('data-id')] = 1; go(S.view, S.params); };
+  /**
+   * בזמן «התשלום בבדיקה» הדף בודק כל 8 שניות (עד 15 דקות) אם התשלום נקלט, ומתעדכן בלי רענון.
+   * fetch מחזיר את ההזמנה העדכנית.
+   */
+  function watchPayment(o, fetch) {
+    clearTimeout(S.payTimer);
+    if (!o || !o.payPending) { S.payWatchStart = 0; return; }
+    if (!S.payWatchStart) S.payWatchStart = Date.now();
+    if (Date.now() - S.payWatchStart > 15 * 60000) return;
+    var nav = S.navId, view = S.view, params = S.params, before = (o.paid || []).length;
+    S.payTimer = setTimeout(function () {
+      if (S.navId !== nav) return;
+      fetch().then(function (no) {
+        if (S.navId !== nav || !no) return;
+        if ((no.paid || []).length !== before || no.paymentStatus !== o.paymentStatus) {
+          S.payWatchStart = 0; vcClear(); toast('✓ התשלום התקבל – תודה!'); go(view, params);
+        } else watchPayment(no, fetch);
+      }, function () { watchPayment(o, fetch); });
+    }, 8000);
   }
   /** מוצר ביחידות במחיר קבוע (ללא קרטון וללא שקילה). */
   function isUnit(p) { return !!p && (p.soldBy === 'UNIT' || p.unit === true); }
@@ -512,6 +556,10 @@
     hero += '</div>' + (window.LOGO_URL ? '<img class="hero-seal" src="' + esc(window.LOGO_URL) + '" alt="">' : '') + '</section>';
     hero += creditNote(d.creditBalance);
     if (!d.sales.length) return setMain(hero);
+    var pendingSale = d.sales.filter(function (s) { return s.myOrder && s.myOrder.payPending; })[0];
+    if (pendingSale) watchPayment(pendingSale.myOrder, function () {
+      return call('shop.home').then(function (h) { var x = h.sales.filter(function (s) { return s.id === pendingSale.id; })[0]; return x && x.myOrder; });
+    });
     var html = hero + '<h2 class="sec">המכירות שלי</h2><div class="grid">' + d.sales.map(function (s) {
       var o = s.myOrder;
       var meta = '<div class="meta">' +
@@ -531,6 +579,7 @@
           (o.paymentStatus === 'CHARGE_FAILED' || o.paymentStatus === 'AWAITING_PAYMENT' || o.paymentStatus === 'PREPAID' ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</div>';
         if (o.status === 'CONFIRMED') st += '<div class="small">' + countText(o.confirmed) + ' · סכום משוער <b>' + money(o.confirmed.estTotal) + '</b>' +
           (o.finalAmount != null ? ' · סכום סופי <b>' + money(o.finalAmount) + '</b>' : '') + '</div>';
+        if ((o.paid || []).length) st += '<div class="small" style="color:var(--ok);margin-top:4px">✓ <b>התשלום התקבל: ' + money(r2(o.paid.reduce(function (t, p) { return t + p.amount; }, 0))) + '</b></div>';
         st += orderSteps(s, o);
       }
       return '<div class="card scard"><div class="row space"><h3>' + esc(s.name) + '</h3>' + phaseChip(s) + '</div>' + meta + st +
@@ -566,8 +615,16 @@
     var fee = cartons + units ? Number(d.sale.orderFee) || 0 : 0;
     return { est: r2(est + fee), max: r2(max + fee), fee: fee, cartons: cartons, units: units, count: cartons + units };
   }
+  /** אחרי תשלום: הכמות המינימלית למוצר = הכמות שאושרה (אפשר רק להוסיף). */
+  function minQty(id) {
+    var o = S.ctx.d && S.ctx.d.order;
+    if (!o || !o.paidLock) return 0;
+    var it = (o.confirmedItems || []).filter(function (i) { return i.saleProductId === id; })[0];
+    return it ? it.qty : 0;
+  }
   function renderSale() {
     var d = S.ctx.d, s = d.sale, o = d.order;
+    if (o && o.payPending) watchPayment(o, function () { return call('shop.sale', { saleId: s.id }).then(function (x) { return x.order; }); });
     var editable = s.phase === 'open';
     var cd = editable ? countdown(s.closeAt) : '';
     var html = '<section class="page-head"><div>' + (appInfo().subtitle ? '<div class="hero-kicker" style="color:var(--copper)">' + esc(appInfo().subtitle) + '</div>' : '') +
@@ -630,7 +687,8 @@
     } else {
       html += '<button class="btn primary" data-a="confirmOrder"' + (o.hasPendingChanges && !paused ? '' : ' disabled') + '>אישור שינויים</button>' +
         (o.hasPendingChanges ? '<button class="btn" data-a="discardChanges">ביטול השינויים</button>' : '') +
-        '<button class="btn danger right" data-a="cancelOrder">ביטול ההזמנה</button>';
+        (o.paidLock ? '<span class="small muted right">ההזמנה שולמה – אפשר רק להוסיף מוצרים. להפחתה או לביטול יש לפנות אלינו.</span>'
+          : '<button class="btn danger right" data-a="cancelOrder">ביטול ההזמנה</button>');
     }
     html += '</div></div>';
     html += '<div class="cartbar"><div class="in"><div><div class="small muted">' + countText(c) + ' · סכום משוער</div>' +
@@ -662,7 +720,7 @@
       (!p.active ? '<br><span style="color:var(--bad)">לא זמין להזמנה חדשה</span>' : '') + '</div>' +
       '<div class="pcard-qty"><button class="round plus" data-a="qty" data-id="' + p.id + '" data-d="1" aria-label="הוספת ' + what + ' ' + esc(p.name) + '"' + (!p.active || q >= max ? ' disabled' : '') + '>+</button>' +
       '<span class="qty"><input type="number" min="0" max="' + max + '" value="' + q + '" data-ch="qty" data-id="' + p.id + '" aria-label="כמות ' + (unit ? 'יחידות' : 'קרטונים') + ' ' + esc(p.name) + '"> ' + (unit ? 'יח׳' : 'קרטון') + '</span>' +
-      '<button class="round minus" data-a="qty" data-id="' + p.id + '" data-d="-1" aria-label="הפחתת ' + what + ' ' + esc(p.name) + '"' + (q ? '' : ' disabled') + '>−</button></div></div>';
+      '<button class="round minus" data-a="qty" data-id="' + p.id + '" data-d="-1" aria-label="הפחתת ' + what + ' ' + esc(p.name) + '"' + (q > minQty(p.id) ? '' : ' disabled') + '>−</button></div></div>';
   }
   function linesTable(lines) {
     if (!lines || !lines.length) return '<p class="muted">אין פריטים</p>';
@@ -680,7 +738,9 @@
   function setQty(id, q) {
     S.ctx.touched = true;
     var max = S.ctx.d.maxCartonsPerProduct;
-    q = Math.max(0, Math.min(max, Math.floor(Number(q) || 0)));
+    var min = minQty(id);
+    if ((Math.floor(Number(q) || 0)) < min) toast('ההזמנה כבר שולמה – אפשר רק להוסיף. להפחתה יש לפנות אלינו.', true);
+    q = Math.max(min, Math.min(max, Math.floor(Number(q) || 0)));
     S.ctx.cart[id] = q;
     renderSale();
     scheduleSave();
@@ -812,7 +872,8 @@
     }
     if (w.open) html += '<p><button class="btn primary" data-a="finishWeights">אישור, סיימתי להזין את כל המשקלים</button></p>';
     else {
-      html += '<p>' + chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) + '</p>';
+      html += '<p>' + chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) + '</p>' + paidNote(o);
+      if (o.payPending) watchPayment(o, function () { return call('weights.get', { orderId: o.id }).then(function (x) { return x.order; }); });
       if (o.creditEarned > 0) html += '<div class="note"><p>המשקל של ההזמנה עודכן. <b>' + money(o.creditEarned) + ' נשמרו לזכותך</b> וינוכו אוטומטית מההזמנה הבאה.</p></div>';
       if (o.payUrl) html += '<div class="note"><p>המשקלים אושרו. נותר לתשלום: <b>' + money(o.due) + '</b>.<br>התשלום מתבצע בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא.</p>' + payButton(o) + '</div>';
       if (o.paymentStatus === 'CHARGE_FAILED') html += '<p><button class="btn danger" ' + navAttr('payupdate', { orderId: o.id }) + '>עדכון אמצעי תשלום</button></p>';

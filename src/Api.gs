@@ -64,6 +64,7 @@ var Api = (function () {
   route('shop.discardChanges', 'customer', true, function (ctx, p) { return Orders.discardChanges(ctx.user, p); });
   route('shop.confirm', 'customer', true, function (ctx, p) { return Orders.confirm(ctx.user, p); });
   route('shop.cancel', 'customer', true, function (ctx, p) { return Orders.cancel(ctx.user, p); });
+  route('shop.payStarted', 'customer', true, function (ctx, p) { return Payments.payStarted(ctx.user, p); });
   route('weights.get', 'customer', false, function (ctx, p) { return Weights.get(ctx.user, p); });
   route('weights.save', 'customer', true, function (ctx, p) { return Weights.save(ctx.user, p); });
   route('weights.finish', 'customer', true, function (ctx, p) { return Weights.finish(ctx.user, p); });
