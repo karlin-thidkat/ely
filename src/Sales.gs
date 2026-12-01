@@ -298,6 +298,24 @@ var Sales = (function () {
   }
 
   /**
+   * הארכת ההזמנות (מנהל): מכירה שנסגרה להזמנות – וטבלאות המשקלים טרם נפתחו – חוזרת להיות פתוחה עד המועד החדש.
+   * הזמנות וטיוטות נשמרות כמות שהן; לקוחות יכולים שוב להזמין, לערוך ולאשר. תזכורת הסגירה לא נשלחת שוב.
+   */
+  function reopen(actor, saleId, p) {
+    var s = getOrThrow(saleId);
+    Util.assert(['SCHEDULED', 'OPEN', 'CLOSED'].indexOf(s.status) >= 0 && phase(s) === 'closed', 'LOCKED',
+      'ניתן להאריך רק מכירה שנסגרה להזמנות ועוד לא נפתחו בה טבלאות המשקלים');
+    var closeAt = Time.fromInput(p && p.closeAt);
+    Util.assert(closeAt && closeAt > Time.now() + 60000, 'VALIDATION', 'מועד הסגירה החדש חייב להיות בעתיד');
+    validateDates(s.openAt, closeAt);
+    var out = Db.update('Sales', s.id, {
+      status: 'OPEN', closeAt: closeAt, closedAt: 0, closedBy: '', weightsOpenAt: 0, closingReminderDone: true, reportDirty: true
+    });
+    Audit.log(actor, 'SALE_REOPENED', 'Sale', s.id, { previousCloseAt: s.closeAt, closedAt: s.closedAt || null, closeAt: closeAt }, null, s.id);
+    return out;
+  }
+
+  /**
    * פתיחת טבלאות המשקלים לכל ההזמנות המאושרות בבת אחת.
    * נפתח אוטומטית ביום שאחרי הסגירה; המנהל יכול גם לפתוח מוקדם.
    * התזכורת (היום השלישי) וחיוב ברירת המחדל (היום הרביעי) נספרים ממועד הפתיחה.
@@ -385,7 +403,7 @@ var Sales = (function () {
   return {
     get: get, getOrThrow: getOrThrow, phase: phase, beforeOpen: beforeOpen, cartonTypes: cartonTypes, products: products,
     stations: stations, create: create, update: update, saveCartonType: saveCartonType, saveProduct: saveProduct,
-    addFromCatalog: addFromCatalog, reloadFromCatalog: reloadFromCatalog, deleteProduct: deleteProduct, saveStation: saveStation, publish: publish, openNow: openNow, close: close,
+    addFromCatalog: addFromCatalog, reloadFromCatalog: reloadFromCatalog, deleteProduct: deleteProduct, saveStation: saveStation, publish: publish, openNow: openNow, close: close, reopen: reopen,
     openWeights: openWeights, complete: complete, markDirty: markDirty, summary: summary, adminView: adminView, listAll: listAll
   };
 })();

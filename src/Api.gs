@@ -101,6 +101,7 @@ var Api = (function () {
   route('admin.sales.publish', 'admin', true, function (ctx, p) { Sales.publish(ctx.actor, p.saleId); return Sales.adminView(p.saleId); });
   route('admin.sales.openNow', 'admin', true, function (ctx, p) { Sales.openNow(ctx.actor, p.saleId); return Sales.adminView(p.saleId); });
   route('admin.sales.closeNow', 'admin', true, function (ctx, p) { Sales.close(p.saleId, ctx.actor); return Sales.adminView(p.saleId); });
+  route('admin.sales.reopen', 'admin', true, function (ctx, p) { Sales.reopen(ctx.actor, p.saleId, p); return Sales.adminView(p.saleId); });
   route('admin.sales.openWeightsNow', 'admin', true, function (ctx, p) { Sales.openWeights(p.saleId, ctx.actor); return Sales.adminView(p.saleId); });
   route('admin.sales.complete', 'admin', true, function (ctx, p) { Sales.complete(ctx.actor, p.saleId); return Sales.adminView(p.saleId); });
 

@@ -992,7 +992,8 @@
       html += d.alerts.length ? '<div class="card table-wrap"><table><thead><tr><th>מועד</th><th>סוג</th><th>הודעה</th><th></th></tr></thead><tbody>' +
         d.alerts.map(function (a) {
           return '<tr><td class="small">' + esc(a.tsText) + '</td><td>' + chip(a.kind, 'bad') + '</td><td>' + esc(a.message) +
-            (a.entity === 'Order' && a.action !== 'ORDER_DELETED' ? ' <a href="#" ' + navAttr('adminOrder', { orderId: a.entityId }) + '>להזמנה</a>' : '') + '</td>' +
+            (a.entity === 'Order' && a.action !== 'ORDER_DELETED' ? ' <a href="#" ' + navAttr('adminOrder', { orderId: a.entityId }) + '>להזמנה</a>' : '') +
+            (a.entity === 'Webhook' && a.details ? '<details class="small"><summary>פרטים טכניים</summary><pre dir="ltr" style="white-space:pre-wrap;word-break:break-all">' + esc(JSON.stringify(a.details, null, 1)) + '</pre></details>' : '') + '</td>' +
             '<td><button class="btn small" data-a="ackAlert" data-id="' + a.id + '">טופל</button></td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="card muted">אין התראות פתוחות</div>';
       html += '<h2>מכירות אחרונות</h2>' + salesTable(d.sales);
@@ -1217,6 +1218,7 @@
     if (s.status === 'DRAFT') acts.push(['publish', 'פרסום המכירה', 'primary'], ['openNow', 'פתיחה מיידית', '']);
     if (s.status === 'SCHEDULED' && s.phase === 'upcoming') acts.push(['openNow', 'פתיחה מיידית', '']);
     if ((s.status === 'SCHEDULED' || s.status === 'OPEN') && s.phase !== 'draft') acts.push(['closeNow', 'סגירה מיידית', 'danger']);
+    var canReopen = ['SCHEDULED', 'OPEN', 'CLOSED'].indexOf(s.status) >= 0 && s.phase === 'closed';
     if (s.status === 'CLOSED') acts.push(['openWeightsNow', 'פתיחת טבלאות משקלים עכשיו', 'primary']);
     if (s.status === 'WEIGHTS_OPEN') acts.push(['complete', 'סימון המכירה כהושלמה', '']);
     var html = '<p><a href="#" ' + navAttr('admin', { tab: 'sales' }) + '>→ כל המכירות</a></p><div class="row space"><h1>' + esc(s.name) + '</h1>' + phaseChip(s) + '</div>' +
@@ -1229,7 +1231,8 @@
       (c.chargeFailed ? ' · ' + chip(c.chargeFailed + ' חיובים נכשלו', 'bad') : '') +
       (c.awaitingPayment ? ' · ' + chip(c.awaitingPayment + ' ממתינות לתשלום', 'warn') : '') + '</dd>' +
       '<dt>דוח המכירה</dt><dd>' + (s.reportUrl ? '<a href="' + esc(s.reportUrl) + '" target="_blank" rel="noopener">פתיחה ב-Google Sheets</a> · ' : '') + 'עודכן ' + esc(s.reportBuiltAtText || '—') + '</dd></dl>' +
-      '<div class="row" style="margin-top:12px">' + acts.map(function (a) { return '<button class="btn ' + a[2] + '" data-a="saleAction" data-op="' + a[0] + '">' + esc(a[1]) + '</button>'; }).join('') +
+      '<div class="row" style="margin-top:12px">' + (canReopen ? '<button class="btn primary" data-a="reopenSale">הארכת ההזמנות…</button>' : '') +
+      acts.map(function (a) { return '<button class="btn ' + a[2] + '" data-a="saleAction" data-op="' + a[0] + '">' + esc(a[1]) + '</button>'; }).join('') +
       '<button class="btn" data-a="rebuildReport">עדכון הדוח</button><button class="btn" data-a="downloadXlsx">הורדת Excel</button></div></div>' +
       tabs(SALE_TABS, S.ctx.tab, 'saleTab') + '<div id="sale-body"></div>';
     setMain(html);
@@ -1248,6 +1251,16 @@
     confirmDialog(t[0], '<p>' + esc(t[1]) + '</p>', t[0], op === 'closeNow').then(function (yes) {
       if (!yes) return;
       busy(el, call('admin.sales.' + op, { saleId: S.ctx.v.sale.id })).then(function (v) { S.ctx.v = v; toast('בוצע'); renderAdminSale(); });
+    });
+  };
+  /** הארכת ההזמנות למכירה שנסגרה (לפני פתיחת המשקלים). ברירת מחדל: שעה מעכשיו. */
+  A.reopenSale = function () {
+    var d = new Date(Date.now() + 3600000), pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var def = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    formModal({ title: 'הארכת ההזמנות', submit: 'פתיחה מחדש עד המועד', note: 'המכירה תיפתח שוב להזמנות עד המועד שנבחר: לקוחות יוכלו להזמין, לערוך ולאשר סלים שלא אושרו. ההזמנות הקיימות נשמרות. לא נשלח מייל ללקוחות – כדאי לעדכן אותם. פתיחת המשקלים תיקבע מחדש לפי הסגירה החדשה.', fields: [
+      { name: 'closeAt', label: 'סגירה חדשה', type: 'datetime', value: def, required: true }
+    ] }, function (f) {
+      return call('admin.sales.reopen', { saleId: S.ctx.v.sale.id, closeAt: f.closeAt }).then(function (v) { S.ctx.v = v; vcClear(); toast('המכירה נפתחה מחדש עד ' + v.sale.closeAtText); renderAdminSale(); });
     });
   };
   A.rebuildReport = function (el) { busy(el, call('admin.report.rebuild', { saleId: S.ctx.v.sale.id })).then(function () { toast('הדוח עודכן'); go('adminSale', { saleId: S.ctx.v.sale.id, tab: S.ctx.tab }); }); };

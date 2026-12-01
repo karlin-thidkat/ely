@@ -132,16 +132,24 @@ var Payments = (function () {
    * הסוד נשמר ב-Cloudflare בשם NEDARIM_WEBHOOK_SECRET. ההזמנה מזוהה לפי «הזמנה XXXXXXXX» בשדה ההערות
    * (נעול בקישור התשלום). עסקה מזוהה נרשמת כתשלום; כל חריגה – התראה למנהל.
    */
-  function nedarimWebhook(raw, ts, sig) {
+  function nedarimWebhook(raw, ts, sig, meta) {
+    ts = String(ts || ''); sig = String(sig || '').trim().replace(/^v1=/i, '').toLowerCase();
+    // פרטי אבחון לבקשה שנדחתה – בלי ערכים סודיים ובלי תוכן העסקה
+    var diag = {
+      ip: Util.str(meta && meta.ip, 64), headers: Util.str(meta && meta.headers, 500), bodyLength: String(raw || '').length,
+      timestamp: Util.str(ts, 20), signatureLength: sig.length,
+      bodyKeys: (function () { try { var j = JSON.parse(raw); return j && typeof j === 'object' ? Object.keys(j).slice(0, 40).join(',') : ''; } catch (x) { return 'לא JSON'; } })()
+    };
     var secret = String(Config.get('NEDARIM_WEBHOOK_SECRET', '') || '');
     if (!secret) {
-      Alerts.safeRaise('NEDARIM_WEBHOOK', 'התקבל עדכון מנדרים פלוס, אבל מפתח החתימה לא הוגדר ב-Cloudflare (NEDARIM_WEBHOOK_SECRET) – התשלום לא נרשם אוטומטית. יש לסמן «שולם» ידנית.', 'Webhook', '', null);
+      Alerts.safeRaise('NEDARIM_WEBHOOK', 'התקבל עדכון מנדרים פלוס, אבל מפתח החתימה לא הוגדר ב-Cloudflare (NEDARIM_WEBHOOK_SECRET) – התשלום לא נרשם אוטומטית. יש לסמן «שולם» ידנית.', 'Webhook', '', diag);
       return { ok: false, reason: 'NOT_CONFIGURED' };
     }
-    ts = String(ts || ''); sig = String(sig || '').replace(/^v1=/, '').toLowerCase();
-    var fresh = /^\d{9,11}$/.test(ts) && Math.abs(Time.now() / 1000 - Number(ts)) <= 300;
+    var sec = /^\d{13}$/.test(ts) ? Number(ts) / 1000 : Number(ts);   // גם אם נשלח באלפיות שנייה
+    var fresh = /^(\d{9,11}|\d{13})$/.test(ts) && Math.abs(Time.now() / 1000 - sec) <= 300;
     if (!fresh || !Util.safeEqual(Util.hmacHex(ts + '.' + raw, secret), sig)) {
-      Alerts.safeRaise('NEDARIM_WEBHOOK', 'עדכון שהתקבל בשם נדרים פלוס נדחה: ' + (fresh ? 'חתימה לא תואמת' : 'חותמת זמן חסרה או ישנה') + '. לא נרשם תשלום.', 'Webhook', '', null);
+      var why = !ts ? 'חסרה חותמת זמן (הבקשה לא נחתמה – ייתכן שחתימת HMAC לא הופעלה בנדרים)' : !fresh ? 'חותמת זמן ישנה או לא תקינה' : 'חתימה לא תואמת (המפתח בנדרים שונה מהמפתח ב-Cloudflare)';
+      Alerts.safeRaise('NEDARIM_WEBHOOK', 'עדכון שהתקבל בשם נדרים פלוס נדחה: ' + why + '. לא נרשם תשלום.', 'Webhook', '', diag);
       return { ok: false, reason: 'SIGNATURE' };
     }
     var j = null;

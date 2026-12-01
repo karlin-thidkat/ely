@@ -80,7 +80,7 @@ var Web = (function () {
   function nedarimHook(e) {
     var p = e.parameter || {};
     var res;
-    try { res = Payments.nedarimWebhook((e.postData && e.postData.contents) || '', p.nts, p.nsig); }
+    try { res = Payments.nedarimWebhook((e.postData && e.postData.contents) || '', p.nts, p.nsig, { ip: p.nip, headers: p.nhdr }); }
     catch (err) {
       Util.rethrowControl(err);
       Alerts.safeRaise('NEDARIM_WEBHOOK', 'שגיאה בעיבוד עדכון מנדרים פלוס: ' + (err && err.message), 'Webhook', '', null);

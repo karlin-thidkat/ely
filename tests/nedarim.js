@@ -44,9 +44,9 @@ const items = (pid, qty) => [{ saleProductId: pid, qty }];
 function hook(fields, opt) {
   opt = opt || {};
   const body = JSON.stringify(Object.assign({ Currency: '1', Confirmation: '0012345', LastNum: '1234', ClientName: 'לקוח אחד', MosadNumber: '7000000' }, fields));
-  const ts = String(opt.ts || Math.floor(g.Time.now() / 1000));
+  const ts = opt.noTs ? '' : String(opt.ts || Math.floor(g.Time.now() / 1000));
   const sig = 'v1=' + crypto.createHmac('sha256', opt.secret || SECRET).update(ts + '.' + body).digest('hex');
-  const out = g.Web.post({ parameter: { hook: 'nedarim', nts: ts, nsig: opt.sig || sig }, postData: { contents: body } });
+  const out = g.Web.post({ parameter: { hook: 'nedarim', nts: ts, nsig: opt.sig || sig, nip: '18.196.146.117', nhdr: 'content-type,x-nedarim-timestamp' }, postData: { contents: body } });
   g.Db.reset();
   return JSON.parse(out.getContent());
 }
@@ -97,6 +97,23 @@ test('webhook: forged / stale / unsigned updates are rejected and nothing is rec
   assert.strictEqual(hook({ TransactionId: '902', Amount: '815', Comments: 'הזמנה ' + ref1 }, { sig: 'v1=' + '0'.repeat(64) }).reason, 'SIGNATURE');
   assert.strictEqual(rows('Payments').length, 0);
   assert.ok(alerts('NEDARIM_WEBHOOK').length >= 1, 'admin is alerted');
+});
+
+test('webhook rejection alerts say why and keep technical details (no secrets); millisecond timestamps are understood', () => {
+  const n0 = alerts('NEDARIM_WEBHOOK').length;
+  assert.strictEqual(hook({ TransactionId: '903', Amount: '815', Comments: 'הזמנה ' + ref1 }, { noTs: true }).reason, 'SIGNATURE');
+  const list = alerts('NEDARIM_WEBHOOK');
+  assert.strictEqual(list.length, n0 + 1);
+  const a = list.filter((x) => /חסרה חותמת זמן/.test(x.message))[0];
+  assert.ok(a, 'unsigned request is explained');
+  const d = typeof a.details === 'string' ? JSON.parse(a.details) : a.details;
+  assert.strictEqual(d.ip, '18.196.146.117');
+  assert.ok(/TransactionId/.test(d.bodyKeys) && d.bodyLength > 0);
+  assert.ok(!JSON.stringify(d).includes(SECRET), 'secret never stored');
+  // אלפיות שנייה: חותמת הזמן מתקבלת, ולכן הדחייה היא בגלל החתימה בלבד
+  hook({ TransactionId: '904', Amount: '815', Comments: 'הזמנה ' + ref1 }, { ts: g.Time.now(), secret: 'wrong' });
+  assert.ok(alerts('NEDARIM_WEBHOOK').some((x) => /חתימה לא תואמת/.test(x.message)));
+  assert.strictEqual(rows('Payments').length, 0);
 });
 
 test('webhook: a valid payment is recorded automatically → «paid in advance», pay button gone, shown on the site', () => {

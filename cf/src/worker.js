@@ -87,10 +87,12 @@ export default {
       if (body.length > 1_000_000) return new Response('too large', { status: 413 });
       const params = Object.fromEntries(url.searchParams.entries());
       // עדכון מנדרים פלוס: כותרות החתימה עוברות כפרמטרים (ערכים שהגיעו בכתובת עצמה – נמחקים)
-      delete params.nts; delete params.nsig;
+      delete params.nts; delete params.nsig; delete params.nip; delete params.nhdr;
       if (params.hook === 'nedarim') {
         params.nts = request.headers.get('x-nedarim-timestamp') || '';
         params.nsig = request.headers.get('x-nedarim-signature') || '';
+        params.nip = request.headers.get('cf-connecting-ip') || '';
+        params.nhdr = [...request.headers.keys()].filter((k) => !/^(cookie|authorization)$/i.test(k)).join(',').slice(0, 500);
       }
       const out = await stub().api(params, body, url.origin);
       return new Response(out.body, { headers: Object.assign({ 'Content-Type': out.type }, SECURITY_HEADERS) });
