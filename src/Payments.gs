@@ -120,6 +120,7 @@ var Payments = (function () {
     var o = Db.get('Orders', orderId);
     Db.update('Orders', o.id, { payStartedAt: 0 });
     if (o.finalAmount == null) syncLinkOrder(o.id, actor);            // גבייה מראש, לפני השקילה
+    else if (o.paymentStatus === 'PAYMENT_CHECK') requestPayment(o, actor, { force: true });   // נמצא התשלום מראש → אישור/זיכוי או בקשת ההפרש בלבד
     else if (!(dueOf(o) > 0)) settleLink(o.id, actor);
     else Db.update('Orders', o.id, { chargedAmount: chargedTotal(o.id), paymentStatus: 'AWAITING_PAYMENT' });
     Sales.markDirty(o.saleId);
@@ -160,7 +161,7 @@ var Payments = (function () {
     if (!txId) return { ok: true, ignored: 'no-transaction' };                  // הקמת הוראת קבע וכו'
     var amount = Util.money(Number(j.Amount));
     var who = Util.str(j.ClientName, 60), ref = (/הזמנה\s+([A-Z0-9]{4,12})/.exec(String(j.Comments || '')) || [])[1] || '';
-    var info = { transactionId: txId, amount: amount, clientName: who, comments: Util.str(j.Comments, 200), last4: Util.str(j.LastNum, 4) };
+    var info = { transactionId: txId, amount: amount, clientName: who, comments: Util.str(j.Comments, 200), last4: Util.str(j.LastNum, 4), confirmation: Util.str(j.Confirmation, 40) };
     if (!String(j.Confirmation || '').trim()) {
       Alerts.safeRaise('NEDARIM_UNMATCHED', 'עסקה זמנית בנדרים פלוס (ללא מספר אישור – טרם חויבה): ' + Util.fmtMoney(amount) + ', ' + who + '. לא נרשם תשלום.', 'NedarimTransaction', txId, info);
       return { ok: true, ignored: 'temporary' };
@@ -184,7 +185,7 @@ var Payments = (function () {
     var dueBefore = order.status === 'CONFIRMED' ? dueOf(order) : 0;
     Db.insert('Payments', {
       id: opId, orderId: order.id, customerId: order.customerId, saleId: order.saleId, type: 'CHARGE', amount: amount, status: 'SUCCESS',
-      transactionId: txId, responseText: 'שולם בנדרים פלוס – אושר אוטומטית', payload: { auto: true, last4: info.last4 }, actorId: sys.id
+      transactionId: txId, responseText: 'שולם בנדרים פלוס – אושר אוטומטית', payload: { auto: true, last4: info.last4, confirmation: info.confirmation }, actorId: sys.id
     });
     Audit.log(sys, 'PAYMENT_RECEIVED_AUTO', 'Order', order.id, { amount: amount, transactionId: txId, due: dueBefore, saleId: order.saleId }, opId, order.saleId);
     if (order.status !== 'CONFIRMED') {
@@ -263,19 +264,128 @@ var Payments = (function () {
       .map(function (kv) { return kv[0] + '=' + encodeURIComponent(kv[1]); }).join('&');
     return base + (base.indexOf('?') >= 0 ? '&' : '?') + q;
   }
-  /** במקום חיוב: העברת ההזמנה ל«ממתין לתשלום» ושליחת קישור לתשלום ללקוח. אידמפוטנטי. */
-  function requestPayment(order, actor) {
+  /**
+   * הגנה: בגבייה מראש, הזמנה שהגיעה לשקילה בלי שום תשלום רשום (ובלי זיכוי) – כנראה התשלום מראש לא נקלט במערכת.
+   * לא שולחים ללקוח בקשה על הסכום המלא; המנהל בודק בנדרים ומסמן «שולם» או שולח את הבקשה ידנית.
+   * הזמנות שאושרו כשהגבייה מראש לא הייתה פעילה (PAY_LATER) משלמות אחרי השקילה כרגיל.
+   */
+  function needsPaymentCheck(order) {
+    return prepayMode() && order.finalAmount != null && !(chargedTotal(order.id) > 0) && !(order.creditApplied > 0) &&
+      order.payBeforeWeights !== 'PAY_LATER';
+  }
+  /** במקום חיוב: העברת ההזמנה ל«ממתין לתשלום» ושליחת קישור לתשלום ללקוח. אידמפוטנטי. opts.force – בלי עצירה לבדיקה. */
+  function requestPayment(order, actor, opts) {
     var charged = chargedTotal(order.id);
     if (!(dueOf(order) > 0)) return settleLink(order.id, actor);
     if (activeHolds(order.id).length) releaseHolds(order, null, actor, 'PAY_BY_LINK');
-    if (order.paymentStatus !== 'AWAITING_PAYMENT') {
+    if (!(opts && opts.force) && needsPaymentCheck(order)) {
+      if (order.paymentStatus !== 'PAYMENT_CHECK') {
+        Db.update('Orders', order.id, { paymentStatus: 'PAYMENT_CHECK', chargedAmount: charged });
+        Audit.log(actor, 'PAYMENT_CHECK_HELD', 'Order', order.id, { finalAmount: order.finalAmount, saleId: order.saleId }, null, order.saleId);
+        Alerts.raise('PAYMENT_CHECK', 'לא נשלחה בקשת תשלום ל' + order.customerName + ': המשקלים אושרו (' + Util.fmtMoney(order.finalAmount) +
+          '), אבל לא רשום במערכת תשלום מראש על ההזמנה. יש לבדוק בנדרים פלוס (הזמנה ' + orderRef(order) + '): אם שולם – «סימון כשולם» בסכום ששולם; ' +
+          'אם לא שולם – «שליחת בקשת תשלום ללקוח».', 'Sale', order.saleId,
+          { orderId: order.id, orderRef: orderRef(order), customerName: order.customerName, finalAmount: order.finalAmount, saleId: order.saleId }, order.saleId);
+        Sales.markDirty(order.saleId);
+      }
+      return Db.get('Orders', order.id);
+    }
+    if (order.paymentStatus !== 'AWAITING_PAYMENT' || (opts && opts.resend)) {
       Db.update('Orders', order.id, { paymentStatus: 'AWAITING_PAYMENT', chargedAmount: charged });
       var o = Db.get('Orders', order.id);
       Audit.log(actor, 'PAYMENT_REQUESTED', 'Order', order.id, { finalAmount: o.finalAmount, due: dueOf(o), saleId: o.saleId }, null, o.saleId);
-      Notify.paymentRequest(o, Sales.get(o.saleId), dueOf(o), payUrl(o));
+      Notify.paymentRequest(o, Sales.get(o.saleId), dueOf(o), payUrl(o), !!(opts && opts.resend));
       Sales.markDirty(o.saleId);
     }
     return Db.get('Orders', order.id);
+  }
+  /** המנהל בדק ולא נמצא תשלום מראש: שליחת בקשת התשלום (עם קישור) ללקוח. */
+  function adminRequestPayment(actor, p) {
+    var order = Db.getOrThrow('Orders', Util.str(p.orderId, 64), 'ההזמנה לא נמצאה');
+    Util.assert(order.status === 'CONFIRMED' && order.finalAmount != null && order.paymentStatus === 'PAYMENT_CHECK', 'STATE',
+      'אפשר לשלוח בקשה רק להזמנה שממתינה לבדיקת התשלום');
+    Audit.log(actor, 'PAYMENT_CHECK_RELEASED', 'Order', order.id, { due: dueOf(order), saleId: order.saleId }, null, order.saleId);
+    requestPayment(order, actor, { force: true });
+    return Orders.adminView(order.id);
+  }
+  // ---------------- ייבוא תשלומים מקובץ (נדרים פלוס) ----------------
+  /** תשלום שכבר נרשם במערכת לפי מספר האישור (ייבוא קודם, סימון ידני עם אותה אסמכתה, או עדכון אוטומטי מנדרים). */
+  function paymentByConfirmation(conf) {
+    return Db.first('Payments', function (x) {
+      return CHARGE_TYPES.indexOf(x.type) >= 0 && (x.status === 'SUCCESS' || x.status === 'CREDITED') &&
+        (String(x.transactionId || '') === conf || String((x.payload && x.payload.confirmation) || '') === conf);
+    });
+  }
+  /**
+   * ייבוא תשלומים שהתקבלו בנדרים פלוס (רשימה מהאקסל): כל שורה = מפתח הזמנה, סכום, מספר אישור.
+   * dryRun – תצוגה מקדימה בלבד. שורה שמספר האישור שלה כבר רשום מדולגת, כך שאפשר לייבא שוב את אותה רשימה.
+   * אחרי הרישום כל הזמנה מתעדכנת פעם אחת: לפני השקילה – «שולם מראש»; אחרי השקילה – אישור/זיכוי, או בקשה חדשה להפרש בלבד.
+   */
+  function importPayments(actor, p) {
+    var list = Array.isArray(p.rows) ? p.rows.slice(0, 2000) : [];
+    Util.assert(list.length, 'VALIDATION', 'לא נמצאו שורות לייבוא');
+    var dry = p.dryRun === true || p.dryRun === 'true';
+    var refs = {};
+    Db.all('Orders').forEach(function (o) { refs[orderRef(o)] = o; });
+    var out = { dryRun: dry, rows: [], recorded: 0, duplicates: 0, errors: 0, orders: [] };
+    var touched = {}, seen = {};
+    list.forEach(function (r, i) {
+      var ref = String(r.ref || '').trim().toUpperCase();
+      var conf = String(r.confirmation == null ? '' : r.confirmation).trim().replace(/\.0+$/, '');
+      var amt = Util.money(Number(String(r.amount == null ? '' : r.amount).replace(/[^0-9.\-]/g, '')));
+      var row = { line: i + 1, ref: ref, amount: amt, confirmation: conf };
+      var order = refs[ref];
+      if (order) { row.customerName = order.customerName; row.orderId = order.id; }
+      if (!order) row.result = 'הזמנה לא נמצאה';
+      else if (!(amt > 0)) row.result = 'סכום לא תקין';
+      else if (!/^[0-9A-Za-z\-]{1,40}$/.test(conf)) row.result = 'חסר מספר אישור';
+      else if (seen[conf] || paymentByConfirmation(conf)) row.result = 'כבר רשום';
+      if (row.result) { if (row.result === 'כבר רשום') out.duplicates++; else out.errors++; out.rows.push(row); return; }
+      seen[conf] = true;
+      if (!dry) {
+        var id = 'imp_' + conf.replace(/[^0-9A-Za-z]/g, '');
+        Db.insert('Payments', {
+          id: Db.get('Payments', id) ? Util.id('imp') : id, orderId: order.id, customerId: order.customerId, saleId: order.saleId,
+          type: 'CHARGE', amount: amt, status: 'SUCCESS', transactionId: conf, responseText: 'שולם בנדרים פלוס – יובא מקובץ',
+          payload: { imported: true, confirmation: conf, payer: Util.str(r.payer, 80) }, actorId: actor.id
+        });
+        Audit.log(actor, 'PAYMENT_IMPORTED', 'Order', order.id, { amount: amt, confirmation: conf, saleId: order.saleId }, null, order.saleId);
+      }
+      row.result = dry ? 'יירשם' : 'נרשם';
+      out.recorded++;
+      touched[order.id] = Util.money((touched[order.id] || 0) + amt);
+      out.rows.push(row);
+    });
+    Object.keys(touched).forEach(function (oid) {
+      var o = Db.get('Orders', oid), paid = touched[oid];
+      var info = { orderId: oid, customerName: o.customerName, ref: orderRef(o), paid: paid };
+      if (o.status !== 'CONFIRMED') {
+        if (!dry) creditBackOrder(o, actor, 'תשלום על הזמנה שבוטלה (ייבוא)');
+        info.result = 'הזמנה מבוטלת – הסכום יישמר ללקוח כזיכוי';
+      } else if (dry) {
+        var cap = dueOf(o);
+        info.result = paid < cap - 0.009
+          ? (o.finalAmount == null ? 'שולם חלקית – נותר ' : 'תישלח ללקוח בקשה חדשה להפרש בלבד: ') + Util.fmtMoney(cap - paid)
+          : paid > cap + 0.009
+            ? (o.finalAmount == null ? 'שולם מראש, יותר מהנדרש – ההפרש יישמר כזיכוי אחרי השקילה' : 'שולם – ' + Util.fmtMoney(paid - cap) + ' יישמרו ללקוח כזיכוי')
+            : (o.finalAmount == null ? 'שולם מראש' : 'שולם במלואו');
+      } else if (o.finalAmount == null) {
+        syncLinkOrder(oid, actor);
+        var a = Db.get('Orders', oid);
+        info.result = dueOf(a) > 0 ? 'שולם חלקית – נותר ' + Util.fmtMoney(dueOf(a)) : 'שולם מראש';
+      } else {
+        Db.update('Orders', oid, { payStartedAt: 0 });
+        requestPayment(Db.get('Orders', oid), actor, { force: true, resend: true });
+        var b = Db.get('Orders', oid);
+        info.result = b.paymentStatus === 'CHARGED'
+          ? (b.creditEarned > 0 ? 'שולם – ' + Util.fmtMoney(b.creditEarned) + ' נשמרו ללקוח כזיכוי' : 'שולם במלואו')
+          : 'נשלחה ללקוח בקשה חדשה להפרש בלבד: ' + Util.fmtMoney(dueOf(b));
+      }
+      out.orders.push(info);
+      if (!dry) Sales.markDirty(o.saleId);
+    });
+    if (!dry) Audit.log(actor, 'PAYMENTS_IMPORT', 'Payments', '', { recorded: out.recorded, duplicates: out.duplicates, errors: out.errors });
+    return out;
   }
   /** המנהל מסמן שהתקבל תשלום בנדרים פלוס (מלא או חלקי). */
   function markPaid(actor, p) {
@@ -283,8 +393,11 @@ var Payments = (function () {
     Util.assert(order.status === 'CONFIRMED' && (order.finalAmount != null || prepayMode()), 'STATE', 'ניתן לסמן תשלום רק לאחר אישור המשקלים');
     Util.assert(order.paymentStatus !== 'CHARGED', 'STATE', 'ההזמנה כבר שולמה במלואה');
     var due = dueOf(order);
+    // אחרי השקילה בגבייה מראש: ייתכן שהלקוח שילם מראש לפי המשקל המרבי (יותר מהסכום הסופי) – מותר לרשום עד המרבי, וההפרש נשמר כזיכוי
+    var cap = order.finalAmount != null && prepayMode()
+      ? Math.max(due, Util.money((order.maxTotal || 0) - chargedTotal(order.id) - (order.creditApplied || 0))) : due;
     var amt = Util.money(p.amount);
-    Util.assert(amt > 0 && amt <= due + 0.009, 'VALIDATION', 'הסכום חייב להיות גדול מ-0 ועד היתרה לתשלום (' + Util.fmtMoney(due) + ')');
+    Util.assert(amt > 0 && amt <= cap + 0.009, 'VALIDATION', 'הסכום חייב להיות גדול מ-0 ועד ' + (cap > due ? 'הסכום המרבי של ההזמנה' : 'היתרה לתשלום') + ' (' + Util.fmtMoney(cap) + ')');
     var ref = Util.str(p.reference, 60);
     var id = Util.id('man');
     Db.insert('Payments', {
@@ -716,7 +829,7 @@ var Payments = (function () {
     releaseHold: releaseHold, releaseHolds: releaseHolds, chargeFinal: chargeFinal, retryAfterUpdate: retryAfterUpdate,
     resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
     listForOrder: listForOrder, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
-    linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid,
+    linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, needsPaymentCheck: needsPaymentCheck,
     prepayMode: prepayMode, creditBalance: creditBalance, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
     creditBackOrder: creditBackOrder, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending
   };

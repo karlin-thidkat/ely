@@ -10,6 +10,7 @@ var PAYMENT_STATUS_LABELS = {
   '': '—', HELD: 'מסגרת נתפסה', RELEASED: 'המסגרת שוחררה', CHARGING: 'בתהליך חיוב', CHARGED: 'שולם',
   CHARGE_FAILED: 'החיוב נכשל – נדרש עדכון אמצעי תשלום', CHARGE_PENDING: 'ממתין לאימות חיוב',
   PAY_LATER: 'ייגבה לאחר עדכון המשקלים', AWAITING_PAYMENT: 'ממתין לתשלום', PREPAID: 'שולם מראש (לפי משקל מרבי)',
+  PAYMENT_CHECK: 'בבדיקת התשלום מראש',
   CREDITED: 'הסכום הועבר לזיכוי'
 };
 

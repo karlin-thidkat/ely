@@ -112,6 +112,8 @@ var Api = (function () {
   route('admin.orders.delete', 'admin', true, function (ctx, p) { return Orders.adminDelete(ctx.actor, p); });
   route('admin.payments.list', 'admin', false, function (ctx, p) { return Payments.listForSale(p.saleId); });
   route('admin.payments.refund', 'admin', true, function (ctx, p) { return Payments.refund(ctx.actor, p); });
+  route('admin.payments.requestPayment', 'admin', true, function (ctx, p) { return Payments.adminRequestPayment(ctx.actor, p); });
+  route('admin.payments.import', 'admin', true, function (ctx, p) { return Payments.importPayments(ctx.actor, p); });
   route('admin.payments.markPaid', 'admin', true, function (ctx, p) { return Payments.markPaid(ctx.actor, p); });
 
   route('admin.settings.get', 'admin', false, function () { return { settings: Settings.all(), toggles: Settings.emailToggles() }; });

@@ -146,7 +146,7 @@ var Weights = (function () {
     var finalAmount = Util.money(sum + (Number(order.orderFee) || 0));
     Db.update('Orders', order.id, {
       weightsStatus: mode === 'CUSTOMER' ? 'FINISHED' : 'DEFAULTED', weightsFinishedAt: now, finalAmount: finalAmount,
-      chargeRound: 1, paymentStatus: 'CHARGING'
+      chargeRound: 1, paymentStatus: 'CHARGING', payBeforeWeights: order.paymentStatus || ''
     });
     Audit.log(actor, mode === 'CUSTOMER' ? 'WEIGHTS_CONFIRMED' : 'WEIGHTS_DEFAULT_LOCKED', 'Order', order.id,
       { saleId: sale.id, finalAmount: finalAmount, cartons: updates.length, holdTotal: order.holdTotal }, null, sale.id);

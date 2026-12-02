@@ -386,7 +386,10 @@ var Sales = (function () {
         weightsOpen: orders.filter(function (o) { return o.weightsStatus === 'OPEN'; }).length,
         weightsDone: orders.filter(function (o) { return o.weightsStatus === 'FINISHED' || o.weightsStatus === 'DEFAULTED'; }).length,
         chargeFailed: orders.filter(function (o) { return o.paymentStatus === 'CHARGE_FAILED'; }).length,
-        awaitingPayment: orders.filter(function (o) { return o.status === 'CONFIRMED' && o.paymentStatus === 'AWAITING_PAYMENT'; }).length
+        awaitingPayment: orders.filter(function (o) { return o.status === 'CONFIRMED' && o.paymentStatus === 'AWAITING_PAYMENT'; }).length,
+        paymentCheck: orders.filter(function (o) { return o.status === 'CONFIRMED' && o.paymentStatus === 'PAYMENT_CHECK'; }).length,
+        // גבייה מראש: הזמנות מאושרות לפני השקילה בלי תשלום רשום (וגם בלי זיכוי) – כדאי להשוות לנדרים פלוס לפני פתיחת המשקלים
+        noPrepay: Payments.prepayMode() ? orders.filter(function (o) { return o.status === 'CONFIRMED' && o.finalAmount == null && o.paymentStatus === 'AWAITING_PAYMENT' && !(Payments.chargedTotal(o.id) > 0) && !(o.creditApplied > 0); }).length : 0
       },
       canEditMaxWeight: beforeOpen(s)
     };

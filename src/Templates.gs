@@ -175,7 +175,7 @@ var Templates = (function () {
             'זה <b>לא</b> תשלום כפול – נגבה רק ההפרש בין מה ששולם לבין המשקל בפועל.</p>' : '') +
           '<table style="border-collapse:collapse;width:100%">' + rows + '</table>' +
           (order.orderFee ? '<div>דמי הזמנה: ' + Util.fmtMoney(order.orderFee) + '</div>' : '') +
-          (diff ? '<div>סכום לפי המשקל בפועל: ' + Util.fmtMoney(order.finalAmount) + '</div><div>שולם מראש: ' + Util.fmtMoney(paidAhead) + '</div>' : '') +
+          (paidAhead > 0 ? '<div>סכום לפי המשקל בפועל: ' + Util.fmtMoney(order.finalAmount) + '</div><div>שולם מראש: ' + Util.fmtMoney(paidAhead) + '</div>' : '') +
           '<p><b>' + (diff ? 'נותר לתשלום (ההפרש): ' : 'סכום לתשלום: ') + Util.fmtMoney(due) + '</b></p>' +
           (url ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + button(url, 'לתשלום מאובטח')
             : '<p>קישור לתשלום יישלח בהמשך.</p>') +
@@ -264,9 +264,11 @@ var Notify = (function () {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue('CHARGE_RECEIPT', c.email, Templates.chargeReceipt(c, sale, order, cartons), { dedupeKey: 'receipt:' + order.id, sendNow: true });
     },
-    paymentRequest: function (order, sale, due, url) {
+    /** resend – בקשה חדשה כשהיתרה השתנתה (למשל אחרי שנרשם תשלום מראש): מזהה נפרד לפי הסכום. */
+    paymentRequest: function (order, sale, due, url, resend) {
       var c = customer(order.customerId); if (!c) return;
-      Email.enqueue('PAYMENT_REQUEST', c.email, Templates.paymentRequest(c, sale, order, Weights.cartons(order.id), due, url), { dedupeKey: 'payreq:' + order.id, sendNow: true });
+      Email.enqueue('PAYMENT_REQUEST', c.email, Templates.paymentRequest(c, sale, order, Weights.cartons(order.id), due, url),
+        { dedupeKey: 'payreq:' + order.id + (resend ? ':' + Math.round(due * 100) : ''), sendNow: true });
     },
     chargeFailed: function (order, sale, due, isRetry) {
       var c = customer(order.customerId); if (!c) return;
