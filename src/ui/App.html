@@ -1167,7 +1167,7 @@
   ];
   ADMIN.settings = function () {
     return call('admin.settings.get').then(function (d) {
-      return '<form data-submit="saveSettings"><div class="card"><h2>הודעות דוא"ל</h2><p class="small muted">כל סוג הודעה ניתן להפעלה/כיבוי. השינוי חל מיד, גם על הודעות שממתינות בתור. בחלון השבת (שישי בצהריים עד שבת 22:00) אף הודעה לא נשלחת – הן ממתינות למוצאי שבת.</p>' +
+      return pauseCard(d.settings) + '<form data-submit="saveSettings"><div class="card"><h2>הודעות דוא"ל</h2><p class="small muted">כל סוג הודעה ניתן להפעלה/כיבוי. השינוי חל מיד, גם על הודעות שממתינות בתור. בחלון השבת (שישי בצהריים עד שבת 22:00) אף הודעה לא נשלחת – הן ממתינות למוצאי שבת.</p>' +
         d.toggles.map(function (t) {
           return '<label class="switch" style="color:inherit"><span>' + esc(t.label) + '</span><input type="checkbox" name="t_' + t.type + '"' + (t.enabled ? ' checked' : '') + '></label>';
         }).join('') + '</div><div class="card"><h2>הגדרות</h2><div class="grid">' +
@@ -1178,7 +1178,39 @@
           : '<button class="btn" type="button" data-a="backupNow">גיבוי עכשיו</button>') + '</p></form>';
     });
   };
+  /** חסימות זמניות: מצב נוכחי + הפעלה בלחיצה אחת (שעה/שעתיים/שלוש מעכשיו) וביטול. */
+  var PAUSES = [['weightsPauseUntil', 'עדכון משקלים', 'הלקוחות רואים את טבלת המשקלים אך לא יכולים להזין או לאשר. התזכורת והחיוב האוטומטי נדחים (החיוב – לא לפני 3 שעות מסיום החסימה).'],
+    ['confirmPauseUntil', 'אישור הזמנות', 'הלקוחות יכולים רק למלא סל. בסיום תישלח תזכורת לסגירת ההזמנה.']];
+  function localInput(ms) {
+    var d = new Date(ms), pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function pauseCard(st) {
+    return '<div class="card"><h2>חסימות זמניות</h2>' + PAUSES.map(function (p) {
+      var v = st[p[0]], until = v ? new Date(v) : null, on = until && until.getTime() > Date.now();
+      return '<div style="margin:10px 0"><b>חסימת ' + p[1] + ':</b> ' +
+        (on ? chip('פעילה עד ' + v.slice(8, 10) + '/' + v.slice(5, 7) + ' ' + v.slice(11, 16), 'bad') : chip('לא פעילה', 'ok')) +
+        '<div class="small muted">' + esc(p[2]) + '</div><div class="row" style="margin-top:6px">' +
+        [1, 2, 3].map(function (h) { return '<button class="btn small" type="button" data-a="pauseQuick" data-k="' + p[0] + '" data-h="' + h + '">' + (on ? 'הארכה ל' : 'חסימה ל') + (h === 1 ? 'שעה' : h === 2 ? 'שעתיים' : '-3 שעות') + ' מעכשיו</button>'; }).join('') +
+        (on ? '<button class="btn small danger" type="button" data-a="pauseQuick" data-k="' + p[0] + '" data-h="0">ביטול החסימה</button>' : '') + '</div></div>';
+    }).join('') + '<p class="small muted">אפשר גם לבחור מועד מדויק בשדות למטה (תאריך <b>וגם</b> שעה) ולשמור.</p></div>';
+  }
+  A.pauseQuick = function (el) {
+    var k = el.getAttribute('data-k'), h = Number(el.getAttribute('data-h'));
+    var v = h ? localInput(Date.now() + h * 3600000) : '';
+    var name = PAUSES.filter(function (p) { return p[0] === k; })[0][1];
+    busy(el, call('admin.settings.save', { settings: (function () { var o = {}; o[k] = v; return o; })() })).then(function () {
+      toast(h ? 'חסימת ' + name + ' פעילה עד ' + v.slice(11, 16) : 'חסימת ' + name + ' בוטלה');
+      go(S.view, S.params);
+    });
+  };
   A.saveSettings = function (f, d) {
+    // שדה תאריך+שעה שמולא חלקית (למשל רק שעה) נשלח ריק – עוצרים עם הסבר במקום «לשמור» כלום
+    var partial = Array.prototype.filter.call(f.querySelectorAll('input[type=datetime-local]'), function (i) { return i.validity && i.validity.badInput; });
+    if (partial.length) {
+      partial[0].focus();
+      return Promise.reject(new Error('בשדה «' + partial[0].previousElementSibling.textContent.split(' (')[0] + '» יש לבחור גם תאריך וגם שעה.'));
+    }
     var settings = {}, toggles = {};
     Object.keys(d).forEach(function (k) {
       if (k.indexOf('t_') === 0) toggles[k.slice(2)] = d[k];
