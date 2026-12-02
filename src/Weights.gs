@@ -13,6 +13,21 @@ var Weights = (function () {
       .sort(function (a, b) { return a.seq - b.seq; });
   }
   function isOpen(order, sale) { return sale.status === 'WEIGHTS_OPEN' && order.weightsStatus === 'OPEN'; }
+  /** עדכון משקלים חסום זמנית ע"י המנהל (הלקוח לא יכול לשמור או לאשר). */
+  function assertNotPaused() {
+    var pz = Settings.weightsPause();
+    if (pz) throw new AppError('WEIGHTS_PAUSED', pz.message);
+  }
+  /**
+   * מועד החיוב האוטומטי בפועל: אחרי חסימת עדכון משקלים – לא לפני 3 שעות מסיומה,
+   * כדי שללקוחות יהיה זמן להשלים את ההזנה.
+   */
+  var PAUSE_GRACE = 3 * 3600000;
+  function defaultChargeAt(sale) {
+    var end = Settings.pauseEnd('weightsPauseUntil');
+    return sale.defaultChargeAt && end && end + PAUSE_GRACE > sale.defaultChargeAt
+      ? end + PAUSE_GRACE : sale.defaultChargeAt;
+  }
 
   function view(order, sale) {
     var cat = Orders.catalog(sale.id);
@@ -48,7 +63,8 @@ var Weights = (function () {
         payUrl: order.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(order) : '',
         creditApplied: order.creditApplied || 0, creditEarned: order.creditEarned || 0, payPending: Payments.payPending(order), paid: Orders.paymentsSummary(order)
       },
-      sale: { id: sale.id, name: sale.name, defaultChargeAtText: Time.fmtLong(sale.defaultChargeAt), weightsReminderAtText: Time.fmtLong(sale.weightsReminderAt) },
+      sale: { id: sale.id, name: sale.name, defaultChargeAtText: Time.fmtLong(defaultChargeAt(sale)), weightsReminderAtText: Time.fmtLong(sale.weightsReminderAt) },
+      paused: (function () { var pz = Settings.weightsPause(); return pz ? pz.message : ''; })(),
       cartons: list,
       total: list.filter(function (c) { return !c.unit; }).length,
       entered: list.filter(function (c) { return !c.unit && c.weightKg != null; }).length,
@@ -72,6 +88,7 @@ var Weights = (function () {
     var sale = Sales.getOrThrow(order.saleId);
     Util.assert(isOpen(order, sale), 'WINDOW_CLOSED', 'עדכון המשקלים להזמנה זו סגור');
     Util.assert(!c.lockedAt, 'LOCKED', 'משקל הקרטון כבר אושר');
+    assertNotPaused();
     Util.assert(!c.unit, 'VALIDATION', 'מוצר ביחידות נמכר במחיר קבוע – אין צורך בשקילה');
     var w = (p.weightKg === '' || p.weightKg === null || p.weightKg === undefined) ? null : Number(p.weightKg);
     if (w !== null) {
@@ -88,6 +105,7 @@ var Weights = (function () {
     var order = Orders.getOwned(user, p.orderId);
     var sale = Sales.getOrThrow(order.saleId);
     Util.assert(isOpen(order, sale), 'WINDOW_CLOSED', 'עדכון המשקלים להזמנה זו סגור');
+    assertNotPaused();
     var missing = cartons(order.id).filter(function (c) { return !c.unit && c.weightKg == null; });
     if (missing.length) {
       throw new AppError('MISSING_WEIGHTS', 'לא הוזן משקל ל-' + missing.length + ' קרטונים. יש להשלים לפני האישור.', {
@@ -153,5 +171,5 @@ var Weights = (function () {
     return ids.length - done;
   }
 
-  return { cartons: cartons, view: view, get: get, save: save, finish: finish, finalize: finalize, runDefault: runDefault };
+  return { defaultChargeAt: defaultChargeAt, cartons: cartons, view: view, get: get, save: save, finish: finish, finalize: finalize, runDefault: runDefault };
 })();

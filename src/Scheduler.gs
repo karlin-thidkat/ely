@@ -71,6 +71,7 @@ var Scheduler = (function () {
 
   function weightsReminders() {
     var now = Time.now();
+    if (Settings.weightsPause()) return;   // עדכון משקלים חסום – התזכורת תצא אחרי החסימה
     Db.where('Sales', function (s) { return s.status === 'WEIGHTS_OPEN' && !s.weightsReminderDone && s.weightsReminderAt && now >= s.weightsReminderAt; })
       .forEach(function (s) {
         Util.withLock(function () {
@@ -86,7 +87,8 @@ var Scheduler = (function () {
 
   function defaultCharges(deadline) {
     var now = Time.now();
-    Db.where('Sales', function (s) { return s.status === 'WEIGHTS_OPEN' && !s.defaultChargeDone && s.defaultChargeAt && now >= s.defaultChargeAt; })
+    if (Settings.weightsPause()) return;   // לא נועלים ולא מחייבים בזמן שהלקוחות לא יכולים לעדכן משקלים
+    Db.where('Sales', function (s) { return s.status === 'WEIGHTS_OPEN' && !s.defaultChargeDone && s.defaultChargeAt && now >= Weights.defaultChargeAt(s); })
       .forEach(function (s) {
         var left = Weights.runDefault(s.id, deadline);
         if (left === 0) Util.withLock(function () { Db.update('Sales', s.id, { defaultChargeDone: true }); });

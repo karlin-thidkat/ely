@@ -48,6 +48,7 @@ var Settings = (function () {
     paymentLinkUrl: '',            // קישור לדף התשלום בנדרים פלוס. ריק = סליקת אשראי (Cardcom/סימולציה)
     prepayMax: true,               // בתשלום בקישור: גבייה באישור ההזמנה לפי המשקל המרבי; ההפרש אחרי השקילה נשמר כזיכוי למכירה הבאה
     confirmPauseUntil: '',         // חסימה זמנית של אישור הזמנות עד מועד זה (yyyy-MM-ddTHH:mm, שעון ישראל). ריק = ללא חסימה
+    weightsPauseUntil: '',         // חסימה זמנית של עדכון המשקלים ללקוחות עד מועד זה. ריק = ללא חסימה
     lastMorningReminderDay: '',
     pauseReminderSentFor: ''       // פנימי: לאיזו חסימה כבר נשלחה התזכורת שבסיומה
   };
@@ -93,7 +94,7 @@ var Settings = (function () {
       return v.slice(0, 300);
     }
     if (typeof def === 'boolean') return v === true || v === 'true' || v === 1 || v === '1' || v === 'on';
-    if (key === 'confirmPauseUntil') {
+    if (key === 'confirmPauseUntil' || key === 'weightsPauseUntil') {
       if (v === null || v === undefined || String(v).trim() === '') return '';
       return Time.toInput(Time.fromInput(String(v).trim()));
     }
@@ -109,7 +110,7 @@ var Settings = (function () {
     Object.keys(values || {}).forEach(function (k) {
       if (EDITABLE.indexOf(k) < 0) return;
       var v = validate(k, values[k]);
-      if (k === 'confirmPauseUntil' && v && v !== get(k)) Util.assert(Time.fromInput(v) > Time.now(), 'VALIDATION', 'מועד סיום החסימה חייב להיות בעתיד');
+      if ((k === 'confirmPauseUntil' || k === 'weightsPauseUntil') && v && v !== get(k)) Util.assert(Time.fromInput(v) > Time.now(), 'VALIDATION', 'מועד סיום החסימה חייב להיות בעתיד');
       if (v !== get(k)) { setRaw(k, v, actor); changed[k] = v; }
     });
     Object.keys(toggles || {}).forEach(function (t) {
@@ -130,6 +131,19 @@ var Settings = (function () {
     var when = Time.fmtLong(until).replace(/ (\d{2}:\d{2})$/, ' בשעה $1');
     return { until: until, untilText: when, message: 'אישור הזמנות חסום כרגע. החל מ' + when + ' ניתן יהיה לסגור הזמנות. הסל שלך נשמר, ובמועד זה תישלח אליך הודעה בדוא"ל לסגירת ההזמנה.' };
   }
+  /** מועד סיום של חסימה (גם אם כבר עברה); 0 כשלא הוגדרה. */
+  function pauseEnd(key) {
+    var s = get(key);
+    if (!s) return 0;
+    try { return Time.fromInput(s) || 0; } catch (e) { return 0; }
+  }
+  /** חסימה זמנית של עדכון המשקלים (ללקוחות): null כשאין חסימה פעילה. */
+  function weightsPause() {
+    var until = pauseEnd('weightsPauseUntil');
+    if (!until || Time.now() >= until) return null;
+    var when = Time.fmtLong(until).replace(/ (\d{2}:\d{2})$/, ' בשעה $1');
+    return { until: until, untilText: when, message: 'עדכון המשקלים מושהה כרגע. החל מ' + when + ' ניתן יהיה להמשיך. המשקלים שכבר הזנת נשמרו.' };
+  }
   function alertRecipients() {
     var list = String(get('adminAlertEmails') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     return list.length ? list : Config.adminEmails();
@@ -137,6 +151,6 @@ var Settings = (function () {
 
   return {
     DEFAULTS: DEFAULTS, get: get, setRaw: setRaw, emailEnabled: emailEnabled, all: all,
-    emailToggles: emailToggles, save: save, alertRecipients: alertRecipients, confirmPause: confirmPause
+    emailToggles: emailToggles, save: save, alertRecipients: alertRecipients, confirmPause: confirmPause, weightsPause: weightsPause, pauseEnd: pauseEnd
   };
 })();

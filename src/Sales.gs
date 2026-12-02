@@ -361,7 +361,7 @@ var Sales = (function () {
       openAtText: Time.fmtLong(s.openAt), closeAtText: Time.fmtLong(s.closeAt), distributionAtText: Time.fmtLong(s.distributionAt),
       orderFee: s.orderFee, priceVersion: s.priceVersion,
       weightsOpenAtText: Time.fmtLong(s.weightsOpenAt), weightsOpenedAtText: Time.fmtLong(s.weightsOpenedAt),
-      weightsReminderAtText: Time.fmtLong(s.weightsReminderAt), defaultChargeAtText: Time.fmtLong(s.defaultChargeAt)
+      weightsReminderAtText: Time.fmtLong(s.weightsReminderAt), defaultChargeAtText: Time.fmtLong(Weights.defaultChargeAt(s))
     };
   }
 

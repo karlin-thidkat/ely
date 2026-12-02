@@ -144,8 +144,9 @@
   /** גבייה מראש: התשלום באישור ההזמנה לפי המשקל המרבי; ההפרש אחרי השקילה נשמר כזיכוי. */
   function prepay() { return !!(S.app && S.app.prepay); }
   var PREPAY_NOTICE = '<b>שימו לב: התשלום מתבצע כבר עכשיו</b><br>בגלל תקלה זמנית בנדרים פלוס, החיוב מתבצע כבר באישור ההזמנה, לפי המשקל המרבי של כל קרטון. ' +
-    'אחרי השקילה נחשב את המחיר לפי המשקל בפועל. אם שילמתם יותר, ההפרש יישמר לזכותכם וינוכה אוטומטית מההזמנה הבאה.';
-  var PREPAY_SHORT = 'התשלום נגבה באישור ההזמנה לפי המשקל המרבי. ההפרש לאחר השקילה יקוזז מההזמנה הבאה.';
+    'אחרי השקילה נחשב את המחיר לפי המשקל בפועל. אם שילמתם יותר, ההפרש יישמר לזכותכם וינוכה אוטומטית מההזמנה הבאה. ' +
+    'אם המשקל בפועל גבוה מהמשקל המרבי, ההפרש ייגבה בקישור תשלום נוסף.';
+  var PREPAY_SHORT = 'התשלום נגבה באישור ההזמנה לפי המשקל המרבי. ההפרש לאחר השקילה יקוזז מההזמנה הבאה; משקל גבוה מהמרבי – ההפרש ייגבה בתשלום נוסף.';
   function creditNote(bal) {
     return bal > 0 ? '<div class="note" style="margin-bottom:14px">יש לך זיכוי של <b>' + money(bal) + '</b> מהזמנה קודמת. הוא ינוכה מהתשלום.</div>' : '';
   }
@@ -834,6 +835,7 @@
     var w = S.ctx.w, o = w.order;
     var focusId = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-id');
     var html = '<div class="row space"><h1>טבלת משקלים – ' + esc(w.sale.name) + '</h1>' + chip(o.weightsStatusLabel, w.open ? 'warn' : 'ok') + '</div>';
+    if (w.open && w.paused) html += '<div class="note bad" role="status"><b>' + esc(w.paused) + '</b></div>';
     if (w.open) {
       html += '<div class="note">יש להזין את המשקל בפועל (בק"ג) של כל קרטון. אפשר להזין בהדרגה – ההזנה נשמרת ואינה מחייבת. ' +
         'בסיום יש ללחוץ «אישור, סיימתי להזין את כל המשקלים».<br>אם לא יאושרו המשקלים עד <b>' + esc(w.sale.defaultChargeAtText) +
@@ -852,9 +854,9 @@
         var miss = S.ctx.missing[c.id];
         var cellW = c.locked
           ? kg(c.finalWeightKg) + '<div class="small muted">' + esc(c.weightSourceLabel) + '</div>'
-          : (w.open ? '<input class="num" type="number" inputmode="decimal" step="0.001" min="0" value="' + (c.weightKg == null ? '' : c.weightKg) + '" data-ch="wsave" data-id="' + c.id + '" aria-label="משקל בפועל לקרטון ' + c.seq + '">' : kg(c.weightKg));
+          : (w.open ? '<input class="num" type="number" inputmode="decimal" step="0.001" min="0" value="' + (c.weightKg == null ? '' : c.weightKg) + '" data-ch="wsave" data-id="' + c.id + '" aria-label="משקל בפועל לקרטון ' + c.seq + '"' + (w.paused ? ' disabled' : '') + '>' : kg(c.weightKg));
         return '<tr class="' + (miss ? 'hl' : '') + '"><td>' + c.seq + '</td><td>' + esc(c.productName) + '<div class="small muted">' + esc(c.cartonTypeName) + '</div></td>' +
-          '<td>' + kg(c.maxWeightKg) + '</td><td>' + cellW + '</td>' +
+          '<td>' + kg(c.maxWeightKg) + '</td><td>' + cellW + (c.overMax ? '<div class="small" style="color:var(--warn,#b45309)">מעל המשקל המרבי</div>' : '') + '</td>' +
           '<td class="hide-sm">' + money(c.pricePerKg) + ' לק"ג</td><td>' + (c.amount != null ? money(c.amount) : '<span class="muted">' + money(c.maxAmount) + ' (מרבי)</span>') + '</td></tr>';
       }).join('') + unitOrder.map(function (g) {
         return '<tr><td>×' + g.qty + '</td><td>' + esc(g.name) + (g.label && g.label !== 'יחידה' ? '<div class="small muted">' + esc(g.label) + '</div>' : '') + '</td>' +
@@ -865,21 +867,32 @@
         ? '<div class="big"><span>סכום סופי</span><span>' + money(o.finalAmount) + '</span></div><div><span>' + (payByLink() ? 'שולם' : 'נגבה') + '</span><span>' + money(o.chargedAmount) + '</span></div>' +
           (o.creditApplied > 0 ? '<div><span>זיכוי שנוצל</span><span>' + money(o.creditApplied) + '</span></div>' : '') +
           (o.creditEarned > 0 ? '<div><span>נשמר לזכותך למכירה הבאה</span><span>' + money(o.creditEarned) + '</span></div>' : '')
-        : '<div class="big"><span>סכום משוער כעת</span><span>' + money(w.runningTotal) + '</span></div>' + (payByLink() ? '' : '<div><span>מסגרת שנתפסה</span><span>' + money(o.holdTotal) + '</span></div>')) +
+        : '<div class="big"><span>סכום משוער כעת</span><span>' + money(w.runningTotal) + '</span></div>' + (payByLink() ? prepaidDiff(w) : '<div><span>מסגרת שנתפסה</span><span>' + money(o.holdTotal) + '</span></div>')) +
       '</div></div>';
     if (Object.keys(S.ctx.missing).length) {
       html += '<div class="note bad">חסרים משקלים לקרטונים: ' + w.cartons.filter(function (c) { return S.ctx.missing[c.id]; }).map(function (c) { return esc(c.productName) + ' #' + c.seq; }).join(', ') + '</div>';
     }
-    if (w.open) html += '<p><button class="btn primary" data-a="finishWeights">אישור, סיימתי להזין את כל המשקלים</button></p>';
+    if (w.open) html += '<p><button class="btn primary" data-a="finishWeights"' + (w.paused ? ' disabled' : '') + '>אישור, סיימתי להזין את כל המשקלים</button></p>';
     else {
       html += '<p>' + chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) + '</p>' + paidNote(o);
       if (o.payPending) watchPayment(o, function () { return call('weights.get', { orderId: o.id }).then(function (x) { return x.order; }); });
       if (o.creditEarned > 0) html += '<div class="note"><p>המשקל של ההזמנה עודכן. <b>' + money(o.creditEarned) + ' נשמרו לזכותך</b> וינוכו אוטומטית מההזמנה הבאה.</p></div>';
-      if (o.payUrl) html += '<div class="note"><p>המשקלים אושרו. נותר לתשלום: <b>' + money(o.due) + '</b>.<br>התשלום מתבצע בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא.</p>' + payButton(o) + '</div>';
+      if (o.payUrl) html += '<div class="note"><p>המשקלים אושרו. ' + (paidAhead(o) > 0 ? 'המשקל בפועל גבוה מהמשקל המרבי ששולם מראש (שולם ' + money(paidAhead(o)) + ', לפי המשקל בפועל ' + money(o.finalAmount) + '). נותר לתשלום ההפרש: ' : 'נותר לתשלום: ') + '<b>' + money(o.due) + '</b>.<br>התשלום מתבצע בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא.</p>' + payButton(o) + '</div>';
       if (o.paymentStatus === 'CHARGE_FAILED') html += '<p><button class="btn danger" ' + navAttr('payupdate', { orderId: o.id }) + '>עדכון אמצעי תשלום</button></p>';
     }
     setMain(html);
     if (focusId) { var el = document.querySelector('[data-id="' + focusId + '"]'); if (el) el.focus(); }
+  }
+  /** מה ששולם מראש (כולל זיכוי שנוצל) – בגבייה מראש לפי משקל מרבי. */
+  function paidAhead(o) { return r2((o.chargedAmount || 0) + (o.creditApplied || 0)); }
+  /** בזמן הזנת המשקלים: שולם מראש מול הסכום לפי המשקלים – תוספת לתשלום או זיכוי. */
+  function prepaidDiff(w) {
+    var paid = paidAhead(w.order);
+    if (!(paid > 0)) return '';
+    var diff = r2(w.runningTotal - paid);
+    return '<div><span>שולם מראש</span><span>' + money(paid) + '</span></div>' +
+      (diff > 0 ? '<div style="color:var(--warn,#b45309)"><span><b>תוספת לתשלום</b> (משקל מעל המרבי)</span><span><b>' + money(diff) + '</b></span></div>'
+        : diff < 0 ? '<div><span>יישמר לזכותך למכירה הבאה</span><span>' + money(-diff) + '</span></div>' : '');
   }
   CH.wsave = function (el) {
     var id = el.getAttribute('data-id');
@@ -898,10 +911,11 @@
       renderWeights();
       return toast('לא הוזן משקל ל-' + empty.length + ' קרטונים', true);
     }
-    var paidAhead = r2((w.order.chargedAmount || 0) + (w.order.creditApplied || 0));
-    confirmDialog('אישור משקלים סופי', prepay() && paidAhead > 0
+    var paid = paidAhead(w.order);
+    confirmDialog('אישור משקלים סופי', prepay() && paid > 0
       ? '<p>לאחר האישור לא ניתן יהיה לשנות את המשקלים. הסכום לפי המשקל: <b>' + money(w.runningTotal) + '</b>. ' +
-        (paidAhead > w.runningTotal ? 'כבר שילמת ' + money(paidAhead) + ' – ההפרש (<b>' + money(r2(paidAhead - w.runningTotal)) + '</b>) יישמר לזכותך למכירה הבאה.' : 'נותר לתשלום: <b>' + money(r2(w.runningTotal - paidAhead)) + '</b>.') + '</p>'
+        (paid >= w.runningTotal ? 'כבר שילמת ' + money(paid) + (paid > w.runningTotal ? ' – ההפרש (<b>' + money(r2(paid - w.runningTotal)) + '</b>) יישמר לזכותך למכירה הבאה.' : '.')
+          : 'כבר שילמת ' + money(paid) + ' לפי המשקל המרבי. המשקל בפועל גבוה יותר, ולכן נותר לתשלום ההפרש: <b>' + money(r2(w.runningTotal - paid)) + '</b> – יוצג כפתור לתשלום, וקישור יישלח גם לדוא"ל.') + '</p>'
       : payByLink()
       ? '<p>לאחר האישור לא ניתן יהיה לשנות את המשקלים. הסכום לתשלום: <b>' + money(w.runningTotal) + '</b> – יוצג כפתור לתשלום מאובטח, וקישור יישלח גם לדוא"ל.</p>'
       : '<p>לאחר האישור לא ניתן יהיה לשנות את המשקלים, ויבוצע חיוב סופי של <b>' + money(w.runningTotal) +
@@ -1148,7 +1162,8 @@
     ['sessionDays', 'משך התחברות (ימים)', 'number'], ['backupKeep', 'מספר גיבויים לשמירה', 'number'],
     ['paymentLinkUrl', 'קישור לדף התשלום בנדרים פלוס (למשל https://nedar.im/…). ריק = סליקת אשראי', 'url'],
     ['prepayMax', 'גבייה כבר באישור ההזמנה, לפי המשקל המרבי (ההפרש אחרי השקילה נשמר ללקוח כזיכוי למכירה הבאה). כבוי = תשלום אחרי עדכון המשקלים', 'checkbox'],
-    ['confirmPauseUntil', 'חסימת אישור הזמנות עד (הלקוחות יכולים רק למלא סל; בסיום תישלח תזכורת לסגירת ההזמנה). ריק = ללא חסימה', 'datetime']
+    ['confirmPauseUntil', 'חסימת אישור הזמנות עד (הלקוחות יכולים רק למלא סל; בסיום תישלח תזכורת לסגירת ההזמנה). ריק = ללא חסימה', 'datetime'],
+    ['weightsPauseUntil', 'חסימת עדכון משקלים עד (הלקוחות רואים את הטבלה אך לא יכולים להזין או לאשר; החיוב האוטומטי והתזכורת נדחים – החיוב לא לפני 3 שעות מסיום החסימה). ריק = ללא חסימה', 'datetime']
   ];
   ADMIN.settings = function () {
     return call('admin.settings.get').then(function (d) {

@@ -59,7 +59,8 @@ var Templates = (function () {
     return '<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:12px;margin:12px 0">' +
       '<p style="margin:0 0 6px"><b>שימו לב: התשלום מתבצע כבר עכשיו</b></p>' +
       '<p style="margin:0">בגלל תקלה זמנית בנדרים פלוס, החיוב מתבצע כבר באישור ההזמנה, לפי המשקל המרבי של כל קרטון. ' +
-      'אחרי השקילה נחשב את המחיר לפי המשקל בפועל. אם שילמתם יותר, ההפרש יישמר לזכותכם וינוכה אוטומטית מההזמנה הבאה.</p></div>' +
+      'אחרי השקילה נחשב את המחיר לפי המשקל בפועל. אם שילמתם יותר, ההפרש יישמר לזכותכם וינוכה אוטומטית מההזמנה הבאה. ' +
+      'אם המשקל בפועל גבוה מהמשקל המרבי, ההפרש ייגבה בקישור תשלום נוסף.</p></div>' +
       '<p>סכום לפי משקל מרבי: <b>' + Util.fmtMoney(calc.maxTotal) + '</b>' +
       (applied ? '<br>זיכוי מהזמנה קודמת: <b>−' + Util.fmtMoney(applied) + '</b>' : '') +
       (due > 0 ? '<br><b>לתשלום עכשיו: ' + Util.fmtMoney(due) + '</b>' : '<br><b>לא נדרש תשלום נוסף.</b>') + '</p>' +
@@ -164,12 +165,18 @@ var Templates = (function () {
     },
     paymentRequest: function (c, sale, order, cartons, due, url) {
       var rows = cartonRows(cartons);
+      // גבייה מראש לפי משקל מרבי, והמשקל בפועל יצא גבוה יותר – נגבה רק ההפרש
+      var paidAhead = Util.money(Payments.chargedTotal(order.id) + (order.creditApplied || 0));
+      var diff = paidAhead > 0 && (cartons || []).some(function (x) { return !x.unit && x.finalWeightKg > x.maxWeightKg; });
       return {
-        subject: 'לתשלום: ' + Util.fmtMoney(due) + ' – ' + sale.name,
-        html: layout('המשקלים אושרו – לתשלום', '<p>שלום ' + e(c.name) + ',</p>' +
+        subject: (diff ? 'הפרש משקל לתשלום: ' : 'לתשלום: ') + Util.fmtMoney(due) + ' – ' + sale.name,
+        html: layout(diff ? 'המשקלים אושרו – הפרש לתשלום' : 'המשקלים אושרו – לתשלום', '<p>שלום ' + e(c.name) + ',</p>' +
+          (diff ? '<p>העופות שהגיעו היו גדולים מהמשקל המרבי שלפיו שילמת מראש, ולכן נותר הפרש קטן לתשלום. ' +
+            'זה <b>לא</b> תשלום כפול – נגבה רק ההפרש בין מה ששולם לבין המשקל בפועל.</p>' : '') +
           '<table style="border-collapse:collapse;width:100%">' + rows + '</table>' +
           (order.orderFee ? '<div>דמי הזמנה: ' + Util.fmtMoney(order.orderFee) + '</div>' : '') +
-          '<p><b>סכום לתשלום: ' + Util.fmtMoney(due) + '</b></p>' +
+          (diff ? '<div>סכום לפי המשקל בפועל: ' + Util.fmtMoney(order.finalAmount) + '</div><div>שולם מראש: ' + Util.fmtMoney(paidAhead) + '</div>' : '') +
+          '<p><b>' + (diff ? 'נותר לתשלום (ההפרש): ' : 'סכום לתשלום: ') + Util.fmtMoney(due) + '</b></p>' +
           (url ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + button(url, 'לתשלום מאובטח')
             : '<p>קישור לתשלום יישלח בהמשך.</p>') +
           '<p class="small">אפשר לשלם גם מהאזור האישי באתר.</p>' + button(link('home', {}), 'לאזור האישי'))
@@ -251,7 +258,7 @@ var Notify = (function () {
     },
     weightsReminder: function (order, sale) {
       var c = customer(order.customerId); if (!c) return;
-      Email.enqueue('WEIGHTS_REMINDER', c.email, Templates.weightsReminder(c, sale, sale.defaultChargeAt), { dedupeKey: 'wrem:' + order.id });
+      Email.enqueue('WEIGHTS_REMINDER', c.email, Templates.weightsReminder(c, sale, Weights.defaultChargeAt(sale)), { dedupeKey: 'wrem:' + order.id });
     },
     chargeReceipt: function (order, sale, cartons) {
       var c = customer(order.customerId); if (!c) return;
