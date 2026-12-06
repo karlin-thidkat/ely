@@ -105,24 +105,37 @@
    * חלון חוסם למשתמש מחובר שחסרים לו שם מלא או טלפון (למשל כניסה ראשונה עם Google):
    * אי אפשר לסגור אותו בלי למלא (או לצאת מהחשבון).
    */
+  /** שדות הפרטים האישיים (הרשמה, פרופיל, חלון השלמת פרטים). */
+  function personFields(u, withEmail) {
+    u = u || {};
+    return '<div class="grid2">' +
+      fieldHtml({ name: 'firstName', label: 'שם פרטי', value: u.firstName || '', required: true, autocomplete: 'given-name' }) +
+      fieldHtml({ name: 'lastName', label: 'שם משפחה', value: u.lastName || '', required: true, autocomplete: 'family-name' }) + '</div>' +
+      (withEmail || '') +
+      '<div class="grid2">' +
+      fieldHtml({ name: 'phone', label: 'טלפון', type: 'tel', value: u.phone || '', required: true, autocomplete: 'tel' }) +
+      fieldHtml({ name: 'phone2', label: 'טלפון נוסף (רשות)', type: 'tel', value: u.phone2 || '' }) + '</div>' +
+      '<div class="grid2">' +
+      fieldHtml({ name: 'city', label: 'עיר', value: u.city || '', required: true, autocomplete: 'address-level2' }) +
+      fieldHtml({ name: 'street', label: 'רחוב ומספר בית', value: u.street || '', required: true, autocomplete: 'street-address' }) + '</div>';
+  }
+  function personData(d) { return { firstName: d.firstName, lastName: d.lastName, phone: d.phone, phone2: d.phone2 || '', city: d.city, street: d.street }; }
   function requireProfile() {
     var u = S.user;
     if (!u || S.phoneLock) return;
-    if (!S.profileForce && isFullName(u.name) && hasPhone(u)) return;
+    if (!S.profileForce && (u.profileComplete || (u.profileComplete === undefined && isFullName(u.name) && hasPhone(u)))) return;
     S.profileForce = false;
     S.phoneLock = true;
     $('modal').classList.add('locked');
-    openModal('<h2>השלמת פרטים</h2><p>כדי להמשיך להזמין יש להשלים שם מלא ומספר טלפון.</p>' +
-      '<form id="profile-form">' +
-      fieldHtml({ name: 'name', label: 'שם מלא (פרטי ומשפחה)', value: isFullName(u.name) ? u.name : (String(u.name || '').indexOf('@') < 0 ? (u.name || '') : ''), required: true, autocomplete: 'name' }) +
-      fieldHtml({ name: 'phone', label: 'טלפון', type: 'tel', value: u.phone || '', required: true, autocomplete: 'tel' }) +
+    openModal('<h2>השלמת פרטים</h2><p>כדי להמשיך להזמין יש להשלים את הפרטים האישיים. הטלפון משמש ליצירת קשר ולתיאום ההזמנה בלבד.</p>' +
+      '<form id="profile-form">' + personFields(u) +
       '<div class="row" style="margin-top:14px"><button class="btn primary" type="submit">שמירה והמשך</button>' +
       '<button class="btn" type="button" id="profile-logout">יציאה מהחשבון</button></div></form>');
     $('profile-form').onsubmit = function (e) {
       e.preventDefault();
       var btn = e.target.querySelector('[type=submit]');
       var d = formData(e.target);
-      busy(btn, call('profile.update', { name: d.name, phone: d.phone })).then(function (nu) {
+      busy(btn, call('profile.update', personData(d))).then(function (nu) {
         S.user = nu; S.phoneLock = false; $('modal').classList.remove('locked'); closeModal(); renderNav(); toast('הפרטים נשמרו');
         go(S.view, S.params);   // הדף שמאחורי החלון מוצג מחדש עם השם המעודכן
       }).catch(function () {});
@@ -453,9 +466,7 @@
   VIEWS.register = function () {
     setMain(authLayout('register',
       '<form data-submit="register">' +
-      fieldHtml({ name: 'name', label: 'שם מלא (פרטי ומשפחה)', required: true, autocomplete: 'name' }) +
-      fieldHtml({ name: 'email', label: 'מייל', type: 'email', required: true, autocomplete: 'email' }) +
-      fieldHtml({ name: 'phone', label: 'טלפון', type: 'tel', required: true, autocomplete: 'tel' }) +
+      personFields(null, fieldHtml({ name: 'email', label: 'מייל', type: 'email', required: true, autocomplete: 'email' })) +
       fieldHtml({ name: 'password', label: 'סיסמה', type: 'password', required: true, autocomplete: 'new-password', hint: '8 תווים לפחות, אותיות וספרות' }) +
       fieldHtml({ name: 'password2', label: 'אימות סיסמה', type: 'password', required: true, autocomplete: 'new-password' }) +
       '<button class="btn primary block" type="submit">הרשמה</button></form>' +
@@ -503,13 +514,11 @@
   VIEWS.profile = function () {
     var u = S.user;
     setMain('<div class="card form"><h1>הפרופיל שלי</h1><form data-submit="profile">' +
-      fieldHtml({ name: 'name', label: 'שם מלא (פרטי ומשפחה)', value: u.name, required: true }) +
-      fieldHtml({ name: 'email', label: 'דוא"ל', value: u.email, disabled: true }) +
-      fieldHtml({ name: 'phone', label: 'טלפון', type: 'tel', value: u.phone || '', required: true, autocomplete: 'tel' }) +
+      personFields(u, fieldHtml({ name: 'email', label: 'דוא"ל', value: u.email, disabled: true })) +
       '<p><button class="btn primary" type="submit">שמירה</button></p></form>' +
       '<p class="small muted">התחברות: ' + (u.hasPassword ? 'סיסמה' : '') + (u.hasPassword && u.hasGoogle ? ' + ' : '') + (u.hasGoogle ? 'Google' : '') + '</p></div>');
   };
-  A.profile = function (f, d) { return call('profile.update', d).then(function (u) { S.user = u; toast('נשמר'); }); };
+  A.profile = function (f, d) { return call('profile.update', personData(d)).then(function (u) { S.user = u; toast('נשמר'); }); };
 
   // ---------------- לקוח: בית ----------------
   function phaseChip(s) {
@@ -1068,9 +1077,9 @@
             '<td class="row"><button class="btn small" data-a="editProd" data-id="' + p.id + '">עריכה</button><button class="btn small danger" data-a="deleteProd" data-id="' + p.id + '">מחיקה</button></td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<h2>תחנות חלוקה</h2><p><button class="btn small" data-a="editStation">הוספת תחנה</button></p>' +
-        '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
+        '<div class="card table-wrap"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
         c.stations.map(function (s) {
-          return '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + (s.active ? '✓' : '—') + '</td>' +
+          return '<tr><td>' + shapeIcon(c.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + (s.active ? '✓' : '—') + '</td>' +
             '<td><button class="btn small" data-a="editStation" data-id="' + s.id + '">עריכה</button></td></tr>';
         }).join('') + '</tbody></table></div>';
     });
@@ -1114,6 +1123,7 @@
     formModal({ title: s.id ? 'עריכת תחנה' : 'תחנה חדשה', fields: [
       { name: 'name', label: 'שם', value: s.name, required: true },
       { name: 'address', label: 'כתובת', value: s.address },
+      shapeField(S.ctx.catalog.shapes, s.shape),
       { name: 'notes', label: 'הערות', type: 'textarea', value: s.notes },
       { name: 'active', label: 'פעילה', type: 'checkbox', value: s.id ? s.active : true }
     ] }, function (v) { v.id = s.id; return call('admin.catalog.saveStation', v).then(reloadAdmin('catalog')); });
@@ -1122,9 +1132,10 @@
   ADMIN.customers = function () {
     return call('admin.customers.list').then(function (list) {
       S.ctx.customers = list;
-      return '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>דוא"ל</th><th>טלפון</th><th>זיכוי</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
+      return '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>דוא"ל</th><th>טלפון</th><th>כתובת</th><th>זיכוי</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
         list.map(function (c) {
-          return '<tr><td>' + esc(c.name) + '</td><td class="ltr">' + esc(c.email) + '</td><td class="ltr">' + esc(c.phone || '') + '</td>' +
+          return '<tr><td>' + esc(c.name) + '</td><td class="ltr">' + esc(c.email) + '</td><td class="ltr">' + esc(c.phone || '') + (c.phone2 ? '<br>' + esc(c.phone2) : '') + '</td>' +
+            '<td class="small">' + (c.city || c.street ? esc([c.street, c.city].filter(Boolean).join(', ')) : (c.role === 'admin' ? '' : chip('חסרה', 'warn'))) + '</td>' +
             '<td>' + (c.creditBalance ? '<b>' + money(c.creditBalance) + '</b> ' : '<span class="muted">—</span> ') + '<button class="btn small" data-a="editCredit" data-id="' + esc(c.id) + '">עדכון</button></td>' +
             '<td>' + (c.role === 'admin' ? chip('מנהל', 'warn') : 'לקוח') + '</td>' +
             '<td class="small">' + (c.hasPassword ? 'סיסמה ' : '') + (c.hasGoogle ? 'Google' : '') + '</td><td class="small">' + esc(c.createdAtText) + '</td></tr>';
@@ -1256,7 +1267,7 @@
   }
 
   // ---------------- ניהול מכירה ----------------
-  var SALE_TABS = [['details', 'פרטים'], ['products', 'מוצרים ומחירים'], ['cartons', 'קרטונים'], ['stations', 'תחנות'], ['orders', 'הזמנות'], ['payments', 'תשלומים']];
+  var SALE_TABS = [['details', 'פרטים'], ['products', 'מוצרים ומחירים'], ['cartons', 'קרטונים'], ['stations', 'תחנות'], ['orders', 'הזמנות'], ['payments', 'תשלומים'], ['labels', 'מדבקות']];
   VIEWS.adminSale = function (p) {
     return swr('asale:' + p.saleId, 'admin.sales.get', { saleId: p.saleId }, function (v) { S.ctx.v = v; S.ctx.tab = S.ctx.tab || p.tab || 'details'; renderAdminSale(); });
   };
@@ -1490,15 +1501,16 @@
   };
   SALE_TAB.stations = function () {
     var v = S.ctx.v;
-    sb('<p><button class="btn small" data-a="editSaleStation">תחנה חדשה</button></p><div class="card table-wrap"><table><thead><tr><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
+    sb('<p><button class="btn small" data-a="editSaleStation">תחנה חדשה</button></p><div class="card table-wrap"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
       v.stations.map(function (s) {
-        return '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + (s.active ? '✓' : '—') + '</td><td><button class="btn small" data-a="editSaleStation" data-id="' + s.id + '">עריכה</button></td></tr>';
+        return '<tr><td>' + shapeIcon(v.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + (s.active ? '✓' : '—') + '</td><td><button class="btn small" data-a="editSaleStation" data-id="' + s.id + '">עריכה</button></td></tr>';
       }).join('') + '</tbody></table></div>');
   };
   A.editSaleStation = function (el) {
     var v = S.ctx.v, s = find(v.stations, el.getAttribute('data-id'));
     formModal({ title: s.id ? 'עריכת תחנה' : 'תחנה חדשה', fields: [
       { name: 'name', label: 'שם', value: s.name, required: true }, { name: 'address', label: 'כתובת', value: s.address },
+      shapeField(v.shapes, s.shape),
       { name: 'notes', label: 'הערות', type: 'textarea', value: s.notes }, { name: 'active', label: 'פעילה', type: 'checkbox', value: s.id ? s.active : true }
     ] }, function (d) { d.saleId = v.sale.id; d.id = s.id; return call('admin.sales.saveStation', d).then(afterSaleSave); });
   };
@@ -1524,6 +1536,118 @@
       }).join('') + '</tbody></table></div>');
   }
   CH.orderFilter = function (el) { renderOrdersList(el.value); };
+  // ---------------- מדבקות לקרטונים ----------------
+  function shapeSvg(shapes, key) { var sh = (shapes || []).filter(function (x) { return x.key === key; })[0]; return sh ? sh.svg : ''; }
+  /** אייקון הצורה (SVG קבוע מהשרת) על רקע לבן – גם במצב כהה. */
+  function shapeIcon(shapes, key, size) {
+    var svg = shapeSvg(shapes, key);
+    return svg ? '<span class="shape-ic" style="width:' + size + 'px;height:' + size + 'px">' + svg + '</span>' : '<span class="muted small">—</span>';
+  }
+  function shapeField(shapes, value) {
+    return { name: 'shape', label: 'צורה במדבקות (לזיהוי התחנה)', type: 'select', value: value || '',
+      hint: 'לכל תחנה פעילה צורה משלה. ריק = הצורה הפנויה הראשונה.',
+      options: [{ value: '', label: 'אוטומטי' }].concat((shapes || []).map(function (x) { return { value: x.key, label: x.label }; })) };
+  }
+  SALE_TAB.labels = function () {
+    sb('<div class="loading">טוען…</div>');
+    var opts = S.ctx.lblOpts = S.ctx.lblOpts || { onlyPaid: false, layout: 'single' };
+    call('admin.labels.list', { saleId: S.ctx.v.sale.id, onlyPaid: opts.onlyPaid }).then(function (d) {
+      S.ctx.labels = d;
+      var warn = (d.missingShape.length ? '<div class="note bad">לתחנות האלה אין צורה: <b>' + d.missingShape.map(esc).join(', ') + '</b>. הגדירו צורה בלשונית «תחנות» לפני ההדפסה.</div>' : '') +
+        (d.unpaidIncluded ? '<div class="note">' + d.unpaidIncluded + ' מדבקות שייכות להזמנות שעוד לא שולמו (מסומנות בדף השער).</div>' : '') +
+        (d.skippedUnpaid ? '<div class="note">' + d.skippedUnpaid + ' הזמנות שלא שולמו לא נכללו.</div>' : '');
+      var html = '<div class="card"><div class="row" style="gap:16px;flex-wrap:wrap;align-items:center">' +
+        '<label class="row" style="color:inherit"><input type="checkbox" id="lbl-paid"' + (opts.onlyPaid ? ' checked' : '') + '> רק הזמנות ששולמו</label>' +
+        '<label>פריסה <select id="lbl-layout"><option value="single"' + (opts.layout === 'single' ? ' selected' : '') + '>מדבקה בדף (10×10 ס"מ)</option>' +
+        '<option value="a4"' + (opts.layout === 'a4' ? ' selected' : '') + '>דף A4 – 4 מדבקות</option></select></label></div>' +
+        '<p class="small muted" style="margin:8px 0 0">ההדפסה נפתחת בחלון ההדפסה של הדפדפן: אפשר להדפיס ישירות או לבחור «שמירה כ-PDF». בהגדרות ההדפסה יש לבחור שוליים «ללא» וקנה מידה 100%.</p></div>' + warn +
+        '<h2>' + d.total + ' מדבקות</h2>' +
+        (d.total ? '<p><button class="btn primary" data-a="printLabels" data-p="">הדפסת הכול (כל המוצרים)</button></p>' : '<p class="muted">אין הזמנות מאושרות.</p>') +
+        '<div class="card table-wrap"><table><thead><tr><th>מוצר</th><th>לפי תחנה</th><th>סה"כ</th><th></th></tr></thead><tbody>' +
+        d.products.map(function (p) {
+          return '<tr><td><b>' + esc(p.productName) + '</b></td><td class="small">' + p.stations.map(function (x) { return shapeIcon(d.shapes, x.shape, 16) + ' ' + esc(x.stationName) + ': ' + x.count; }).join('<br>') + '</td>' +
+            '<td>' + p.total + '</td><td><button class="btn small" data-a="printLabels" data-p="' + esc(p.productId) + '">הדפסה</button></td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<h2>הדפסה חוזרת של מדבקה</h2><input id="lbl-q" placeholder="חיפוש לפי שם, טלפון או מספר הזמנה" style="max-width:360px"><div id="lbl-res"></div>';
+      sb(html);
+      $('lbl-paid').onchange = function () { opts.onlyPaid = this.checked; SALE_TAB.labels(); };
+      $('lbl-layout').onchange = function () { opts.layout = this.value; };
+      $('lbl-q').oninput = function () {
+        var q = this.value.trim().toLowerCase();
+        if (q.length < 2) { $('lbl-res').innerHTML = ''; return; }
+        var hits = d.labels.filter(function (l) { return (l.firstName + ' ' + l.lastName + ' ' + l.phone + ' ' + l.orderRef).toLowerCase().indexOf(q) >= 0; }).slice(0, 40);
+        $('lbl-res').innerHTML = hits.length ? '<div class="card table-wrap"><table><tbody>' + hits.map(function (l) {
+          return '<tr><td>' + esc(l.firstName + ' ' + l.lastName) + '</td><td>' + esc(l.productName) + ' ' + l.n + '/' + l.of + '</td><td>' + esc(l.stationName) + '</td><td class="ltr">' + esc(l.orderRef) + '</td>' +
+            '<td><button class="btn small" data-a="reprintLabel" data-k="' + esc(l.key) + '">הדפסה חוזרת</button></td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="muted">לא נמצא</p>';
+      };
+    }).catch(fail);
+  };
+  function labelHtml(l, shapes, reprintAt) {
+    return '<div class="lbl">' +
+      '<div class="lbl-top"><div class="lbl-shape">' + shapeSvg(shapes, l.shape) + '</div><div class="lbl-st">' + esc(l.stationName || '—') + '</div></div>' +
+      '<div class="lbl-prod">' + esc(l.productName) + '</div>' +
+      '<div class="lbl-name">' + esc(l.firstName) + ' <b>' + esc(l.lastName) + '</b></div>' +
+      '<div class="lbl-line">טלפון: <span dir="ltr">' + esc(l.phone) + '</span>' + (l.phone2 ? ' · <span dir="ltr">' + esc(l.phone2) + '</span>' : '') + '</div>' +
+      '<div class="lbl-line">כמות: ' + esc(l.qtyText) + '</div>' +
+      (reprintAt ? '<div class="lbl-re">הדפסה חוזרת · ' + esc(reprintAt) + '</div>' : '') +
+      '<div class="lbl-foot"><span>הזמנה <span dir="ltr">' + esc(l.orderRef) + '</span></span><span>קרטון ' + l.n + ' מתוך ' + l.of + '</span></div></div>';
+  }
+  function coverHtml(p, d) {
+    return '<div class="lbl lbl-cover"><div class="lbl-prod" style="border-top:0">' + esc(p.productName) + '</div><div class="lbl-line">' + esc(d.sale.name) + '</div>' +
+      '<table>' + p.stations.map(function (x) { return '<tr><td class="lbl-mini">' + shapeSvg(d.shapes, x.shape) + '</td><td>' + esc(x.stationName) + '</td><td><b>' + x.count + '</b></td></tr>'; }).join('') +
+      '<tr class="lbl-tot"><td></td><td>סה"כ קרטונים</td><td>' + p.total + '</td></tr></table>' +
+      (p.unpaid ? '<div class="lbl-line">מתוכם ' + p.unpaid + ' בהזמנות שעוד לא שולמו</div>' : '') + '</div>';
+  }
+  /** מסמך הדפסה: עמוד 10×10 לכל מדבקה, או דפי A4 עם 4 מדבקות. מודפס מתוך iframe נסתר. */
+  function printDoc(pages, layout, title) {
+    var css = '@page{size:' + (layout === 'a4' ? 'A4' : '100mm 100mm') + ';margin:0}' +
+      '*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#000}body{font-family:Arial,"Segoe UI",sans-serif;direction:rtl}' +
+      '.sheet{width:210mm;height:297mm;padding:10mm 4mm;display:grid;grid-template-columns:100mm 100mm;grid-auto-rows:100mm;column-gap:2mm;row-gap:5mm;justify-content:center;page-break-after:always;break-after:page}' +
+      '.lbl{width:100mm;height:100mm;padding:4mm 5mm;display:flex;flex-direction:column;overflow:hidden;border:.3mm dashed #999}' +
+      '.single .lbl{page-break-after:always;break-after:page;border:0}' +
+      '.lbl-top{display:flex;align-items:center;gap:4mm;height:35mm}.lbl-shape{width:33mm;height:33mm;flex:none}.lbl-shape svg,.lbl-mini svg{width:100%;height:100%;display:block}' +
+      '.lbl-st{font-size:8mm;font-weight:800;line-height:1.1}' +
+      '.lbl-prod{font-size:6.5mm;font-weight:800;border-top:.7mm solid #000;border-bottom:.7mm solid #000;padding:1.2mm 0;margin:2mm 0 1.5mm}' +
+      '.lbl-name{font-size:7mm;line-height:1.15;margin-bottom:1mm}.lbl-line{font-size:4.6mm;line-height:1.35}' +
+      '.lbl-re{margin-top:1.5mm;border:.8mm solid #000;text-align:center;font-weight:800;font-size:4.2mm;padding:.8mm}' +
+      '.lbl-foot{margin-top:auto;display:flex;justify-content:space-between;font-size:4.6mm;font-weight:800;border-top:.4mm solid #000;padding-top:1.2mm}' +
+      '.lbl-cover table{width:100%;border-collapse:collapse;font-size:5mm;margin-top:2mm}.lbl-cover td{padding:.8mm 0;border-bottom:.3mm solid #000}.lbl-mini{width:8mm;height:8mm;padding-left:2mm}.lbl-tot td{font-weight:800;border-bottom:0}';
+    var body = layout === 'a4'
+      ? pages.reduce(function (acc, p, i) { if (i % 4 === 0) acc.push([]); acc[acc.length - 1].push(p); return acc; }, []).map(function (g) { return '<div class="sheet">' + g.join('') + '</div>'; }).join('')
+      : '<div class="single">' + pages.join('') + '</div>';
+    var fr = document.createElement('iframe');
+    fr.style.cssText = 'position:fixed;width:0;height:0;border:0;left:-9999px';
+    document.body.appendChild(fr);
+    var doc = fr.contentWindow.document;
+    doc.open(); doc.write('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>' + body + '</body></html>'); doc.close();
+    setTimeout(function () { fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(function () { fr.remove(); }, 60000); }, 300);
+  }
+  A.printLabels = function (el) {
+    var d = S.ctx.labels, pid = el.getAttribute('data-p'), layout = S.ctx.lblOpts.layout;
+    var prods = d.products.filter(function (p) { return !pid || p.productId === pid; });
+    var pages = [];
+    prods.forEach(function (p) {
+      var ls = d.labels.filter(function (l) { return l.productId === p.productId; });
+      p.unpaid = ls.filter(function (l) { return l.unpaid; }).length;
+      pages.push(coverHtml(p, d));
+      ls.forEach(function (l) { pages.push(labelHtml(l, d.shapes)); });
+    });
+    var count = pages.length - prods.length;
+    printDoc(pages, layout, 'מדבקות – ' + (pid ? prods[0].productName : 'כל המוצרים') + ' – ' + d.sale.name);
+    call('admin.labels.logPrint', { saleId: d.sale.id, count: count, product: pid ? prods[0].productName : 'הכול' }).catch(function () {});
+  };
+  A.reprintLabel = function (el) {
+    var d = S.ctx.labels, key = el.getAttribute('data-k');
+    var l = d.labels.filter(function (x) { return x.key === key; })[0];
+    if (!l) return;
+    confirmDialog('הדפסה חוזרת', '<p>תודפס מדבקה אחת מסומנת «הדפסה חוזרת» עבור <b>' + esc(l.firstName + ' ' + l.lastName) + '</b> – ' + esc(l.productName) + ', קרטון ' + l.n + ' מתוך ' + l.of + '.</p><p class="small muted">יש להשמיד את המדבקה הקודמת אם נמצאה, כדי שלא יהיו שתי מדבקות לאותו קרטון.</p>', 'הדפסה').then(function (y) {
+      if (!y) return;
+      var now = new Date(), pad = function (n) { return (n < 10 ? '0' : '') + n; };
+      printDoc([labelHtml(l, d.shapes, pad(now.getDate()) + '/' + pad(now.getMonth() + 1) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()))], S.ctx.lblOpts.layout, 'הדפסה חוזרת');
+      call('admin.labels.logPrint', { saleId: d.sale.id, count: 1, reprint: true, key: key, product: l.productName }).catch(function () {});
+    });
+  };
   SALE_TAB.payments = function () {
     sb('<div class="loading">טוען…</div>');
     call('admin.payments.list', { saleId: S.ctx.v.sale.id }).then(function (list) {

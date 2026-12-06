@@ -45,11 +45,11 @@ const order = (tok, saleId) => ok('shop.sale', { saleId }, tok).order;
 console.log('Running prepay & credit tests (' + (CF ? 'Cloudflare' : 'Apps Script') + ')…');
 
 test('setup: pay link on; charging at confirmation is the default', () => {
-  admin = ok('auth.register', { name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' }).token;
-  const r1 = ok('auth.register', { name: 'לקוח אחד', email: C1, password: 'Passw0rd1', phone: '050-0000000' });
+  admin = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' }).token;
+  const r1 = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח אחד', email: C1, password: 'Passw0rd1', phone: '050-0000000' });
   c1 = r1.token; c1Id = r1.user.id;
-  c2 = ok('auth.register', { name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '050-1234567' }).token;
-  const r3 = ok('auth.register', { name: 'לקוח שלוש', email: 'c3@example.test', password: 'Passw0rd3', phone: '050-1234567' });
+  c2 = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '050-1234567' }).token;
+  const r3 = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח שלוש', email: 'c3@example.test', password: 'Passw0rd3', phone: '050-1234567' });
   c3 = r3.token; c3Id = r3.user.id;
   ok('admin.settings.save', { settings: { paymentLinkUrl: 'https://nedar.im/TEST1' } }, admin);
   assert.strictEqual(ok('admin.settings.get', {}, admin).settings.prepayMax, true);

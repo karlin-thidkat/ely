@@ -38,10 +38,10 @@ const A = async (action, p, t) => {
 };
 
 async function seed() {
-  const admin = (await A('auth.register', { name: 'מנהל הדגמה', email: 'admin@example.test', password: 'Admin1234', phone: '050-1234567' })).token;
-  await A('auth.register', { name: 'לקוח הדגמה', email: 'customer@example.test', password: 'Demo1234', phone: '050-0000000' });
+  const admin = (await A('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'מנהל הדגמה', email: 'admin@example.test', password: 'Admin1234', phone: '050-1234567' })).token;
+  await A('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח הדגמה', email: 'customer@example.test', password: 'Demo1234', phone: '050-0000000' });
   // חשבון ותיק בלי טלפון ובלי שם מלא – לבדיקת החלון החוסם
-  const np = (await A('auth.register', { name: 'לקוח בלי טלפון', email: 'nophone@example.test', password: 'Demo1234', phone: '050-0000001' })).user.id;
+  const np = (await A('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח בלי טלפון', email: 'nophone@example.test', password: 'Demo1234', phone: '050-0000001' })).user.id;
   await core.run((app) => { app.Db.update('Customers', np, { phone: '', name: 'nophone@example.test' }); });
   await A('admin.settings.save', { settings: {
     businessName: 'מכירת עופות', subtitle: 'השחיטה המיוחדת · איגוד רבני קארלין',

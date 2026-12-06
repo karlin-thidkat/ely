@@ -130,6 +130,8 @@ var Api = (function () {
     return { balance: Payments.creditBalance(id), rows: Payments.creditRows(id).map(function (r) { r.createdAtText = Time.fmt(r.createdAt); return r; }) };
   });
   route('admin.customers.setCredit', 'admin', true, function (ctx, p) { return Payments.setCredit(ctx.actor, p); });
+  route('admin.labels.list', 'admin', false, function (ctx, p) { return Labels.list(Util.str(p.saleId, 64), { onlyPaid: p.onlyPaid === true }); });
+  route('admin.labels.logPrint', 'admin', true, function (ctx, p) { return Labels.logPrint(ctx.actor, Util.str(p.saleId, 64), p); });
   route('admin.report.rebuild', 'admin', true, function (ctx, p) { var r = Reports.build(p.saleId); Audit.log(ctx.actor, 'REPORT_BUILT', 'Sale', p.saleId, null, null, p.saleId); return r; });
   route('admin.report.download', 'admin', false, function (ctx, p) { return Reports.download(p.saleId); });
   route('admin.backup.now', 'admin', false, function (ctx) {
@@ -151,7 +153,7 @@ var Api = (function () {
         if (r.role !== 'public' && !user) throw new AppError('AUTH', 'יש להתחבר מחדש');
         if (r.role === 'admin' && user.role !== 'admin') throw new AppError('FORBIDDEN', 'אין הרשאה לפעולה זו');
         // שם מלא וטלפון חובה: בלי שניהם בפרופיל לא ניתן למלא או לאשר הזמנה
-        if (NEEDS_PROFILE[action] && !Auth.profileComplete(user)) throw new AppError('PROFILE_INCOMPLETE', 'יש להשלים שם מלא ומספר טלפון לפני המשך ההזמנה');
+        if (NEEDS_PROFILE[action] && !Auth.profileComplete(user)) throw new AppError('PROFILE_INCOMPLETE', 'יש להשלים פרטים אישיים (שם פרטי ומשפחה, טלפון, עיר ורחוב) לפני המשך ההזמנה');
         var ctx = { user: user, actor: user ? { id: user.id, role: user.role } : Actor.system, reqId: reqId };
         return r.fn(ctx, payload);
       };

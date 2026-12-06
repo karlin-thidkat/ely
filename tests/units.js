@@ -39,8 +39,8 @@ let admin, c1, saleId, chicken, liver, stationId, o1;
 console.log('Running unit-product tests (' + (CF ? 'Cloudflare' : 'Apps Script') + ')…');
 
 test('catalog: a product can be sold by unit at a fixed price, without a carton type', () => {
-  admin = ok('auth.register', { name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' }).token;
-  c1 = ok('auth.register', { name: 'לקוח אחד', email: 'c1@example.test', password: 'Passw0rd1', phone: '050-1234567' }).token;
+  admin = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' }).token;
+  c1 = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח אחד', email: 'c1@example.test', password: 'Passw0rd1', phone: '050-1234567' }).token;
   const ct = ok('admin.catalog.saveCartonType', { name: 'קרטון', maxWeightKg: 10, estWeightKg: 9 }, admin).id;
   ok('admin.catalog.saveProduct', { name: 'עוף שלם', cartonTypeId: ct, pricePerKg: 40 }, admin);
   fails('admin.catalog.saveProduct', { name: 'כבד', soldBy: 'UNIT' }, admin, 'VALIDATION');           // price required

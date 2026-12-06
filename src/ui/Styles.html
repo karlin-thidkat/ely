@@ -262,4 +262,9 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
+  /* שני שדות בשורה (פרטי לקוח); בטלפון – אחד מתחת לשני */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+  .shape-ic { display: inline-block; vertical-align: middle; background: #fff; border-radius: 3px; padding: 2px; }
+  .shape-ic svg { width: 100%; height: 100%; display: block; }
 </style>

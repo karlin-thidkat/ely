@@ -80,15 +80,15 @@ test('Israel time: DST, day-of-week, Shabbat window', () => {
 });
 
 test('registration, duplicate prevention, login, admin role from ADMIN_EMAILS', () => {
-  const a = ok('auth.register', { name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' });
+  const a = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' });
   adminTok = a.token;
   assert.strictEqual(a.user.role, 'admin');
-  c1 = ok('auth.register', { name: 'לקוח אחד', email: 'c1@example.test', password: 'Passw0rd1', phone: '050-1234567' }).token;
-  c2 = ok('auth.register', { name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '050-1234567' }).token;
-  c3 = ok('auth.register', { name: 'לקוח שלוש', email: 'c3@example.test', password: 'Passw0rd3', phone: '050-1234567' }).token;
-  c4 = ok('auth.register', { name: 'לקוח ארבע', email: 'c4@example.test', password: 'Passw0rd4', phone: '050-1234567' }).token;
-  fails('auth.register', { name: 'כפול כפול', email: 'C1@Example.test ', password: 'Passw0rd9', phone: '050-1234567' }, null, 'EMAIL_EXISTS');
-  fails('auth.register', { name: 'חלש מאוד', email: 'weak@example.test', password: 'short', phone: '050-1234567' }, null, 'VALIDATION');
+  c1 = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח אחד', email: 'c1@example.test', password: 'Passw0rd1', phone: '050-1234567' }).token;
+  c2 = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '050-1234567' }).token;
+  c3 = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח שלוש', email: 'c3@example.test', password: 'Passw0rd3', phone: '050-1234567' }).token;
+  c4 = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח ארבע', email: 'c4@example.test', password: 'Passw0rd4', phone: '050-1234567' }).token;
+  fails('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'כפול כפול', email: 'C1@Example.test ', password: 'Passw0rd9', phone: '050-1234567' }, null, 'EMAIL_EXISTS');
+  fails('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'חלש מאוד', email: 'weak@example.test', password: 'short', phone: '050-1234567' }, null, 'VALIDATION');
   fails('auth.login', { email: 'c1@example.test', password: 'wrong-pass1' }, null, 'INVALID_LOGIN');
   const l = ok('auth.login', { email: 'c1@example.test', password: 'Passw0rd1' });
   assert.strictEqual(l.user.role, 'customer');
@@ -474,7 +474,7 @@ test('production guard: mock payments are refused in prod, prod terminal refused
 });
 
 test('formula injection is neutralised when writing to Sheets', () => {
-  const t = ok('auth.register', { name: '=HYPERLINK("http://x") בדיקה', email: 'inj@example.test', password: 'Passw0rd5', phone: '050-1234567' });
+  const t = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: '=HYPERLINK("http://x") בדיקה', email: 'inj@example.test', password: 'Passw0rd5', phone: '050-1234567' });
   const ss = CF ? null : store.spreadsheets[store.props.DB_SPREADSHEET_ID];
   const c = J(g.Db.get('Customers', t.user.id));
   assert.strictEqual(c.name, '=HYPERLINK("http://x") בדיקה', 'value round-trips as text');

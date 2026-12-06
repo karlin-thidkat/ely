@@ -26,7 +26,8 @@ var Catalog = (function () {
     return {
       cartonTypes: Db.all('CartonTypes').sort(sortName),
       products: Db.all('Products').sort(function (a, b) { return (a.sortOrder || 0) - (b.sortOrder || 0) || sortName(a, b); }),
-      stations: Db.all('Stations').sort(sortName)
+      stations: Db.all('Stations').sort(sortName),
+      shapes: STATION_SHAPES
     };
   }
 
@@ -73,6 +74,11 @@ var Catalog = (function () {
   function saveStation(actor, p) {
     var rec = { name: Util.str(p.name, 80), address: Util.str(p.address, 200), notes: Util.str(p.notes, 300), active: p.active !== false };
     Util.assert(rec.name, 'VALIDATION', 'יש להזין שם תחנה');
+    var cur = p.id ? Db.getOrThrow('Stations', p.id) : null;
+    if (p.shape !== undefined || !cur || !cur.shape) {
+      rec.shape = rec.active ? Labels.pickShape(p.shape !== undefined ? p.shape : (cur && cur.shape),
+        Db.where('Stations', function (s) { return s.active && (!cur || s.id !== cur.id); })) : Util.str(p.shape, 20);
+    }
     var out = p.id ? Db.update('Stations', Db.getOrThrow('Stations', p.id).id, rec) : Db.insert('Stations', rec);
     Audit.log(actor, p.id ? 'STATION_UPDATED' : 'STATION_CREATED', 'Station', out.id, rec);
     return out;

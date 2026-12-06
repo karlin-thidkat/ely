@@ -77,7 +77,7 @@ var Sales = (function () {
         soldBy: p.soldBy || 'KG', unitPrice: p.unitPrice, unitLabel: p.unitLabel || '' };
     }));
     Db.insertMany('SaleStations', stations(fromId).map(function (s) {
-      return { saleId: toId, stationId: s.stationId, name: s.name, address: s.address, notes: s.notes, active: s.active };
+      return { saleId: toId, stationId: s.stationId, name: s.name, address: s.address, notes: s.notes, active: s.active, shape: s.shape || '' };
     }));
   }
   function copyFromCatalog(toId) {
@@ -91,7 +91,7 @@ var Sales = (function () {
         soldBy: p.soldBy || 'KG', unitPrice: p.unitPrice, unitLabel: p.unitLabel || '' };
     }));
     Db.insertMany('SaleStations', Db.where('Stations', function (s) { return s.active; }).map(function (s) {
-      return { saleId: toId, stationId: s.id, name: s.name, address: s.address, notes: s.notes, active: true };
+      return { saleId: toId, stationId: s.id, name: s.name, address: s.address, notes: s.notes, active: true, shape: s.shape || '' };
     }));
   }
 
@@ -238,6 +238,11 @@ var Sales = (function () {
     if (row) Util.assert(row.saleId === saleId, 'FORBIDDEN', 'אין הרשאה');
     var rec = { name: Util.str(p.name, 80), address: Util.str(p.address, 200), notes: Util.str(p.notes, 300), active: p.active !== false };
     Util.assert(rec.name, 'VALIDATION', 'יש להזין שם תחנה');
+    if (p.shape !== undefined) {
+      var others = stations(saleId).filter(function (x) { return x.active && (!row || x.id !== row.id); })
+        .map(function (x) { return { name: x.name, shape: Labels.saleStationShape(x) }; });
+      rec.shape = rec.active ? Labels.pickShape(p.shape, others) : Util.str(p.shape, 20);
+    }
     var out;
     if (row) out = Db.update('SaleStations', row.id, rec);
     else { rec.saleId = saleId; rec.stationId = Util.str(p.stationId, 64); out = Db.insert('SaleStations', rec); }
@@ -380,7 +385,8 @@ var Sales = (function () {
       sale: sum,
       cartonTypes: cartonTypes(saleId),
       products: products(saleId),
-      stations: stations(saleId),
+      stations: stations(saleId).map(function (x) { x.shape = Labels.saleStationShape(x); return x; }),
+      shapes: STATION_SHAPES,
       counts: {
         confirmed: count('CONFIRMED'), drafts: count('DRAFT'), cancelled: count('CANCELLED'),
         weightsOpen: orders.filter(function (o) { return o.weightsStatus === 'OPEN'; }).length,

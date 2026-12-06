@@ -38,7 +38,7 @@ let admin, c1, c1Id, saleId, item, stationId;
 console.log('Running phone tests (' + (CF ? 'Cloudflare' : 'Apps Script') + ')…');
 
 test('register: phone is required and validated', () => {
-  const base = { name: 'לקוח אחד', email: 'c1@example.test', password: 'Passw0rd1' };
+  const base = { name: 'לקוח אחד', email: 'c1@example.test', password: 'Passw0rd1', city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1' };
   assert.ok(/טלפון/.test(fails('auth.register', base, null, 'VALIDATION').message));
   fails('auth.register', Object.assign({}, base, { phone: '   ' }), null, 'VALIDATION');
   fails('auth.register', Object.assign({}, base, { phone: '123' }), null, 'VALIDATION');
@@ -46,7 +46,7 @@ test('register: phone is required and validated', () => {
   const r = ok('auth.register', Object.assign({}, base, { phone: '050-1234567' }));
   assert.strictEqual(r.user.phone, '050-1234567');
   c1 = r.token; c1Id = r.user.id;
-  ok('auth.register', { name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '+972 50 123 4567' });
+  ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '+972 50 123 4567' });
 });
 
 test('register: a full name (first and last) is required', () => {
@@ -63,7 +63,7 @@ test('profile: phone cannot be removed', () => {
 });
 
 test('setup: open sale', () => {
-  admin = ok('auth.register', { name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-0000000' }).token;
+  admin = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-0000000' }).token;
   ok('admin.settings.save', { settings: { paymentLinkUrl: 'https://nedar.im/TEST1' } }, admin);
   const ct = ok('admin.catalog.saveCartonType', { name: 'קרטון', maxWeightKg: 10, estWeightKg: 9 }, admin).id;
   ok('admin.catalog.saveProduct', { name: 'עוף שלם', cartonTypeId: ct, pricePerKg: 40 }, admin);
@@ -94,16 +94,44 @@ test('first Google sign-in without a full name: ordering is blocked until name a
     const u = ok('app.boot', {}, r.token).user;
     assert.ok(!u.phone, 'no phone from Google');
     fails('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token, 'PROFILE_INCOMPLETE');
-    fails('profile.update', { name: u.name, phone: '050-1234567' }, r.token, 'VALIDATION');   // still not a full name
+    fails('profile.update', { name: u.name, phone: '050-1234567', city: 'עיר', street: 'רחוב 2' }, r.token, 'VALIDATION');   // still not a full name
     ok('profile.update', { name: 'יוסי כהן', phone: '050-1234567' }, r.token);
+    fails('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token, 'PROFILE_INCOMPLETE');   // עדיין חסרים עיר ורחוב
+    ok('profile.update', { firstName: 'יוסי', lastName: 'כהן', phone: '050-1234567', city: 'עיר', street: 'רחוב 2' }, r.token);
     ok('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token);
   });
 });
 
 test('existing customer with a one-word name (and a phone) is also asked to complete it', () => {
-  const r = ok('auth.register', { name: 'דוד לוי', email: 'old@example.test', password: 'Passw0rd7', phone: '050-1234567' });
-  g.Db.update('Customers', r.user.id, { name: 'דוד' }); g.Db.reset();
+  const r = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'דוד לוי', email: 'old@example.test', password: 'Passw0rd7', phone: '050-1234567' });
+  g.Db.update('Customers', r.user.id, { name: 'דוד', firstName: '', lastName: '' }); g.Db.reset();   // לקוח ישן: רק שם מלא, בלי שדות נפרדים
   fails('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token, 'PROFILE_INCOMPLETE');
+});
+
+
+test('separate first and last name, city, street and an optional second phone', () => {
+  const base = { email: 'sep@example.test', password: 'Passw0rd8', phone: '050-1234567' };
+  fails('auth.register', Object.assign({ firstName: 'שרה' }, base), null, 'VALIDATION');                 // חסר שם משפחה
+  fails('auth.register', Object.assign({ firstName: 'שרה', lastName: 'לוי', phone2: '12' }, base), null, 'VALIDATION');
+  const r = ok('auth.register', Object.assign({ firstName: 'שרה', lastName: 'בן דוד', phone2: '02-6543210' }, base));
+  assert.strictEqual(r.user.name, 'שרה בן דוד');
+  assert.strictEqual(r.user.lastName, 'בן דוד');
+  assert.strictEqual(r.user.phone2, '02-6543210');
+  assert.strictEqual(r.user.profileComplete, false, 'city and street are still missing');
+  fails('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token, 'PROFILE_INCOMPLETE');
+  const u = ok('profile.update', { firstName: 'שרה', lastName: 'בן דוד', phone: '050-1234567', city: 'ביתר עילית', street: 'הרב 5' }, r.token);
+  assert.strictEqual(u.profileComplete, true);
+  assert.strictEqual(u.phone2, '02-6543210', 'a field that was not sent is kept');
+  ok('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token);
+});
+
+test('existing customer with a full name only: first and last name are split for the form', () => {
+  const r = ok('auth.register', { city: 'עיר', street: 'רחוב 1', name: 'אברהם יצחק כהן', email: 'legacy@example.test', password: 'Passw0rd9', phone: '050-1234567' });
+  g.Db.update('Customers', r.user.id, { firstName: '', lastName: '' }); g.Db.reset();
+  const u = ok('app.boot', {}, r.token).user;
+  assert.strictEqual(u.firstName, 'אברהם');
+  assert.strictEqual(u.lastName, 'יצחק כהן');
+  assert.strictEqual(u.profileComplete, true);
 });
 
 console.log(results.join('\n'));

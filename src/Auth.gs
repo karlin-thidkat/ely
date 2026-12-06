@@ -45,11 +45,52 @@ var Auth = (function () {
     Util.assert(isFullName(name), 'VALIDATION', 'יש להזין שם מלא (שם פרטי ושם משפחה)');
     return name;
   }
-  /** פרטים חובה לפני הזמנה: שם מלא וטלפון. */
-  function profileComplete(c) { return !!c && hasPhone(c) && isFullName(c.name); }
+  /** פיצול שם מלא ישן (לקוחות מלפני השדות הנפרדים): המילה הראשונה = שם פרטי, השאר = שם משפחה. */
+  function splitName(v) {
+    var s = String(v || '').trim();
+    if (!s || s.indexOf('@') >= 0) return { first: '', last: '' };
+    var i = s.search(/\s/);
+    return i < 0 ? { first: s, last: '' } : { first: s.slice(0, i), last: s.slice(i).trim() };
+  }
+  function firstNameOf(c) { return String((c && c.firstName) || '').trim() || splitName(c && c.name).first; }
+  function lastNameOf(c) { return String((c && c.lastName) || '').trim() || splitName(c && c.name).last; }
+  /** פרטים חובה לפני הזמנה: שם פרטי, שם משפחה, טלפון, עיר ורחוב. */
+  function profileComplete(c) {
+    return !!c && hasPhone(c) && !!firstNameOf(c) && !!lastNameOf(c) && String(c.name || '').indexOf('@') < 0 &&
+      !!String(c.city || '').trim() && !!String(c.street || '').trim();
+  }
+  /** טלפון נוסף – רשות; אם הוזן, בבדיקה כמו הטלפון הראשי. */
+  function optionalPhone(v) {
+    var s = Util.str(v, 20);
+    if (!s) return '';
+    Util.assert(/^\+?[0-9]{9,15}$/.test(s.replace(/[\s\-]/g, '')), 'VALIDATION', 'מספר הטלפון הנוסף לא תקין');
+    return s;
+  }
+  /**
+   * שם מהטופס: שם פרטי ושם משפחה בשדות נפרדים (או שם מלא – תאימות לאחור).
+   * מחזיר { firstName, lastName, name } כש-name הוא «פרטי משפחה» (משמש בכל המסכים והדוחות).
+   */
+  function readName(p) {
+    var first = Util.str(p.firstName, 40), last = Util.str(p.lastName, 60);
+    if (!first && !last && p.name != null) { var sp = splitName(requireFullName(p.name)); first = sp.first; last = sp.last; }
+    Util.assert(first && first.indexOf('@') < 0, 'VALIDATION', 'יש להזין שם פרטי');
+    Util.assert(last && last.indexOf('@') < 0, 'VALIDATION', 'יש להזין שם משפחה');
+    return { firstName: first, lastName: last, name: first + ' ' + last };
+  }
+  /** עיר, רחוב וטלפון נוסף – רק השדות שנשלחו (שדה שלא נשלח נשאר כמו שהוא). */
+  function readAddress(p, out) {
+    if (p.city !== undefined) out.city = Util.str(p.city, 60);
+    if (p.street !== undefined) out.street = Util.str(p.street, 100);
+    if (p.phone2 !== undefined) out.phone2 = optionalPhone(p.phone2);
+    return out;
+  }
 
   function publicUser(c) {
-    return c ? { id: c.id, name: c.name, email: c.email, phone: c.phone, role: c.role, hasPassword: !!c.passwordHash, hasGoogle: !!c.googleSub } : null;
+    return c ? {
+      id: c.id, name: c.name, email: c.email, phone: c.phone, role: c.role, hasPassword: !!c.passwordHash, hasGoogle: !!c.googleSub,
+      firstName: firstNameOf(c), lastName: lastNameOf(c), city: c.city || '', street: c.street || '', phone2: c.phone2 || '',
+      profileComplete: profileComplete(c)
+    } : null;
   }
 
   function createSession(c) {
@@ -84,17 +125,16 @@ var Auth = (function () {
 
   function register(p) {
     var email = Util.normEmail(p.email);
-    var name = Util.str(p.name, 80);
-    name = requireFullName(name);
+    var nm = readName(p);
     Util.assert(Util.isEmail(email), 'VALIDATION', 'כתובת דוא"ל לא תקינה');
     var phone = requirePhone(p.phone);
     var pw = checkPasswordPolicy(p.password);
     Util.assert(!byEmail(email), 'EMAIL_EXISTS', 'לא ניתן להירשם עם כתובת זו. אם כבר יש לך חשבון – התחבר/י או שחזר/י סיסמה.');
     var salt = Util.uuid();
-    var c = Db.insert('Customers', {
-      email: email, name: name, phone: phone, role: roleFor(email), status: 'ACTIVE',
+    var c = Db.insert('Customers', readAddress(p, {
+      email: email, name: nm.name, firstName: nm.firstName, lastName: nm.lastName, phone: phone, role: roleFor(email), status: 'ACTIVE',
       passwordSalt: salt, passwordHash: hashPassword(pw, salt)
-    });
+    }));
     Audit.log({ id: c.id, role: c.role }, 'CUSTOMER_REGISTERED', 'Customer', c.id, { method: 'password' });
     return { token: createSession(c), user: publicUser(Db.get('Customers', c.id)) };
   }
@@ -172,10 +212,9 @@ var Auth = (function () {
   }
 
   function updateProfile(user, p) {
-    var name = Util.str(p.name, 80);
-    name = requireFullName(name);
+    var nm = readName(p);
     var phone = requirePhone(p.phone);
-    var c = Db.update('Customers', user.id, { name: name, phone: phone });
+    var c = Db.update('Customers', user.id, readAddress(p, { name: nm.name, firstName: nm.firstName, lastName: nm.lastName, phone: phone }));
     return publicUser(c);
   }
 
@@ -198,7 +237,8 @@ var Auth = (function () {
     Util.assert(Number(info.exp) * 1000 > Time.now(), 'GOOGLE', 'פג תוקף אסימון Google');
     Util.assert(String(info.email_verified) === 'true', 'GOOGLE', 'כתובת הדוא"ל בחשבון Google אינה מאומתת');
     Util.assert(info.sub && info.email, 'GOOGLE', 'אסימון Google לא תקין');
-    return { sub: String(info.sub), email: Util.normEmail(info.email), name: Util.str(info.name || info.email, 80) };
+    return { sub: String(info.sub), email: Util.normEmail(info.email), name: Util.str(info.name || info.email, 80),
+      firstName: Util.str(info.given_name, 40), lastName: Util.str(info.family_name, 60) };
   }
 
   /**
@@ -219,7 +259,8 @@ var Auth = (function () {
       cache().put('glink:' + linkToken, JSON.stringify(identity), 600);
       return { linkToken: linkToken, email: identity.email };
     }
-    c = Db.insert('Customers', { email: identity.email, name: identity.name, role: roleFor(identity.email), status: 'ACTIVE', googleSub: identity.sub });
+    c = Db.insert('Customers', { email: identity.email, name: identity.name, firstName: identity.firstName || '', lastName: identity.lastName || '',
+      role: roleFor(identity.email), status: 'ACTIVE', googleSub: identity.sub });
     Audit.log({ id: c.id, role: c.role }, 'CUSTOMER_REGISTERED', 'Customer', c.id, { method: 'google' });
     return { token: createSession(c) };
   }
@@ -263,7 +304,7 @@ var Auth = (function () {
     register: register, login: login, logout: logout, resolve: resolve, requestReset: requestReset,
     resetPassword: resetPassword, updateProfile: updateProfile, publicUser: publicUser,
     googleEnabled: googleEnabled, googleClientId: googleClientId, verifyGoogleIdToken: verifyGoogleIdToken,
-    hasPhone: hasPhone, profileComplete: profileComplete, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
+    hasPhone: hasPhone, profileComplete: profileComplete, firstNameOf: firstNameOf, lastNameOf: lastNameOf, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
     _hashPassword: hashPassword
   };
 })();
