@@ -420,7 +420,7 @@ var Orders = (function () {
     return Db.where('Orders', function (o) { return o.saleId === saleId; }).map(function (o) {
       var cartons = (o.items || []).reduce(function (t, i) { return t + i.qty; }, 0);
       return {
-        id: o.id, customerId: o.customerId, customerName: o.customerName, status: o.status, statusLabel: ORDER_STATUS_LABELS[o.status],
+        id: o.id, customerId: o.customerId, customerName: Auth.orderCustomerName(o), customerPhone: Auth.orderCustomerPhone(o), status: o.status, statusLabel: ORDER_STATUS_LABELS[o.status],
         stationName: stations[o.stationId] || '', cartons: cartons, estimatedTotal: o.estimatedTotal, maxTotal: o.maxTotal,
         holdTotal: o.holdTotal, weightsStatus: o.weightsStatus || '', weightsStatusLabel: WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
         finalAmount: o.finalAmount, chargedAmount: o.chargedAmount, paymentStatus: o.paymentStatus || '',
@@ -436,7 +436,7 @@ var Orders = (function () {
     var cat = catalog(sale.id);
     var c = Db.get('Customers', o.customerId);
     var v = view(o, sale, cat);
-    v.customer = c ? { id: c.id, name: c.name, email: c.email, phone: c.phone } : null;
+    v.customer = c ? { id: c.id, name: Auth.displayName(c), firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), email: c.email, phone: c.phone, phone2: c.phone2 || '' } : null;
     v.adminNotes = o.adminNotes || '';
     v.sale = Sales.summary(sale);
     v.products = Sales.products(sale.id).map(function (p) {

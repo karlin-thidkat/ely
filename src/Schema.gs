@@ -52,7 +52,7 @@ var SCHEMA = {
   // קופה – עסקאות מכירה מזדמנות (לא חלק מהזמנה). התשלום בנדרים פלוס; ללא פרטי אשראי.
   PosSales: ['id', 'opKey', 'saleId', 'status', 'items:j', 'total:n', 'customerId', 'customerName', 'customerPhone', 'note', 'createdBy',
     'paidAmount:n', 'paidAt:n', 'paidBy', 'confirmation', 'transactionId', 'paymentSource', 'extraPayments:j',
-    'cancelledAt:n', 'cancelledBy', 'cancelReason', 'createdAt:n', 'updatedAt:n'],
+    'cancelledAt:n', 'cancelledBy', 'cancelReason', 'createdAt:n', 'updatedAt:n', 'customerFirstName', 'customerLastName', 'fee:n'],
 
   EmailQueue: ['id', 'type', 'to', 'subject', 'html', 'dueAt:n', 'status', 'attempts:n', 'lastError', 'dedupeKey',
     'createdAt:n', 'sentAt:n'],

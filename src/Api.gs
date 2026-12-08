@@ -132,7 +132,9 @@ var Api = (function () {
   });
   route('admin.customers.setCredit', 'admin', true, function (ctx, p) { return Payments.setCredit(ctx.actor, p); });
   route('admin.labels.list', 'admin', false, function (ctx, p) { return Labels.list(Util.str(p.saleId, 64), { onlyPaid: p.onlyPaid === true }); });
-  route('admin.prep.data', 'admin', false, function (ctx, p) { return Prep.data(Util.str(p.saleId, 64), { onlyPaid: p.onlyPaid === true, stationId: Util.str(p.stationId, 64) }); });
+  route('admin.prep.data', 'admin', false, function (ctx, p) {
+    return Prep.data(Util.str(p.saleId, 64), { onlyPaid: p.onlyPaid === true, stationId: Util.str(p.stationId, 64), statuses: Array.isArray(p.statuses) ? p.statuses.slice(0, 5).map(function (x) { return Util.str(x, 20); }) : null, pay: Util.str(p.pay, 20), weights: Util.str(p.weights, 20) });
+  });
   route('admin.prep.logPrint', 'admin', true, function (ctx, p) { return Prep.logPrint(ctx.actor, Util.str(p.saleId, 64), p); });
   route('admin.pos.setup', 'admin', false, function () { return Pos.setup(); });
   route('admin.pos.list', 'admin', false, function (ctx, p) { return Pos.list(p); });

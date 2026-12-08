@@ -195,11 +195,11 @@ var Payments = (function () {
     if (order.status !== 'CONFIRMED') {
       // תשלום על הזמנה שבוטלה – כל הסכום נשמר ללקוח כזיכוי
       creditBackOrder(Db.get('Orders', order.id), sys, 'תשלום שהתקבל אחרי ביטול ההזמנה');
-      Alerts.raise('NEDARIM_OVERPAID', 'התקבל תשלום של ' + Util.fmtMoney(amount) + ' על הזמנה שבוטלה (' + order.customerName + '). הסכום נשמר ללקוח כזיכוי.', 'Order', order.id, info, order.saleId);
+      Alerts.raise('NEDARIM_OVERPAID', 'התקבל תשלום של ' + Util.fmtMoney(amount) + ' על הזמנה שבוטלה (' + Auth.orderCustomerName(order) + '). הסכום נשמר ללקוח כזיכוי.', 'Order', order.id, info, order.saleId);
       return { ok: true, matched: true, orderId: order.id, credited: true };
     }
     if (amount > dueBefore + 0.009) {
-      Alerts.raise('NEDARIM_OVERPAID', 'תשלום עודף בנדרים פלוס: ' + order.customerName + ' שילם/ה ' + Util.fmtMoney(amount) + ' כשהיתרה לתשלום הייתה ' +
+      Alerts.raise('NEDARIM_OVERPAID', 'תשלום עודף בנדרים פלוס: ' + Auth.orderCustomerName(order) + ' שילם/ה ' + Util.fmtMoney(amount) + ' כשהיתרה לתשלום הייתה ' +
         Util.fmtMoney(dueBefore) + '. ההפרש יישמר ללקוח כזיכוי (אפשר גם להחזיר בנדרים ולאפס את הזיכוי).', 'Order', order.id, info, order.saleId);
     }
     afterPayment(order.id, sys);
@@ -286,10 +286,10 @@ var Payments = (function () {
       if (order.paymentStatus !== 'PAYMENT_CHECK') {
         Db.update('Orders', order.id, { paymentStatus: 'PAYMENT_CHECK', chargedAmount: charged });
         Audit.log(actor, 'PAYMENT_CHECK_HELD', 'Order', order.id, { finalAmount: order.finalAmount, saleId: order.saleId }, null, order.saleId);
-        Alerts.raise('PAYMENT_CHECK', 'לא נשלחה בקשת תשלום ל' + order.customerName + ': המשקלים אושרו (' + Util.fmtMoney(order.finalAmount) +
+        Alerts.raise('PAYMENT_CHECK', 'לא נשלחה בקשת תשלום ל' + Auth.orderCustomerName(order) + ': המשקלים אושרו (' + Util.fmtMoney(order.finalAmount) +
           '), אבל לא רשום במערכת תשלום מראש על ההזמנה. יש לבדוק בנדרים פלוס (הזמנה ' + orderRef(order) + '): אם שולם – «סימון כשולם» בסכום ששולם; ' +
           'אם לא שולם – «שליחת בקשת תשלום ללקוח».', 'Sale', order.saleId,
-          { orderId: order.id, orderRef: orderRef(order), customerName: order.customerName, finalAmount: order.finalAmount, saleId: order.saleId }, order.saleId);
+          { orderId: order.id, orderRef: orderRef(order), customerName: Auth.orderCustomerName(order), finalAmount: order.finalAmount, saleId: order.saleId }, order.saleId);
         Sales.markDirty(order.saleId);
       }
       return Db.get('Orders', order.id);
@@ -356,7 +356,7 @@ var Payments = (function () {
       var amt = Util.money(Number(String(r.amount == null ? '' : r.amount).replace(/[^0-9.\-]/g, '')));
       var row = { line: i + 1, ref: ref, amount: amt, confirmation: conf };
       var order = refs[ref];
-      if (order) { row.customerName = order.customerName; row.orderId = order.id; }
+      if (order) { row.customerName = Auth.orderCustomerName(order); row.orderId = order.id; }
       if (!order) row.result = 'הזמנה לא נמצאה';
       else if (!(amt > 0)) row.result = 'סכום לא תקין';
       else if (!/^[0-9A-Za-z\-]{1,40}$/.test(conf)) row.result = 'חסר מספר אישור';
@@ -379,7 +379,7 @@ var Payments = (function () {
     });
     Object.keys(touched).forEach(function (oid) {
       var o = Db.get('Orders', oid), paid = touched[oid];
-      var info = { orderId: oid, customerName: o.customerName, ref: orderRef(o), paid: paid };
+      var info = { orderId: oid, customerName: Auth.orderCustomerName(o), ref: orderRef(o), paid: paid };
       if (o.status !== 'CONFIRMED') {
         if (!dry) creditBackOrder(o, actor, 'תשלום על הזמנה שבוטלה (ייבוא)');
         info.result = 'הזמנה מבוטלת – הסכום יישמר ללקוח כזיכוי';
@@ -712,7 +712,7 @@ var Payments = (function () {
     } else {
       var due = Util.money(order.finalAmount - charged);
       Db.update('Orders', orderId, { paymentStatus: 'CHARGE_FAILED', chargedAmount: charged, retryAllowance: 0 });
-      Alerts.raise('CHARGE_FAILED', (isRetry ? 'ניסיון חיוב לאחר עדכון אמצעי תשלום נכשל' : 'חיוב סופי נכשל') + ' – ' + order.customerName + ', יתרה ' + Util.fmtMoney(due),
+      Alerts.raise('CHARGE_FAILED', (isRetry ? 'ניסיון חיוב לאחר עדכון אמצעי תשלום נכשל' : 'חיוב סופי נכשל') + ' – ' + Auth.orderCustomerName(order) + ', יתרה ' + Util.fmtMoney(due),
         'Order', orderId, { message: failure ? failure.message : '', due: due, saleId: order.saleId });
       Notify.chargeFailed(Db.get('Orders', orderId), sale, due, isRetry);
     }
@@ -818,10 +818,10 @@ var Payments = (function () {
     return Db.where('Payments', function (p) { return p.orderId === orderId; }).sort(function (a, b) { return a.createdAt - b.createdAt; }).map(decorate);
   }
   function listForSale(saleId) {
-    var names = {};
-    Db.where('Orders', function (o) { return o.saleId === saleId; }).forEach(function (o) { names[o.id] = o.customerName; });
+    var names = {}, phones = {};
+    Db.where('Orders', function (o) { return o.saleId === saleId; }).forEach(function (o) { names[o.id] = Auth.orderCustomerName(o); phones[o.id] = Auth.orderCustomerPhone(o); });
     return Db.where('Payments', function (p) { return p.saleId === saleId; }).sort(function (a, b) { return b.createdAt - a.createdAt; })
-      .map(function (p) { var x = decorate(p); x.customerName = names[p.orderId] || ''; delete x.payload; return x; });
+      .map(function (p) { var x = decorate(p); x.customerName = names[p.orderId] || ''; x.customerPhone = phones[p.orderId] || ''; delete x.payload; return x; });
   }
 
   /** בדיקה מחזורית של דפי תשלום שלא הוחזר עליהם Webhook. */

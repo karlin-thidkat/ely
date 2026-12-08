@@ -54,6 +54,18 @@ var Auth = (function () {
   }
   function firstNameOf(c) { return String((c && c.firstName) || '').trim() || splitName(c && c.name).first; }
   function lastNameOf(c) { return String((c && c.lastName) || '').trim() || splitName(c && c.name).last; }
+  /** שם לתצוגה בכל מסכי הניהול, הדוחות והמדבקות: שם משפחה ואחריו שם פרטי. */
+  function displayName(c) {
+    if (!c) return '';
+    var s = (lastNameOf(c) + ' ' + firstNameOf(c)).trim();
+    return s || String(c.name || '').trim();
+  }
+  /** שם הלקוח של הזמנה (מהכרטיס העדכני; אם הלקוח נמחק – השם שנשמר בהזמנה). */
+  function orderCustomerName(o) {
+    var c = o && o.customerId ? Db.get('Customers', o.customerId) : null;
+    return c ? displayName(c) : String((o && o.customerName) || '');
+  }
+  function orderCustomerPhone(o) { var c = o && o.customerId ? Db.get('Customers', o.customerId) : null; return c ? String(c.phone || '') : ''; }
   /** פרטים חובה לפני הזמנה: שם פרטי, שם משפחה, טלפון, עיר ורחוב. */
   function profileComplete(c) {
     return !!c && hasPhone(c) && !!firstNameOf(c) && !!lastNameOf(c) && String(c.name || '').indexOf('@') < 0 &&
@@ -88,7 +100,7 @@ var Auth = (function () {
   function publicUser(c) {
     return c ? {
       id: c.id, name: c.name, email: c.email, phone: c.phone, role: c.role, hasPassword: !!c.passwordHash, hasGoogle: !!c.googleSub,
-      firstName: firstNameOf(c), lastName: lastNameOf(c), city: c.city || '', street: c.street || '', phone2: c.phone2 || '',
+      firstName: firstNameOf(c), lastName: lastNameOf(c), displayName: displayName(c), city: c.city || '', street: c.street || '', phone2: c.phone2 || '',
       profileComplete: profileComplete(c)
     } : null;
   }
@@ -297,14 +309,14 @@ var Auth = (function () {
       u.createdAtText = Time.fmt(c.createdAt);
       u.status = c.status;
       return u;
-    }).sort(function (a, b) { return a.name.localeCompare(b.name, 'he'); });
+    }).sort(function (a, b) { return String(a.displayName).localeCompare(String(b.displayName), 'he'); });
   }
 
   return {
     register: register, login: login, logout: logout, resolve: resolve, requestReset: requestReset,
     resetPassword: resetPassword, updateProfile: updateProfile, publicUser: publicUser,
     googleEnabled: googleEnabled, googleClientId: googleClientId, verifyGoogleIdToken: verifyGoogleIdToken,
-    hasPhone: hasPhone, profileComplete: profileComplete, firstNameOf: firstNameOf, lastNameOf: lastNameOf, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
+    hasPhone: hasPhone, profileComplete: profileComplete, firstNameOf: firstNameOf, lastNameOf: lastNameOf, displayName: displayName, orderCustomerName: orderCustomerName, orderCustomerPhone: orderCustomerPhone, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
     _hashPassword: hashPassword
   };
 })();

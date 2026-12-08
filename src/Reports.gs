@@ -1,7 +1,7 @@
 /**
  * קובץ דוח נפרד לכל מכירה (Google Sheets – ניתן להורדה כ-Excel).
  * מתעדכן במהלך המכירה (המשימה המתוזמנת בונה מחדש דוחות שסומנו כ"מלוכלכים") ונשאר זמין לאחריה.
- * הקובץ אינו מכיל פרטי קשר קבועים של לקוחות ואינו מכיל אסימוני אשראי – רק שם ומזהה לקוח.
+ * הקובץ כולל שם (משפחה ואז פרטי) וטלפון ראשי של הלקוח, לצורכי חלוקה; אינו מכיל אסימוני אשראי.
  */
 var Reports = (function () {
   var SHEETS = [
@@ -45,15 +45,17 @@ var Reports = (function () {
     Sales.stations(saleId).forEach(function (s) { stations[s.id] = s.name; });
     var cat = Orders.catalog(saleId);
     var orders = Db.where('Orders', function (o) { return o.saleId === saleId && o.status !== 'DRAFT'; });
-    var orderIds = {};
-    orders.forEach(function (o) { orderIds[o.id] = o; });
+    var orderIds = {}, NM = {}, PH = {};
+    orders.forEach(function (o) { orderIds[o.id] = o; NM[o.id] = Auth.orderCustomerName(o); PH[o.id] = Auth.orderCustomerPhone(o); });
+    var nm = function (id) { return NM[id] || ''; }, ph = function (id) { return PH[id] || ''; };
+    orders.sort(function (a, b) { return nm(a.id).localeCompare(nm(b.id), 'he'); });
 
     writeSheet(ss, SHEETS[0],
-      ['מזהה הזמנה', 'מזהה לקוח', 'שם לקוח', 'תחנה', 'סטטוס', 'קרטונים', 'סכום משוער', 'סכום מרבי', 'מסגרת פעילה', 'דמי הזמנה',
+      ['מזהה הזמנה', 'מזהה לקוח', 'שם לקוח (משפחה פרטי)', 'טלפון', 'תחנה', 'סטטוס', 'קרטונים', 'סכום משוער', 'סכום מרבי', 'מסגרת פעילה', 'דמי הזמנה',
         'מועד אישור', 'סטטוס משקלים', 'סכום סופי', 'נגבה', 'זוכה', 'סטטוס תשלום'],
       orders.map(function (o) {
         var cartons = (o.items || []).reduce(function (t, i) { return t + i.qty; }, 0);
-        return [o.id, o.customerId, o.customerName, stations[o.stationId] || '', ORDER_STATUS_LABELS[o.status] || o.status, cartons,
+        return [o.id, o.customerId, nm(o.id), ph(o.id), stations[o.stationId] || '', ORDER_STATUS_LABELS[o.status] || o.status, cartons,
           o.estimatedTotal, o.maxTotal, o.holdTotal, o.orderFee, Time.fmt(o.confirmedAt), WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
           o.finalAmount, o.chargedAmount, o.refundedAmount, PAYMENT_STATUS_LABELS[o.paymentStatus || ''] || o.paymentStatus];
       }));
@@ -65,18 +67,18 @@ var Reports = (function () {
         var p = cat.prods[i.saleProductId] || {};
         var ct = cat.cts[p.saleCartonTypeId] || {};
         if (Catalog.isUnit(p)) {
-          detail.push([o.id, o.customerName, stations[o.stationId] || '', p.name, 'יחידות' + (p.unitLabel ? ' (' + p.unitLabel + ')' : ''), i.qty,
+          detail.push([o.id, nm(o.id), ph(o.id), stations[o.stationId] || '', p.name, 'יחידות' + (p.unitLabel ? ' (' + p.unitLabel + ')' : ''), i.qty,
             p.unitPrice + ' ליחידה', '', Util.money(i.qty * p.unitPrice)]);
           byProduct[p.id] = byProduct[p.id] || { name: p.name, ct: 'יחידות', price: p.unitPrice + ' ליחידה', qty: 0, orders: {} };
         } else {
-          detail.push([o.id, o.customerName, stations[o.stationId] || '', p.name, ct.name, i.qty, p.pricePerKg, ct.maxWeightKg,
+          detail.push([o.id, nm(o.id), ph(o.id), stations[o.stationId] || '', p.name, ct.name, i.qty, p.pricePerKg, ct.maxWeightKg,
             Util.money(i.qty * Util.money(ct.maxWeightKg * p.pricePerKg))]);
           byProduct[p.id] = byProduct[p.id] || { name: p.name, ct: ct.name, price: p.pricePerKg, qty: 0, orders: {} };
         }
         byProduct[p.id].qty += i.qty; byProduct[p.id].orders[o.id] = 1;
       });
     });
-    writeSheet(ss, SHEETS[1], ['הזמנה', 'לקוח', 'תחנה', 'מוצר', 'סוג קרטון / יחידות', 'כמות', 'מחיר (לק"ג / ליחידה)', 'משקל מרבי לקרטון', 'סכום מרבי'], detail);
+    writeSheet(ss, SHEETS[1], ['הזמנה', 'לקוח', 'טלפון', 'תחנה', 'מוצר', 'סוג קרטון / יחידות', 'כמות', 'מחיר (לק"ג / ליחידה)', 'משקל מרבי לקרטון', 'סכום מרבי'], detail);
     // ריכוז לפי תחנות: לכל תחנה – שורה לכל לקוח ומוצר (לחלוקה), ואחריהן סה"כ לתחנה לפי מוצר
     var stationRows = [];
     var byStationCust = {};
@@ -85,22 +87,22 @@ var Reports = (function () {
       (byStationCust[st] = byStationCust[st] || []).push(o);
     });
     Object.keys(byStationCust).sort(function (a, b) { return a.localeCompare(b, 'he'); }).forEach(function (st) {
-      var stOrders = byStationCust[st].sort(function (a, b) { return String(a.customerName).localeCompare(String(b.customerName), 'he'); });
+      var stOrders = byStationCust[st].sort(function (a, b) { return nm(a.id).localeCompare(nm(b.id), 'he'); });
       var totals = {}, totalOrder = [], stCartons = 0;
       stOrders.forEach(function (o) {
         (o.items || []).forEach(function (i) {
           var p = cat.prods[i.saleProductId] || {};
-          stationRows.push([st, o.customerName, p.name, i.qty]);
+          stationRows.push([st, nm(o.id), ph(o.id), p.name, i.qty]);
           if (totals[p.name] === undefined) { totals[p.name] = 0; totalOrder.push(p.name); }
           totals[p.name] += i.qty;
           stCartons += i.qty;
         });
       });
-      totalOrder.forEach(function (name) { stationRows.push([st, 'סה"כ לתחנה', name, totals[name]]); });
-      stationRows.push([st, 'סה"כ פריטים בתחנה (' + (stOrders.length === 1 ? 'הזמנה אחת' : stOrders.length + ' הזמנות') + ')', '', stCartons]);
-      stationRows.push(['', '', '', '']);
+      totalOrder.forEach(function (name) { stationRows.push([st, 'סה"כ לתחנה', '', name, totals[name]]); });
+      stationRows.push([st, 'סה"כ פריטים בתחנה (' + (stOrders.length === 1 ? 'הזמנה אחת' : stOrders.length + ' הזמנות') + ')', '', '', stCartons]);
+      stationRows.push(['', '', '', '', '']);
     });
-    writeSheet(ss, SHEETS[2], ['תחנה', 'לקוח', 'מוצר', 'כמות'], stationRows);
+    writeSheet(ss, SHEETS[2], ['תחנה', 'לקוח', 'טלפון', 'מוצר', 'כמות'], stationRows);
 
     var cartonsAll = Db.where('OrderCartons', function (c) { return c.saleId === saleId && c.status !== 'REMOVED'; });
     var weightByProduct = {};
@@ -111,19 +113,25 @@ var Reports = (function () {
     var pays = Payments.listForSale(saleId);
     var holds = Db.where('Holds', function (h) { return h.saleId === saleId; });
     var payRows = pays.map(function (p) {
-      return [p.createdAtText, p.id, p.orderId, p.customerName, p.typeLabel, p.amount, p.statusLabel, p.transactionId, p.approvalNumber, p.responseCode, p.responseText];
+      return [p.createdAtText, p.id, p.orderId, nm(p.orderId) || p.customerName, ph(p.orderId), p.typeLabel, p.amount, p.statusLabel, p.transactionId, p.approvalNumber, p.responseCode, p.responseText];
     });
-    payRows.push(['', '', '', '', '', '', '', '', '', '', '']);
-    payRows.push(['תפיסות מסגרת', 'מזהה', 'הזמנה', '', 'סכום', 'נוצל', 'שוחרר', 'יתרה', 'סטטוס', 'מספר אישור', '']);
+    var posReceipts = Pos.receiptRows(saleId);
+    if (posReceipts.length) {
+      payRows.push(['', '', '', '', '', '', '', '', '', '', '', '']);
+      payRows.push(['תקבולי קופה', 'עסקה', '', 'לקוח', 'טלפון', 'סוג', 'סכום', 'סטטוס', '', 'מספר אישור', '', 'אופן האישור']);
+      posReceipts.forEach(function (r) { payRows.push(r); });
+    }
+    payRows.push(['', '', '', '', '', '', '', '', '', '', '', '']);
+    payRows.push(['תפיסות מסגרת', 'מזהה', 'הזמנה', '', '', 'סכום', 'נוצל', 'שוחרר', 'יתרה', 'סטטוס', 'מספר אישור', '']);
     holds.forEach(function (h) {
-      payRows.push(['', h.id, h.orderId, (orderIds[h.orderId] || {}).customerName || '', h.amount, h.used, h.released,
+      payRows.push(['', h.id, h.orderId, nm(h.orderId), ph(h.orderId), h.amount, h.used, h.released,
         Util.money(h.amount - h.used - h.released), h.status, h.approvalNumber, '']);
     });
-    writeSheet(ss, SHEETS[4], ['מועד', 'מזהה פעולה', 'הזמנה', 'לקוח', 'סוג', 'סכום', 'סטטוס', 'מספר עסקה', 'מספר אישור', 'קוד תשובה', 'תיאור'], payRows);
+    writeSheet(ss, SHEETS[4], ['מועד', 'מזהה פעולה', 'הזמנה', 'לקוח', 'טלפון', 'סוג', 'סכום', 'סטטוס', 'מספר עסקה', 'מספר אישור', 'קוד תשובה', 'תיאור'], payRows);
 
-    writeSheet(ss, SHEETS[5], ['הזמנה', 'לקוח', 'מוצר', 'קרטון #', 'משקל מרבי', 'משקל שהוזן', 'משקל סופי', 'מקור המשקל', 'מחיר לק"ג', 'סכום', 'סטטוס', 'מועד נעילה'],
+    writeSheet(ss, SHEETS[5], ['הזמנה', 'לקוח', 'טלפון', 'מוצר', 'קרטון #', 'משקל מרבי', 'משקל שהוזן', 'משקל סופי', 'מקור המשקל', 'מחיר לק"ג', 'סכום', 'סטטוס', 'מועד נעילה'],
       cartonsAll.sort(function (a, b) { return String(a.orderId).localeCompare(b.orderId) || a.seq - b.seq; }).map(function (c) {
-        return [c.orderId, (orderIds[c.orderId] || {}).customerName || '', c.productName, c.seq, c.maxWeightKg, c.weightKg, c.finalWeightKg,
+        return [c.orderId, nm(c.orderId), ph(c.orderId), c.productName, c.seq, c.maxWeightKg, c.weightKg, c.finalWeightKg,
           WEIGHT_SOURCE_LABELS[c.weightSource] || '', c.unit ? (c.unitPrice != null ? c.unitPrice + ' ליחידה' : '') : c.pricePerKg, c.finalAmount, c.status, Time.fmt(c.lockedAt)];
       }));
 

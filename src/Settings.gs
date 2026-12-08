@@ -31,6 +31,7 @@ var Settings = (function () {
     replyTo: '',
     adminAlertEmails: '',
     defaultOrderFee: 0,
+    posStationFee: 3,              // קופה: דמי תחנה שמתווספים לכל עסקה (שורה נפרדת; המנהל יכול לבטל בעסקה)
     maxCartonsPerProduct: 30,
     morningReminderTime: '08:00',
     closingReminderHoursBefore: 24,
@@ -49,7 +50,7 @@ var Settings = (function () {
     prepayMax: true,               // בתשלום בקישור: גבייה באישור ההזמנה לפי המשקל המרבי; ההפרש אחרי השקילה נשמר כזיכוי למכירה הבאה
     confirmPauseUntil: '',         // חסימה זמנית של אישור הזמנות עד מועד זה (yyyy-MM-ddTHH:mm, שעון ישראל). ריק = ללא חסימה
     weightsPauseUntil: '',         // חסימה זמנית של עדכון המשקלים ללקוחות עד מועד זה. ריק = ללא חסימה
-    labelLayout: '',               // כיול הדפסת המדבקות (מ"מ): הזזה, ופריסת דף A4 – ראו LABEL_LAYOUT
+    labelLayout: '',               // כיול הדפסת המדבקות (מ"מ) על גיליון A4 של 8 מדבקות – ראו LABEL_LAYOUT
     lastMorningReminderDay: '',
     pauseReminderSentFor: ''       // פנימי: לאיזו חסימה כבר נשלחה התזכורת שבסיומה
   };
@@ -108,10 +109,14 @@ var Settings = (function () {
     return Util.str(v, 500);
   }
   /** כיול המדבקות: רק שדות מוכרים, מספרים בטווח (מ"מ). */
+  /**
+   * גיליון A4 עם 8 מדבקות: 2 לרוחב × 4 לאורך. כל משבצת (ברוטו) 105×70 מ"מ; שטח ההדפסה (נטו) 99.1×67.7 מ"מ, במרכז המשבצת.
+   * [מינימום, מקסימום, ברירת מחדל] במ"מ. offsetX/offsetY – הזזה כללית של כל הדף לתיקון סטייה של המדפסת.
+   */
   var LABEL_LAYOUT = {
-    offsetX: [-30, 30, 0], offsetY: [-30, 30, 0], a4Cols: [1, 2, 2], a4Rows: [1, 2, 2],
-    a4Top: [0, 60, 10], a4Right: [0, 60, 4], a4GapX: [0, 20, 2], a4GapY: [0, 60, 5]
+    offsetX: [-15, 15, 0], offsetY: [-15, 15, 0], top: [0, 40, 8.5], side: [0, 20, 0], pitchX: [99.1, 105, 105], pitchY: [67.7, 74.25, 70]
   };
+  var LABEL_COLS = 2, LABEL_ROWS = 4, LABEL_NET_W = 99.1, LABEL_NET_H = 67.7;
   function labelLayout(v) {
     if (v === '' || v == null) return '';
     if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { throw new AppError('VALIDATION', 'כיול המדבקות לא תקין'); } }
@@ -122,14 +127,17 @@ var Settings = (function () {
       Util.assert(isFinite(n) && n >= r[0] && n <= r[1], 'VALIDATION', 'ערך כיול מחוץ לטווח (' + r[0] + ' עד ' + r[1] + ' מ"מ)');
       out[k] = Math.round(n * 10) / 10;
     });
-    Util.assert(out.a4Top + out.a4Rows * 100 + (out.a4Rows - 1) * out.a4GapY <= 297, 'VALIDATION', 'המדבקות לא נכנסות לגובה דף A4 – הקטינו את השוליים או את הרווח');
-    Util.assert(out.a4Right + out.a4Cols * 100 + (out.a4Cols - 1) * out.a4GapX <= 210, 'VALIDATION', 'המדבקות לא נכנסות לרוחב דף A4 – הקטינו את השוליים או את הרווח');
+    Util.assert(out.top + LABEL_ROWS * out.pitchY <= 297.05, 'VALIDATION', 'המדבקות לא נכנסות לגובה דף A4 – הקטינו את השוליים העליונים או את גובה המשבצת');
+    Util.assert(out.side + LABEL_COLS * out.pitchX <= 210.05, 'VALIDATION', 'המדבקות לא נכנסות לרוחב דף A4 – הקטינו את השוליים או את רוחב המשבצת');
     return out;
   }
+  /** הכיול השמור, ולכל שדה חסר (או כיול ישן במבנה אחר) – ברירת המחדל. כולל את קבועי הגיליון. */
   function labelLayoutOrDefault() {
-    var v = get('labelLayout');
-    if (!v || typeof v !== 'object') { v = {}; Object.keys(LABEL_LAYOUT).forEach(function (k) { v[k] = LABEL_LAYOUT[k][2]; }); }
-    return v;
+    var v = get('labelLayout'), out = {};
+    if (!v || typeof v !== 'object') v = {};
+    Object.keys(LABEL_LAYOUT).forEach(function (k) { var n = Number(v[k]); out[k] = v[k] != null && v[k] !== '' && isFinite(n) ? n : LABEL_LAYOUT[k][2]; });
+    out.cols = LABEL_COLS; out.rows = LABEL_ROWS; out.netW = LABEL_NET_W; out.netH = LABEL_NET_H;
+    return out;
   }
   function save(actor, values, toggles) {
     var changed = {};

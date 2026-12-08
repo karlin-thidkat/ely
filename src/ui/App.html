@@ -27,6 +27,35 @@
   function r2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function chip(text, kind) { return '<span class="chip ' + (kind || '') + '">' + esc(text) + '</span>'; }
+  /**
+   * חיפוש ברשימות: לכל טבלת רשימה (class="lst") נוספת תיבת חיפוש שמסננת את השורות באותו מסך.
+   * כל מילה בחיפוש צריכה להופיע בשורה (שם, טלפון – גם בלי מקפים, מספר הזמנה וכו').
+   */
+  function lqKey(wrap) { var th = wrap.querySelector('thead'); return S.navId + '|' + (th ? th.textContent : ''); }
+  function lqApply(inp, wrap) {
+    var words = inp.value.toLowerCase().split(/\s+/).map(function (w) { return w.replace(/-/g, ''); }).filter(Boolean);
+    var rows = wrap.querySelectorAll('tbody tr'), shown = 0;
+    Array.prototype.forEach.call(rows, function (tr) {
+      var t = tr.textContent.toLowerCase().replace(/[-\s]/g, '');
+      var hit = words.every(function (w) { return t.indexOf(w) >= 0; });
+      tr.style.display = hit ? '' : 'none'; if (hit) shown++;
+    });
+    var n = inp.parentNode.querySelector('.lq-n'); if (n) n.textContent = words.length ? (shown ? shown + ' מתוך ' + rows.length : 'לא נמצא') : '';
+  }
+  function lqInject() {
+    Array.prototype.forEach.call(document.querySelectorAll('.table-wrap.lst'), function (wrap) {
+      var prev = wrap.previousElementSibling;
+      if (prev && prev.classList.contains('lq-bar')) return;
+      var bar = document.createElement('div');
+      bar.className = 'row lq-bar';
+      bar.innerHTML = '<input type="search" class="list-q" placeholder="חיפוש ברשימה (שם, טלפון, מספר…)" aria-label="חיפוש ברשימה"><span class="small muted lq-n"></span>';
+      wrap.parentNode.insertBefore(bar, wrap);
+      var inp = bar.querySelector('input'), k = lqKey(wrap);
+      S.lq = S.lq || {};
+      inp.oninput = function () { S.lq[k] = inp.value; lqApply(inp, wrap); };
+      if (S.lq[k]) { inp.value = S.lq[k]; lqApply(inp, wrap); }
+    });
+  }
   function getTokenRaw() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
   function getToken() { try { return localStorage.getItem(TOKEN_KEY) || S.mem || ''; } catch (e) { return S.mem || ''; } }
   // ---------------- מטמון תצוגה בדפדפן ----------------
@@ -354,6 +383,7 @@
   });
   $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closeModal(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('modal').classList.contains('hidden')) closeModal(); });
+  new MutationObserver(lqInject).observe(document.body, { childList: true, subtree: true });
 
   A.nav = function (el) { go(el.getAttribute('data-v'), JSON.parse(el.getAttribute('data-p') || '{}')); };
   A.logout = function () { call('auth.logout').catch(function () {}).then(function () { setToken(''); S.user = null; go('login'); }); };
@@ -1013,7 +1043,7 @@
         : d.cardcomMode === 'mock' ? '<div class="note">תשלומים מדומים – אין חיוב אמיתי.</div>'
         : /^שגיאה/.test(String(d.cardcomMode)) ? '<div class="note">' + esc(d.cardcomMode) + '</div>' : '';
       var html = envNote + '<h2>התראות פתוחות (' + d.alerts.length + ')</h2>';
-      html += d.alerts.length ? '<div class="card table-wrap"><table><thead><tr><th>מועד</th><th>סוג</th><th>הודעה</th><th></th></tr></thead><tbody>' +
+      html += d.alerts.length ? '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th>סוג</th><th>הודעה</th><th></th></tr></thead><tbody>' +
         d.alerts.map(function (a) {
           return '<tr><td class="small">' + esc(a.tsText) + '</td><td>' + chip(a.kind, 'bad') + '</td><td>' + esc(a.message) +
             (a.entity === 'Order' && a.action !== 'ORDER_DELETED' ? ' <a href="#" ' + navAttr('adminOrder', { orderId: a.entityId }) + '>להזמנה</a>' : '') +
@@ -1029,7 +1059,7 @@
 
   function salesTable(sales) {
     if (!sales.length) return '<div class="card muted">אין מכירות</div>';
-    return '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>סטטוס</th><th>פתיחה</th><th>סגירה</th><th>הזמנות מאושרות</th></tr></thead><tbody>' +
+    return '<div class="card table-wrap lst"><table><thead><tr><th>שם</th><th>סטטוס</th><th>פתיחה</th><th>סגירה</th><th>הזמנות מאושרות</th></tr></thead><tbody>' +
       sales.map(function (s) {
         return '<tr><td><a href="#" ' + navAttr('adminSale', { saleId: s.id }) + '>' + esc(s.name) + '</a></td><td>' + phaseChip(s) + '</td>' +
           '<td class="small">' + esc(s.openAtText) + '</td><td class="small">' + esc(s.closeAtText) + '</td><td>' + s.confirmedOrders + '</td></tr>';
@@ -1065,19 +1095,19 @@
       c.cartonTypes.forEach(function (t) { ctName[t.id] = t.name; });
       return '<p class="note small">כל מכירה חדשה נבנית מהקטלוג: המוצרים הפעילים, המחירים, הקרטונים והתחנות. שינוי או מחיקה כאן לא משפיעים על מכירות שכבר נוצרו.</p>' +
         '<h2>סוגי קרטונים</h2><p><button class="btn small" data-a="editCT">הוספת סוג קרטון</button></p>' +
-        '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>משקל מרבי</th><th>משקל משוער</th><th>פעיל</th><th></th></tr></thead><tbody>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>שם</th><th>משקל מרבי</th><th>משקל משוער</th><th>פעיל</th><th></th></tr></thead><tbody>' +
         c.cartonTypes.map(function (t) {
           return '<tr><td>' + esc(t.name) + '</td><td>' + kg(t.maxWeightKg) + '</td><td>' + kg(t.estWeightKg) + '</td><td>' + (t.active ? '✓' : '—') + '</td>' +
             '<td><button class="btn small" data-a="editCT" data-id="' + t.id + '">עריכה</button></td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<h2>מוצרים</h2><p><button class="btn small" data-a="editProd">הוספת מוצר</button></p>' +
-        '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>קרטון / יחידות</th><th>מחיר</th><th>פעיל</th><th></th></tr></thead><tbody>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>שם</th><th>קרטון / יחידות</th><th>מחיר</th><th>פעיל</th><th></th></tr></thead><tbody>' +
         c.products.map(function (p) {
           return '<tr><td>' + esc(p.name) + '</td><td>' + (isUnit(p) ? 'יחידות' + (p.unitLabel ? ' (' + esc(p.unitLabel) + ')' : '') : esc(ctName[p.cartonTypeId] || '')) + '</td><td>' + priceText(p) + '</td><td>' + (p.active ? '✓' : '—') + '</td>' +
             '<td class="row"><button class="btn small" data-a="editProd" data-id="' + p.id + '">עריכה</button><button class="btn small danger" data-a="deleteProd" data-id="' + p.id + '">מחיקה</button></td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<h2>תחנות חלוקה</h2><p><button class="btn small" data-a="editStation">הוספת תחנה</button></p>' +
-        '<div class="card table-wrap"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
         c.stations.map(function (s) {
           return '<tr><td>' + shapeIcon(c.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + (s.active ? '✓' : '—') + '</td>' +
             '<td><button class="btn small" data-a="editStation" data-id="' + s.id + '">עריכה</button></td></tr>';
@@ -1132,9 +1162,9 @@
   ADMIN.customers = function () {
     return call('admin.customers.list').then(function (list) {
       S.ctx.customers = list;
-      return '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>דוא"ל</th><th>טלפון</th><th>כתובת</th><th>זיכוי</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
+      return '<div class="card table-wrap lst"><table><thead><tr><th>שם (משפחה פרטי)</th><th>טלפון</th><th>דוא"ל</th><th>כתובת</th><th>זיכוי</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
         list.map(function (c) {
-          return '<tr><td>' + esc(c.name) + '</td><td class="ltr">' + esc(c.email) + '</td><td class="ltr">' + esc(c.phone || '') + (c.phone2 ? '<br>' + esc(c.phone2) : '') + '</td>' +
+          return '<tr><td>' + esc(c.displayName || c.name) + '</td><td class="ltr">' + esc(c.phone || '') + (c.phone2 ? '<br>' + esc(c.phone2) : '') + '</td><td class="ltr">' + esc(c.email) + '</td>' +
             '<td class="small">' + (c.city || c.street ? esc([c.street, c.city].filter(Boolean).join(', ')) : (c.role === 'admin' ? '' : chip('חסרה', 'warn'))) + '</td>' +
             '<td>' + (c.creditBalance ? '<b>' + money(c.creditBalance) + '</b> ' : '<span class="muted">—</span> ') + '<button class="btn small" data-a="editCredit" data-id="' + esc(c.id) + '">עדכון</button></td>' +
             '<td>' + (c.role === 'admin' ? chip('מנהל', 'warn') : 'לקוח') + '</td>' +
@@ -1150,9 +1180,9 @@
       return '<div class="note small">עסקת קופה היא מכירה נפרדת מההזמנות (סחורה שנותרה וכד׳). התשלום מתבצע בדף המאובטח של נדרים פלוס, בקישור עם סכום נעול. ' +
         'העסקה מסומנת «שולמה» רק אחרי אישור מנדרים: עדכון אוטומטי, או רישום מספר האישור מנדרים. פרטי אשראי לא נשמרים במערכת.</div>' +
         '<p><button class="btn primary" ' + navAttr('posnew', {}) + '>עסקה חדשה</button></p>' +
-        (list.length ? '<div class="card table-wrap"><table><thead><tr><th>מועד</th><th>עסקה</th><th>לקוח</th><th>מכירה</th><th>סכום</th><th>סטטוס</th><th>בוצע ע"י</th></tr></thead><tbody>' +
+        (list.length ? '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th>עסקה</th><th>לקוח</th><th>טלפון</th><th>מכירה</th><th>סכום</th><th>סטטוס</th><th>בוצע ע"י</th></tr></thead><tbody>' +
           list.map(function (x) {
-            return '<tr><td class="small">' + esc(x.createdAtText) + '</td><td><a href="#" ' + navAttr('postx', { id: x.id }) + ' class="ltr">' + esc(x.ref) + '</a></td><td>' + esc(x.customerName || '—') + '</td>' +
+            return '<tr><td class="small">' + esc(x.createdAtText) + '</td><td><a href="#" ' + navAttr('postx', { id: x.id }) + ' class="ltr">' + esc(x.ref) + '</a></td><td>' + esc(x.customerName || '—') + '</td><td class="ltr">' + esc(x.customerPhone || '') + '</td>' +
               '<td class="small">' + esc(x.saleName) + '</td><td>' + money(x.total) + '</td><td>' + chip(x.statusLabel, posChipCls(x.status)) + (x.extraPayments.length ? ' ' + chip('תשלום נוסף', 'bad') : '') + '</td><td class="small">' + esc(x.createdByName) + '</td></tr>';
           }).join('') + '</tbody></table></div>' : '<p class="muted">אין עדיין עסקאות קופה.</p>');
     });
@@ -1160,8 +1190,8 @@
   VIEWS.posnew = function () {
     return Promise.all([call('admin.pos.setup'), call('admin.customers.list')]).then(function (r) {
       var st = r[0];
-      S.ctx.pos = { setup: st, customers: r[1].filter(function (c) { return c.role !== 'admin'; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'he'); }),
-        lines: [{ productId: '', val: '' }], opKey: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12) };
+      S.ctx.pos = { setup: st, customers: r[1].filter(function (c) { return c.role !== 'admin'; }).sort(function (a, b) { return String(a.displayName || a.name).localeCompare(String(b.displayName || b.name), 'he'); }),
+        fee: true, lines: [{ productId: '', val: '' }], opKey: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12) };
       renderPosNew();
     });
   };
@@ -1180,25 +1210,32 @@
           '<td><input class="num" type="number" min="0" step="' + (p && p.unit ? '1' : '0.001') + '" data-ch="posVal" data-i="' + i + '" value="' + esc(l.val) + '"' + (p ? '' : ' disabled') + '> <span class="small muted">' + (p ? (p.unit ? esc(p.unitLabel) : 'ק"ג') : '') + '</span></td>' +
           '<td id="pos-amt-' + i + '">' + money(posLineAmount(l)) + '</td><td>' + (P.lines.length > 1 ? '<button class="btn small" data-a="posDel" data-i="' + i + '">הסרה</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div><p><button class="btn small" data-a="posAdd">הוספת מוצר</button></p>' +
-      '<div class="totals"><div class="big"><span>סה"כ לתשלום</span><span id="pos-total">' + money(posTotal()) + '</span></div></div></div>' +
-      '<div class="card"><h2>לקוח (רשות)</h2><select id="pos-cust"><option value="">ללא / לקוח חדש</option>' + P.customers.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('') + '</select>' +
-      '<div class="grid2" id="pos-newcust"><div><label>שם</label><input id="pos-name" maxlength="80"></div><div><label>טלפון</label><input id="pos-phone" type="tel" dir="ltr" maxlength="20"></div></div>' +
+      '<div class="totals"><div><span>סכום המוצרים</span><span id="pos-sub">' + money(posSub()) + '</span></div>' +
+      (st.stationFee > 0 ? '<div><label class="row" style="color:inherit;margin:0"><input type="checkbox" id="pos-fee"' + (P.fee ? ' checked' : '') + '> דמי תחנה (' + money(st.stationFee) + ')</label><span id="pos-feev">' + money(posFee()) + '</span></div>' : '') +
+      '<div class="big"><span>סה"כ לתשלום</span><span id="pos-total">' + money(posTotal()) + '</span></div></div></div>' +
+      '<div class="card"><h2>לקוח (רשות)</h2><select id="pos-cust"><option value="">ללא / לקוח חדש</option>' + P.customers.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc((c.displayName || c.name) + (c.phone ? ' · ' + c.phone : '')) + '</option>'; }).join('') + '</select>' +
+      '<div class="grid2" id="pos-newcust"><div><label>שם משפחה</label><input id="pos-last" maxlength="60"></div><div><label>שם פרטי</label><input id="pos-first" maxlength="40"></div><div><label>טלפון</label><input id="pos-phone" type="tel" dir="ltr" maxlength="20"></div></div>' +
       '<label>הערה</label><input id="pos-note" maxlength="300"></div>' +
       '<p><button class="btn primary" data-a="posReview">המשך לסיכום ותשלום</button></p>');
     $('pos-cust').onchange = function () { $('pos-newcust').style.display = this.value ? 'none' : ''; };
     $('pos-lines').oninput = function (e) { if (e.target.getAttribute('data-ch') === 'posVal') CH.posVal(e.target); };   // סכום מתעדכן תוך כדי הקלדה
+    if ($('pos-fee')) $('pos-fee').onchange = function () { S.ctx.pos.fee = this.checked; posTotals(); };   // המנהל יכול לבטל את דמי התחנה לעסקה
   }
-  function posTotal() { return r2(S.ctx.pos.lines.reduce(function (t, l) { return t + posLineAmount(l); }, 0)); }
+  function posSub() { return r2(S.ctx.pos.lines.reduce(function (t, l) { return t + posLineAmount(l); }, 0)); }
+  /** דמי התחנה – פעם אחת לעסקה (שורה נפרדת), אלא אם המנהל ביטל. הסכום הסופי נקבע בשרת. */
+  function posFee() { var P = S.ctx.pos; return P.fee && P.setup.stationFee > 0 ? P.setup.stationFee : 0; }
+  function posTotal() { return r2(posSub() + posFee()); }
+  function posTotals() { if ($('pos-sub')) $('pos-sub').textContent = money(posSub()); if ($('pos-feev')) $('pos-feev').textContent = money(posFee()); $('pos-total').textContent = money(posTotal()); }
   CH.posProd = function (el) { var l = S.ctx.pos.lines[+el.getAttribute('data-i')]; l.productId = el.value; l.val = ''; posKeepForm(); renderPosNew(); posRestoreForm(); };
   CH.posVal = function (el) {
     var i = +el.getAttribute('data-i'); S.ctx.pos.lines[i].val = el.value;
-    $('pos-amt-' + i).textContent = money(posLineAmount(S.ctx.pos.lines[i])); $('pos-total').textContent = money(posTotal());
+    $('pos-amt-' + i).textContent = money(posLineAmount(S.ctx.pos.lines[i])); posTotals();
   };
   /** שמירת שדות הטופס בזמן בנייה מחדש של השורות */
-  function posKeepForm() { var P = S.ctx.pos; P.form = { sale: $('pos-sale').value, cust: $('pos-cust').value, name: $('pos-name').value, phone: $('pos-phone').value, note: $('pos-note').value }; }
+  function posKeepForm() { var P = S.ctx.pos; P.form = { sale: $('pos-sale').value, cust: $('pos-cust').value, first: $('pos-first').value, last: $('pos-last').value, phone: $('pos-phone').value, note: $('pos-note').value }; }
   function posRestoreForm() {
     var f = S.ctx.pos.form; if (!f) return;
-    $('pos-sale').value = f.sale; $('pos-cust').value = f.cust; $('pos-name').value = f.name; $('pos-phone').value = f.phone; $('pos-note').value = f.note;
+    $('pos-sale').value = f.sale; $('pos-cust').value = f.cust; $('pos-first').value = f.first; $('pos-last').value = f.last; $('pos-phone').value = f.phone; $('pos-note').value = f.note;
     $('pos-newcust').style.display = f.cust ? 'none' : '';
   }
   A.posAdd = function () { posKeepForm(); S.ctx.pos.lines.push({ productId: '', val: '' }); renderPosNew(); posRestoreForm(); };
@@ -1209,17 +1246,19 @@
     var lines = P.lines.filter(function (l) { return l.productId && Number(l.val) > 0; });
     if (!lines.length) { toast('יש לבחור מוצר ולהזין כמות או משקל', true); return; }
     if (lines.length < P.lines.filter(function (l) { return l.productId; }).length) { toast('חסרה כמות או משקל באחד המוצרים', true); return; }
-    var cust = f.cust ? (P.customers.filter(function (c) { return c.id === f.cust; })[0] || {}).name : f.name;
+    if (!f.cust && !!f.first.trim() !== !!f.last.trim()) { toast('ללקוח יש להזין גם שם פרטי וגם שם משפחה', true); return; }
+    var cust = f.cust ? (P.customers.filter(function (c) { return c.id === f.cust; })[0] || {}).displayName : [f.last.trim(), f.first.trim()].filter(Boolean).join(' ');
     var body = '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>כמות / משקל</th><th>מחיר</th><th>סכום</th></tr></thead><tbody>' + lines.map(function (l) {
       var p = posProduct(l.productId);
       return '<tr><td>' + esc(p.name) + '</td><td>' + (p.unit ? esc(l.val) + ' × ' + esc(p.unitLabel) : esc(l.val) + ' ק"ג') + '</td><td>' + money(p.price) + '</td><td>' + money(posLineAmount(l)) + '</td></tr>';
-    }).join('') + '</tbody></table></div><p class="totals"><b>סה"כ: ' + money(posTotal()) + '</b></p>' +
+    }).join('') + (posFee() ? '<tr><td colspan="3">דמי תחנה</td><td>' + money(posFee()) + '</td></tr>' : '') + '</tbody></table></div><p class="totals"><b>סה"כ: ' + money(posTotal()) + '</b></p>' +
       (cust ? '<p>לקוח: <b>' + esc(cust) + '</b></p>' : '') +
       '<p class="small muted">אחרי האישור תיווצר עסקה «ממתינה לתשלום» וייפתח קישור לדף התשלום המאובטח של נדרים פלוס, עם הסכום הזה (נעול).</p>';
     confirmDialog('סיכום העסקה', body, 'אישור ויצירת העסקה').then(function (y) {
       if (!y) return;
       var d = { opKey: P.opKey, saleId: f.sale, items: lines.map(function (l) { var p = posProduct(l.productId); return p.unit ? { productId: p.id, qty: Number(l.val) } : { productId: p.id, weightKg: Number(l.val) }; }), note: f.note };
-      if (f.cust) d.customerId = f.cust; else { d.customerName = f.name; d.customerPhone = f.phone; }
+      d.stationFee = posFee() > 0;
+      if (f.cust) d.customerId = f.cust; else { d.customerFirstName = f.first.trim(); d.customerLastName = f.last.trim(); d.customerPhone = f.phone; }
       busy(el, call('admin.pos.create', d)).then(function (x) { vcClear(); go('postx', { id: x.id }); });
     });
   };
@@ -1249,7 +1288,7 @@
       (x.cancelReason ? '<dt>ביטול</dt><dd>' + esc(x.cancelReason) + ' · ' + esc(x.cancelledByName) + ' · ' + esc(x.cancelledAtText) + '</dd>' : '') + '</dl>' +
       '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>כמות / משקל</th><th>מחיר</th><th>סכום</th></tr></thead><tbody>' + x.items.map(function (l) {
         return '<tr><td>' + esc(l.name) + '</td><td>' + (l.unit ? l.qty + ' × ' + esc(l.unitLabel) : kg(l.weightKg)) + '</td><td>' + money(l.price) + (l.unit ? ' ליחידה' : ' לק"ג') + '</td><td>' + money(l.amount) + '</td></tr>';
-      }).join('') + '</tbody></table></div><div class="totals"><div class="big"><span>סה"כ</span><span>' + money(x.total) + '</span></div></div></div>';
+      }).join('') + (x.fee ? '<tr><td>דמי תחנה</td><td></td><td></td><td>' + money(x.fee) + '</td></tr>' : '') + '</tbody></table></div><div class="totals"><div class="big"><span>סה"כ</span><span>' + money(x.total) + '</span></div></div></div>';
     if (x.extraPayments.length) html += '<div class="note bad"><b>התקבלו בנדרים תשלומים שלא נרשמו לעסקה:</b><br>' + x.extraPayments.map(function (e) { return money(e.amount) + ' · אישור <span class="ltr">' + esc(e.confirmation) + '</span>'; }).join('<br>') + '<br>יש לבדוק בנדרים פלוס ולהחזיר אם זה חיוב כפול.</div>';
     if (x.status === 'PENDING') {
       html += '<div class="card"><h2>תשלום</h2><p>התשלום מתבצע בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה), עם הסכום <b>' + money(x.total) + '</b> נעול ו«קופה ' + esc(x.ref) + '» בשדה «עבור».</p>' +
@@ -1296,11 +1335,11 @@
       '@page{size:A4;margin:15mm}body{font-family:Arial,sans-serif;direction:rtl;color:#000;font-size:11pt}@media screen{html{background:#d1d5db}body{max-width:180mm;margin:12px auto;padding:12mm;background:#fff}}' +
       'h1{font-size:18pt;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:.6pt solid #555;padding:4px 6px;text-align:right}th{background:#eee}.tot{font-size:14pt;font-weight:800}.muted{font-size:9pt}</style></head><body>' +
       '<h1>' + esc(a.businessName || '') + '</h1><h2>אישור עסקה – קופה ' + esc(x.ref) + '</h2>' +
-      '<p>מועד: ' + esc(x.createdAtText) + (x.customerName ? '<br>לקוח: ' + esc(x.customerName) : '') + '<br>סטטוס: <b>' + esc(x.statusLabel) + '</b>' +
+      '<p>מועד: ' + esc(x.createdAtText) + (x.customerName ? '<br>לקוח: ' + esc(x.customerName) + (x.customerPhone ? ' · טלפון <span dir="ltr">' + esc(x.customerPhone) + '</span>' : '') : '') + '<br>סטטוס: <b>' + esc(x.statusLabel) + '</b>' +
       (x.confirmation ? '<br>מספר אישור בנדרים פלוס: <span dir="ltr">' + esc(x.confirmation) + '</span> · ' + esc(x.paidAtText) : '') + '</p>' +
       '<table><thead><tr><th>מוצר</th><th>כמות / משקל</th><th>מחיר</th><th>סכום</th></tr></thead><tbody>' + x.items.map(function (l) {
         return '<tr><td>' + esc(l.name) + '</td><td>' + (l.unit ? l.qty + ' × ' + esc(l.unitLabel) : l.weightKg + ' ק"ג') + '</td><td>' + money(l.price) + '</td><td>' + money(l.amount) + '</td></tr>';
-      }).join('') + '</tbody></table><p class="tot">סה"כ: ' + money(x.total) + '</p><p class="muted">מסמך זה הוא אישור עסקה ואינו קבלה. הקבלה מופקת על ידי נדרים פלוס.</p></body></html>';
+      }).join('') + (x.fee ? '<tr><td>דמי תחנה</td><td></td><td></td><td>' + money(x.fee) + '</td></tr>' : '') + '</tbody></table><p class="tot">סה"כ: ' + money(x.total) + '</p><p class="muted">מסמך זה הוא אישור עסקה ואינו קבלה. הקבלה מופקת על ידי נדרים פלוס.</p></body></html>';
     previewDoc({ title: 'אישור עסקה ' + x.ref, html: html });
   };
   var CREDIT_KIND_LABELS = { EARNED: 'הפרש משקל', CANCELLED: 'הזמנה ששולמה ובוטלה', APPLIED: 'נוצל בהזמנה', RETURNED: 'ניצול שבוטל', ADJUST: 'תיקון ידני' };
@@ -1312,7 +1351,7 @@
         h.rows.map(function (r) {
           return '<tr><td class="small">' + esc(r.createdAtText) + '</td><td class="small">' + esc(CREDIT_KIND_LABELS[r.kind] || r.kind) + '</td><td class="ltr">' + money(r.amount) + '</td><td class="small">' + esc(r.note || '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<br>אין תנועות זיכוי.';
-      formModal({ title: 'יתרת זיכוי – ' + (c.name || ''), submit: 'שמירה', note: 'יתרה נוכחית: <b>' + money(h.balance) + '</b>. אחרי החזר כספי בנדרים פלוס – קבעו כאן 0. הפעולה נרשמת ביומן.' + hist, fields: [
+      formModal({ title: 'יתרת זיכוי – ' + (c.displayName || c.name || ''), submit: 'שמירה', note: 'יתרה נוכחית: <b>' + money(h.balance) + '</b>. אחרי החזר כספי בנדרים פלוס – קבעו כאן 0. הפעולה נרשמת ביומן.' + hist, fields: [
         { name: 'balance', label: 'יתרת זיכוי חדשה (₪)', type: 'number', step: '0.01', min: 0, value: h.balance, required: true },
         { name: 'note', label: 'סיבה (חובה)', required: true }
       ] }, function (d) {
@@ -1325,7 +1364,7 @@
     ['businessName', 'שם העסק / כותרת האתר', 'text'], ['subtitle', 'שורת משנה מתחת לכותרת', 'text'],
     ['footerText', 'טקסט בתחתית האתר', 'text'], ['contactEmail', 'מייל ליצירת קשר (מוצג בתחתית האתר ובדף הפרטיות)', 'email'], ['termsUrl', 'קישור לתנאי הזמנה (https://)', 'url'],
     ['accessibilityUrl', 'קישור להצהרת נגישות (https://)', 'url'], ['mailFromName', 'שם השולח בדוא"ל', 'text'], ['replyTo', 'כתובת להשבה (Reply-To)', 'email'],
-    ['adminAlertEmails', 'כתובות להתראות מנהל (מופרדות בפסיק)', 'text'], ['defaultOrderFee', 'דמי הזמנה ברירת מחדל (₪)', 'number'],
+    ['adminAlertEmails', 'כתובות להתראות מנהל (מופרדות בפסיק)', 'text'], ['defaultOrderFee', 'דמי הזמנה ברירת מחדל (₪)', 'number'], ['posStationFee', 'קופה: דמי תחנה לכל עסקה (₪, שורה נפרדת; אפשר לבטל בעסקה). 0 = ללא', 'number'],
     ['maxCartonsPerProduct', 'כמות קרטונים מרבית למוצר בהזמנה', 'number'], ['morningReminderTime', 'שעת תזכורת בוקר לטיוטות', 'time'],
     ['closingReminderHoursBefore', 'תזכורת לפני סגירה – כמה שעות לפני (0 = ללא)', 'number'], ['weightsOpenTime', 'שעת פתיחת טבלאות משקלים (יום אחרי הסגירה)', 'time'],
     ['weightsReminderDayOffset', 'תזכורת משקלים – ימים אחרי הפתיחה (2 = היום השלישי)', 'number'], ['weightsReminderTime', 'שעת תזכורת משקלים', 'time'],
@@ -1399,7 +1438,7 @@
     return call('admin.emails.list', { limit: 200 }).then(function (rows) {
       if (!rows.length) return '<div class="card muted">עדיין לא נשלחו מיילים.</div>';
       return '<p class="small muted">200 ההודעות האחרונות. בחלון השבת (שישי בצהריים עד שבת 22:00) הודעות ממתינות ויוצאות במוצאי שבת.</p>' +
-        '<div class="card table-wrap"><table><thead><tr><th>נוצרה</th><th>סוג</th><th>נמען</th><th>נושא</th><th>סטטוס</th><th>נשלחה</th></tr></thead><tbody>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>נוצרה</th><th>סוג</th><th>נמען</th><th>נושא</th><th>סטטוס</th><th>נשלחה</th></tr></thead><tbody>' +
         rows.map(function (r) {
           var kind = r.status === 'SENT' ? 'ok' : (r.status === 'FAILED' ? 'bad' : 'warn');
           return '<tr><td class="small">' + esc(r.createdAtText) + '</td><td class="small">' + esc(r.typeLabel) + '</td>' +
@@ -1419,7 +1458,7 @@
   };
   function auditTable(rows) {
     if (!rows.length) return '<p class="muted">אין רשומות</p>';
-    return '<div class="card table-wrap"><table><thead><tr><th>מועד</th><th>פעולה</th><th>ישות</th><th>מבצע</th><th>פרטים</th></tr></thead><tbody>' +
+    return '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th>פעולה</th><th>ישות</th><th>מבצע</th><th>פרטים</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr><td class="small">' + esc(r.tsText) + '</td><td>' + esc(r.action) + '</td><td class="small">' + esc(r.entity) + ' <span class="muted ltr">' + esc(r.entityId) + '</span></td>' +
           '<td class="small">' + esc(r.actorRole) + ' <span class="muted ltr">' + esc(r.actorId) + '</span></td><td class="small ltr" style="max-width:360px;word-break:break-all">' + esc(JSON.stringify(r.details || '')) + '</td></tr>';
@@ -1586,7 +1625,7 @@
       (phase === 'open' || phase === 'closed' ? '<p class="note small">שינוי מחיר ישלח הודעת דוא"ל ללקוחות שהמוצר בהזמנה שלהם (ההזמנה נשארת פעילה).</p>' : '')) +
       (!locked ? '<p class="row"><button class="btn small" data-a="editSaleProd">מוצר חדש</button><button class="btn small" data-a="addFromCatalog">הוספה מהקטלוג</button>' +
         (v.canEditMaxWeight && !(v.counts.confirmed + v.counts.drafts + v.counts.cancelled) ? '<button class="btn small" data-a="reloadFromCatalog">טעינה מחדש מהקטלוג</button>' : '') + '</p>' : '') +
-      '<div class="card table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון / יחידות</th><th>משקל מרבי</th><th>מחיר</th><th>פעיל</th><th></th></tr></thead><tbody>' +
+      '<div class="card table-wrap lst"><table><thead><tr><th>מוצר</th><th>קרטון / יחידות</th><th>משקל מרבי</th><th>מחיר</th><th>פעיל</th><th></th></tr></thead><tbody>' +
       v.products.map(function (p) {
         var c = ct[p.saleCartonTypeId] || {};
         return '<tr><td>' + esc((p.icon ? p.icon + ' ' : '') + p.name) + (p.category ? '<div class="small muted">' + esc(p.category) + '</div>' : '') + '</td><td>' +
@@ -1641,7 +1680,7 @@
     var v = S.ctx.v;
     sb('<p class="note small">המשקל המרבי לכל סוג קרטון משמש לחישוב תפיסת המסגרת ומוצג ללקוח. ' + (v.canEditMaxWeight ? 'ניתן לשנות עד פתיחת המכירה. השינוי חל רק על מכירה זו והמכירות שיועתקו ממנה.' : '<b>המכירה נפתחה – המשקל המרבי נעול.</b>') + '</p>' +
       (v.canEditMaxWeight ? '<p><button class="btn small" data-a="editSaleCT">סוג קרטון חדש</button></p>' : '') +
-      '<div class="card table-wrap"><table><thead><tr><th>שם</th><th>משקל מרבי</th><th>משקל משוער</th><th>פעיל</th><th></th></tr></thead><tbody>' +
+      '<div class="card table-wrap lst"><table><thead><tr><th>שם</th><th>משקל מרבי</th><th>משקל משוער</th><th>פעיל</th><th></th></tr></thead><tbody>' +
       v.cartonTypes.map(function (c) {
         return '<tr><td>' + esc(c.name) + '</td><td>' + kg(c.maxWeightKg) + '</td><td>' + kg(c.estWeightKg) + '</td><td>' + (c.active ? '✓' : '—') + '</td>' +
           '<td><button class="btn small" data-a="editSaleCT" data-id="' + c.id + '">עריכה</button></td></tr>';
@@ -1663,7 +1702,7 @@
   };
   SALE_TAB.stations = function () {
     var v = S.ctx.v;
-    sb('<p><button class="btn small" data-a="editSaleStation">תחנה חדשה</button></p><div class="card table-wrap"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
+    sb('<p><button class="btn small" data-a="editSaleStation">תחנה חדשה</button></p><div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
       v.stations.map(function (s) {
         return '<tr><td>' + shapeIcon(v.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + (s.active ? '✓' : '—') + '</td><td><button class="btn small" data-a="editSaleStation" data-id="' + s.id + '">עריכה</button></td></tr>';
       }).join('') + '</tbody></table></div>');
@@ -1690,9 +1729,9 @@
       [['', 'הכל'], ['CONFIRMED', 'מאושרות'], ['DRAFT', 'טיוטות'], ['CANCELLED', 'בוטלו'], ['OPEN', 'ממתינות למשקלים'], ['AWAITING_PAYMENT', 'ממתינות לתשלום'], ['PAYMENT_CHECK', 'בדיקת תשלום מראש'], ['MISSING_WEIGHTS', 'חסר משקל – נדרשת עזרה'], ['CHARGE_FAILED', 'חיוב נכשל']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === filter ? ' selected' : '') + '>' + o[1] + '</option>';
       }).join('') + '</select><span class="muted small">' + list.length + ' הזמנות</span></div>' +
-      '<div class="card table-wrap" style="margin-top:10px"><table><thead><tr><th>לקוח</th><th>תחנה</th><th>סטטוס</th><th>קרטונים</th><th>מסגרת</th><th>משקלים</th><th>סופי</th><th>תשלום</th></tr></thead><tbody>' +
+      '<div class="card table-wrap lst" style="margin-top:10px"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>תחנה</th><th>סטטוס</th><th>קרטונים</th><th>מסגרת</th><th>משקלים</th><th>סופי</th><th>תשלום</th></tr></thead><tbody>' +
       list.map(function (o) {
-        return '<tr><td><a href="#" ' + navAttr('adminOrder', { orderId: o.id }) + '>' + esc(o.customerName) + '</a></td><td>' + esc(o.stationName) + '</td>' +
+        return '<tr><td><a href="#" ' + navAttr('adminOrder', { orderId: o.id }) + '>' + esc(o.customerName) + '</a></td><td class="ltr">' + esc(o.customerPhone || '') + '</td><td>' + esc(o.stationName) + '</td>' +
           '<td>' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : (o.status === 'DRAFT' ? 'warn' : '')) + (o.hasDraft && o.status === 'CONFIRMED' ? ' ' + chip('שינויים לא מאושרים', 'warn') : '') + '</td>' +
           '<td>' + o.cartons + '</td><td>' + money(o.holdTotal) + '</td><td class="small">' + esc(o.weightsStatusLabel) + (o.missingWeights ? '<br>' + chip('חסר משקל: ' + o.missingWeights + ' קרטונים', 'bad') : '') + '</td><td>' + money(o.finalAmount) + '</td>' +
           '<td>' + (o.paymentStatus ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</td></tr>';
@@ -1713,157 +1752,239 @@
   }
   SALE_TAB.labels = function () {
     sb('<div class="loading">טוען…</div>');
-    var opts = S.ctx.lblOpts = S.ctx.lblOpts || { onlyPaid: false, layout: 'single' };
+    var opts = S.ctx.lblOpts = S.ctx.lblOpts || { onlyPaid: false };
     call('admin.labels.list', { saleId: S.ctx.v.sale.id, onlyPaid: opts.onlyPaid }).then(function (d) {
       S.ctx.labels = d;
+      var L = d.layout;
       var warn = (d.missingShape.length ? '<div class="note bad">לתחנות האלה אין צורה: <b>' + d.missingShape.map(esc).join(', ') + '</b>. הגדירו צורה בלשונית «תחנות» לפני ההדפסה.</div>' : '') +
         (d.unpaidIncluded ? '<div class="note">' + d.unpaidIncluded + ' מדבקות שייכות להזמנות שעוד לא שולמו (מסומנות בדף השער).</div>' : '') +
         (d.skippedUnpaid ? '<div class="note">' + d.skippedUnpaid + ' הזמנות שלא שולמו לא נכללו.</div>' : '');
       var html = '<div class="card"><div class="row" style="gap:16px;flex-wrap:wrap;align-items:center">' +
         '<label class="row" style="color:inherit"><input type="checkbox" id="lbl-paid"' + (opts.onlyPaid ? ' checked' : '') + '> רק הזמנות ששולמו</label>' +
-        '<label>פריסה <select id="lbl-layout"><option value="single"' + (opts.layout === 'single' ? ' selected' : '') + '>מדבקה בדף (10×10 ס"מ)</option>' +
-        '<option value="a4"' + (opts.layout === 'a4' ? ' selected' : '') + '>דף A4 – ' + (d.layout.a4Cols * d.layout.a4Rows) + ' מדבקות</option></select></label></div>' +
-        '<p class="small muted" style="margin:8px 0 0">ההדפסה נפתחת בחלון ההדפסה של הדפדפן: אפשר להדפיס ישירות או לבחור «שמירה כ-PDF». בהגדרות ההדפסה יש לבחור שוליים «ללא» וקנה מידה 100%.</p>' +
-        '<details style="margin-top:8px"><summary>כיול ההדפסה לגיליון ולמדפסת…</summary>' + labelCalibForm(d.layout) + '</details></div>' + warn +
+        '<span class="small">גיליון A4 עם ' + (L.cols * L.rows) + ' מדבקות (' + L.cols + ' לרוחב × ' + L.rows + ' לאורך) · מדבקה ' + L.pitchX + '×' + L.pitchY + ' מ"מ ברוטו, שטח הדפסה ' + L.netW + '×' + L.netH + ' מ"מ</span></div>' +
+        '<p class="small muted" style="margin:8px 0 0">כל מוצר מתחיל בדף שער (סיכום הקרטונים לפי תחנה), ואחריו גיליונות המדבקות שלו. הקובץ נפתח בתצוגה מקדימה; משם «הדפסה / שמירה כ-PDF». ' +
+        '<b>בחלון ההדפסה: נייר A4, קנה מידה 100% («גודל בפועל»), שוליים «ללא».</b></p>' +
+        '<details style="margin-top:8px"><summary>כיול ההדפסה לגיליון ולמדפסת…</summary>' + labelCalibForm(L) + '</details></div>' + warn +
         '<h2>' + d.total + ' מדבקות</h2>' +
-        (d.total ? '<p><button class="btn primary" data-a="printLabels" data-p="">הדפסת הכול (כל המוצרים)</button></p>' : '<p class="muted">אין הזמנות מאושרות.</p>') +
-        '<div class="card table-wrap"><table><thead><tr><th>מוצר</th><th>לפי תחנה</th><th>סה"כ</th><th></th></tr></thead><tbody>' +
+        (d.total ? '<p><button class="btn primary" data-a="printLabels" data-p="">כל המוצרים – PDF מאוחד</button></p>' : '<p class="muted">אין הזמנות מאושרות.</p>') +
+        '<div class="card table-wrap lst"><table><thead><tr><th>מוצר</th><th>קרטונים לפי תחנה</th><th>סה"כ</th><th></th></tr></thead><tbody>' +
         d.products.map(function (p) {
           return '<tr><td><b>' + esc(p.productName) + '</b></td><td class="small">' + p.stations.map(function (x) { return shapeIcon(d.shapes, x.shape, 16) + ' ' + esc(x.stationName) + ': ' + x.count; }).join('<br>') + '</td>' +
-            '<td>' + p.total + '</td><td><button class="btn small" data-a="printLabels" data-p="' + esc(p.productId) + '">הדפסה</button></td></tr>';
+            '<td>' + p.total + '</td><td><button class="btn small" data-a="printLabels" data-p="' + esc(p.productId) + '">PDF למוצר</button></td></tr>';
         }).join('') + '</tbody></table></div>' +
-        '<h2>הדפסה חוזרת של מדבקה</h2><input id="lbl-q" placeholder="חיפוש לפי שם, טלפון או מספר הזמנה" style="max-width:360px"><div id="lbl-res"></div>';
+        '<h2>הדפסה חוזרת של מדבקה בודדת</h2><p class="small muted">המדבקה מסומנת «הדפסה חוזרת» והפעולה נרשמת (מי ומתי). לא נוסף קרטון ומספר הקרטונים לא משתנה.</p>' +
+        '<input id="lbl-q" placeholder="חיפוש לפי שם, טלפון או מספר הזמנה" style="max-width:360px"><div id="lbl-res"></div>' +
+        '<div id="lbl-reprints">' + reprintsTable(d.reprints) + '</div>';
       sb(html);
       $('lbl-paid').onchange = function () { opts.onlyPaid = this.checked; SALE_TAB.labels(); };
-      $('lbl-layout').onchange = function () { opts.layout = this.value; };
-      $('lbl-test').onclick = function () { printTestSheet(readCalib(), opts.layout); };
+      $('lbl-test').onclick = function () { printTestSheet(readCalib()); };
+      $('lbl-calib-def').onclick = function () { CALIB_FIELDS.forEach(function (f) { $('cal-' + f[0]).value = f[2]; }); };
       $('lbl-calib-save').onclick = function () {
         var el = this;
-        busy(el, call('admin.settings.save', { settings: { labelLayout: readCalib() } })).then(function (r) { d.layout = r.settings.labelLayout; toast('הכיול נשמר'); SALE_TAB.labels(); });
+        busy(el, call('admin.settings.save', { settings: { labelLayout: readCalib() } })).then(function () { toast('הכיול נשמר'); SALE_TAB.labels(); });
       };
       $('lbl-q').oninput = function () {
-        var q = this.value.trim().toLowerCase();
-        if (q.length < 2) { $('lbl-res').innerHTML = ''; return; }
-        var hits = d.labels.filter(function (l) { return (l.firstName + ' ' + l.lastName + ' ' + l.phone + ' ' + l.orderRef).toLowerCase().indexOf(q) >= 0; }).slice(0, 40);
-        $('lbl-res').innerHTML = hits.length ? '<div class="card table-wrap"><table><tbody>' + hits.map(function (l) {
-          return '<tr><td>' + esc(l.firstName + ' ' + l.lastName) + '</td><td>' + esc(l.productName) + ' ' + l.n + '/' + l.of + '</td><td>' + esc(l.stationName) + '</td><td class="ltr">' + esc(l.orderRef) + '</td>' +
+        var words = this.value.toLowerCase().split(/\s+/).map(function (w) { return w.replace(/-/g, ''); }).filter(Boolean);
+        if (!words.length || words.join('').length < 2) { $('lbl-res').innerHTML = ''; return; }
+        var hits = d.labels.filter(function (l) {
+          var t = (l.name + ' ' + l.phone + ' ' + (l.phone2 || '') + ' ' + l.orderRef).toLowerCase().replace(/[-\s]/g, '');
+          return words.every(function (w) { return t.indexOf(w) >= 0; });
+        }).slice(0, 40);
+        $('lbl-res').innerHTML = hits.length ? '<div class="card table-wrap"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>מוצר</th><th>קרטון</th><th>תחנה</th><th>הזמנה</th><th></th></tr></thead><tbody>' + hits.map(function (l) {
+          return '<tr><td>' + esc(l.name) + '</td><td class="ltr">' + esc(l.phone) + '</td><td>' + esc(l.productName) + '</td><td>' + l.n + ' מתוך ' + l.of + '</td><td>' + esc(l.stationName) + '</td><td class="ltr">' + esc(l.orderRef) + '</td>' +
             '<td><button class="btn small" data-a="reprintLabel" data-k="' + esc(l.key) + '">הדפסה חוזרת</button></td></tr>';
         }).join('') + '</tbody></table></div>' : '<p class="muted">לא נמצא</p>';
       };
     }).catch(fail);
   };
+  function reprintsTable(list) {
+    if (!list || !list.length) return '';
+    return '<h3>הדפסות חוזרות במכירה</h3><div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th>הודפס ע"י</th><th>לקוח</th><th>מוצר</th><th>קרטון</th><th>הזמנה</th></tr></thead><tbody>' +
+      list.map(function (r) {
+        return '<tr><td class="small">' + esc(r.atText) + '</td><td>' + esc(r.by) + '</td><td>' + esc(r.customer) + '</td><td>' + esc(r.product) + '</td><td>' + esc(r.carton) + '</td><td class="ltr">' + esc(r.orderRef) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  // [שדה, תווית, ברירת מחדל]
   var CALIB_FIELDS = [
-    ['offsetX', 'הזזה ימינה (מ"מ, שלילי = שמאלה)'], ['offsetY', 'הזזה למטה (מ"מ, שלילי = למעלה)'],
-    ['a4Cols', 'A4: מדבקות בשורה (1–2)'], ['a4Rows', 'A4: שורות בדף (1–2)'], ['a4Top', 'A4: שוליים עליונים (מ"מ)'],
-    ['a4Right', 'A4: שוליים מימין (מ"מ)'], ['a4GapX', 'A4: רווח בין עמודות (מ"מ)'], ['a4GapY', 'A4: רווח בין שורות (מ"מ)']
+    ['offsetX', 'הזזה ימינה (מ"מ, שלילי = שמאלה)', 0], ['offsetY', 'הזזה למטה (מ"מ, שלילי = למעלה)', 0],
+    ['top', 'שוליים עליונים – עד שורת המדבקות הראשונה (מ"מ)', 8.5], ['side', 'שוליים מימין – עד המדבקה הראשונה (מ"מ)', 0],
+    ['pitchX', 'רוחב מדבקה ברוטו (מ"מ)', 105], ['pitchY', 'גובה מדבקה ברוטו (מ"מ)', 70]
   ];
   function labelCalibForm(L) {
-    return '<p class="small muted">מדפיסים «דף בדיקה» על נייר רגיל, מניחים אותו על גיליון המדבקות מול האור ומשווים. אם המסגרות לא יושבות על המדבקות – מתקנים כאן במילימטרים, בודקים שוב ושומרים. הכיול נשמר לכל המכירות.</p>' +
+    return '<p class="small muted">1. מדפיסים «דף בדיקה» על נייר רגיל, בגודל מקורי (100%). 2. מניחים אותו על גיליון המדבקות ומסתכלים מול האור. ' +
+      'הקו המקווקו = גבול המדבקה (ברוטו), המסגרת הרציפה = שטח ההדפסה (נטו ' + L.netW + '×' + L.netH + ' מ"מ). ' +
+      '3. אם כל המסגרות זזות לאותו כיוון – מתקנים «הזזה». אם הסטייה גדלה משורה לשורה – מתקנים את גובה המדבקה; מעמודה לעמודה – את הרוחב. 4. בודקים שוב, ואז שומרים. הכיול נשמר לכל המכירות.</p>' +
       '<div class="grid2">' + CALIB_FIELDS.map(function (f) {
-        return '<div><label>' + esc(f[1]) + '</label><input class="num" type="number" step="0.5" id="cal-' + f[0] + '" value="' + esc(L[f[0]]) + '"></div>';
-      }).join('') + '</div><p class="row" style="margin-top:8px"><button class="btn" type="button" id="lbl-test">הדפסת דף בדיקה</button><button class="btn primary" type="button" id="lbl-calib-save">שמירת הכיול</button></p>';
+        return '<div><label>' + esc(f[1]) + '</label><input class="num" type="number" step="0.1" id="cal-' + f[0] + '" value="' + esc(L[f[0]]) + '"></div>';
+      }).join('') + '</div><p class="row" style="margin-top:8px"><button class="btn" type="button" id="lbl-test">הדפסת דף בדיקה</button>' +
+      '<button class="btn" type="button" id="lbl-calib-def">ערכי ברירת מחדל</button><button class="btn primary" type="button" id="lbl-calib-save">שמירת הכיול</button></p>';
   }
   function readCalib() { var o = {}; CALIB_FIELDS.forEach(function (f) { o[f[0]] = Number($('cal-' + f[0]).value || 0); }); return o; }
-  function printTestSheet(L, layout) {
-    var n = layout === 'a4' ? L.a4Cols * L.a4Rows : 1, pages = [];
-    for (var i = 0; i < n; i++) {
-      pages.push('<div class="lbl lbl-test"><div class="lbl-st">דף בדיקה</div><div class="lbl-line">המסגרת = גבול המדבקה (100×100 מ"מ)</div>' +
-        '<div class="lbl-line">הזזה: ' + L.offsetX + ' מ"מ ימינה · ' + L.offsetY + ' מ"מ למטה</div><div class="xh">+</div></div>');
+  function calibOf(L) {
+    var base = (S.ctx.labels && S.ctx.labels.layout) || { cols: 2, rows: 4, netW: 99.1, netH: 67.7 };
+    var o = { cols: base.cols, rows: base.rows, netW: base.netW, netH: base.netH };
+    CALIB_FIELDS.forEach(function (f) { o[f[0]] = L && L[f[0]] != null ? Number(L[f[0]]) : (base[f[0]] != null ? base[f[0]] : f[2]); });
+    return o;
+  }
+  function printTestSheet(L) {
+    L = calibOf(L);
+    var items = [];
+    for (var i = 0; i < L.cols * L.rows; i++) {
+      items.push({ html: '<div class="lbl lbl-test"><div class="l-stn">דף בדיקה – מדבקה ' + (i + 1) + '</div>' +
+        '<div class="l-ph">מסגרת רציפה = שטח ההדפסה ' + L.netW + '×' + L.netH + ' מ"מ</div><div class="l-ph">קו מקווקו = גבול המדבקה ' + L.pitchX + '×' + L.pitchY + ' מ"מ</div>' +
+        '<div class="l-ph">הזזה: ' + L.offsetX + ' ימינה · ' + L.offsetY + ' למטה · שוליים ' + L.top + '/' + L.side + '</div><div class="xh">+</div></div>' });
     }
-    printDoc(pages, layout, 'דף בדיקה למדבקות', L);
+    previewDoc(labelsDoc(items, 'דף בדיקה למדבקות', L, 0, true));
   }
   function labelHtml(l, shapes, reprintAt) {
     return '<div class="lbl">' +
-      '<div class="lbl-top"><div class="lbl-shape">' + shapeSvg(shapes, l.shape) + '</div><div class="lbl-st">' + esc(l.stationName || '—') + '</div></div>' +
-      '<div class="lbl-prod">' + esc(l.productName) + '</div>' +
-      '<div class="lbl-name">' + esc(l.firstName) + ' <b>' + esc(l.lastName) + '</b></div>' +
-      '<div class="lbl-line">טלפון: <span dir="ltr">' + esc(l.phone) + '</span>' + (l.phone2 ? ' · <span dir="ltr">' + esc(l.phone2) + '</span>' : '') + '</div>' +
-      '<div class="lbl-line">כמות: ' + esc(l.qtyText) + '</div>' +
-      (reprintAt ? '<div class="lbl-re">הדפסה חוזרת · ' + esc(reprintAt) + '</div>' : '') +
-      '<div class="lbl-foot"><span>הזמנה <span dir="ltr">' + esc(l.orderRef) + '</span></span><span>קרטון ' + l.n + ' מתוך ' + l.of + '</span></div></div>';
+      '<div class="l-top"><div class="l-shape">' + shapeSvg(shapes, l.shape) + '</div><div class="l-st"><div class="l-stn">' + esc(l.stationName || '—') + '</div>' +
+      (l.stationAddress ? '<div class="l-sta">' + esc(l.stationAddress) + '</div>' : '') + '</div>' +
+      '<div class="l-ord">הזמנה<br><b dir="ltr">' + esc(l.orderRef) + '</b></div></div>' +
+      '<div class="l-prod">' + esc(l.productName) + '</div>' +
+      '<div class="l-name"><b>' + esc(l.lastName) + '</b> ' + esc(l.firstName) + '</div>' +
+      '<div class="l-ph">טלפון: <span dir="ltr">' + esc(l.phone) + '</span>' + (l.phone2 ? ' · <span dir="ltr">' + esc(l.phone2) + '</span>' : '') + '</div>' +
+      '<div class="l-qty">' + esc(l.qtyText) + '</div>' +
+      (reprintAt ? '<div class="l-re">הדפסה חוזרת · ' + esc(reprintAt) + '</div>' : '') +
+      '<div class="l-foot"><span>קרטון <b>' + l.n + '</b> מתוך <b>' + l.of + '</b></span><span class="l-pn">' + esc(l.productName) + '</span></div></div>';
   }
+  /** דף שער למוצר (עמוד A4 שלם): סיכום הקרטונים לפי תחנה. */
   function coverHtml(p, d) {
-    return '<div class="lbl lbl-cover"><div class="lbl-prod" style="border-top:0">' + esc(p.productName) + '</div><div class="lbl-line">' + esc(d.sale.name) + '</div>' +
-      '<table>' + p.stations.map(function (x) { return '<tr><td class="lbl-mini">' + shapeSvg(d.shapes, x.shape) + '</td><td>' + esc(x.stationName) + '</td><td><b>' + x.count + '</b></td></tr>'; }).join('') +
-      '<tr class="lbl-tot"><td></td><td>סה"כ קרטונים</td><td>' + p.total + '</td></tr></table>' +
-      (p.unpaid ? '<div class="lbl-line">מתוכם ' + p.unpaid + ' בהזמנות שעוד לא שולמו</div>' : '') + '</div>';
+    return '<div class="cv"><div class="cv-t">' + esc(p.productName) + '</div><div class="cv-s">' + esc(d.sale.name) + ' · דף שער למדבקות</div>' +
+      '<table><thead><tr><th></th><th>תחנת איסוף</th><th>קרטונים</th></tr></thead><tbody>' +
+      p.stations.map(function (x) { return '<tr><td class="cv-sh">' + shapeSvg(d.shapes, x.shape) + '</td><td>' + esc(x.stationName) + '</td><td><b>' + x.count + '</b></td></tr>'; }).join('') +
+      '<tr class="cv-tot"><td></td><td>סה"כ קרטונים</td><td>' + p.total + '</td></tr></tbody></table>' +
+      (p.unpaid ? '<p class="cv-n">מתוכם ' + p.unpaid + ' בהזמנות שעוד לא שולמו.</p>' : '') +
+      '<p class="cv-n">' + Math.ceil(p.total / 8) + ' גיליונות מדבקות · סדר: תחנה ← שם משפחה</p></div>';
   }
-  /** מסמך הדפסה: עמוד 10×10 לכל מדבקה, או דפי A4 עם 4 מדבקות. מודפס מתוך iframe נסתר. */
-  function printDoc(pages, layout, title, L) {
-    L = L || (S.ctx.labels && S.ctx.labels.layout) || { offsetX: 0, offsetY: 0, a4Cols: 2, a4Rows: 2, a4Top: 10, a4Right: 4, a4GapX: 2, a4GapY: 5 };
-    var per = L.a4Cols * L.a4Rows;
-    var css = '@page{size:' + (layout === 'a4' ? 'A4' : '100mm 100mm') + ';margin:0}' +
-      '*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#000}body{font-family:Arial,"Segoe UI",sans-serif;direction:rtl}' +
-      '.sheet{position:relative;left:' + L.offsetX + 'mm;top:' + L.offsetY + 'mm;width:210mm;height:297mm;overflow:hidden;padding:' + L.a4Top + 'mm ' + L.a4Right + 'mm 0 0;display:grid;grid-template-columns:repeat(' + L.a4Cols + ',100mm);grid-auto-rows:100mm;column-gap:' + L.a4GapX + 'mm;row-gap:' + L.a4GapY + 'mm;justify-content:start;align-content:start;page-break-after:always;break-after:page}' +
-      '.lbl{width:100mm;height:100mm;padding:4mm 5mm;display:flex;flex-direction:column;overflow:hidden;border:.3mm dashed #999}' +
-      '.single>.pg{width:100mm;height:100mm;overflow:hidden;page-break-after:always;break-after:page}.single .lbl{position:relative;left:' + L.offsetX + 'mm;top:' + L.offsetY + 'mm;border:0}' +
-      '.lbl.lbl-test{border:.4mm solid #000;position:relative}.single .lbl.lbl-test{border:.4mm solid #000}.xh{position:absolute;left:0;right:0;top:44mm;text-align:center;font-size:12mm;line-height:12mm}' +
-      '.lbl-top{display:flex;align-items:center;gap:4mm;height:35mm}.lbl-shape{width:33mm;height:33mm;flex:none}.lbl-shape svg,.lbl-mini svg{width:100%;height:100%;display:block}' +
-      '.lbl-st{font-size:8mm;font-weight:800;line-height:1.1}' +
-      '.lbl-prod{font-size:6.5mm;font-weight:800;border-top:.7mm solid #000;border-bottom:.7mm solid #000;padding:1.2mm 0;margin:2mm 0 1.5mm}' +
-      '.lbl-name{font-size:7mm;line-height:1.15;margin-bottom:1mm}.lbl-line{font-size:4.6mm;line-height:1.35}' +
-      '.lbl-re{margin-top:1.5mm;border:.8mm solid #000;text-align:center;font-weight:800;font-size:4.2mm;padding:.8mm}' +
-      '.lbl-foot{margin-top:auto;display:flex;justify-content:space-between;font-size:4.6mm;font-weight:800;border-top:.4mm solid #000;padding-top:1.2mm}' +
-      '.lbl-cover table{width:100%;border-collapse:collapse;font-size:5mm;margin-top:2mm}.lbl-cover td{padding:.8mm 0;border-bottom:.3mm solid #000}.lbl-mini{width:8mm;height:8mm;padding-left:2mm}.lbl-tot td{font-weight:800;border-bottom:0}';
-    var body = layout === 'a4'
-      ? pages.reduce(function (acc, p, i) { if (i % per === 0) acc.push([]); acc[acc.length - 1].push(p); return acc; }, []).map(function (g) { return '<div class="sheet">' + g.join('') + '</div>'; }).join('')
-      : '<div class="single">' + pages.map(function (p) { return '<div class="pg">' + p + '</div>'; }).join('') + '</div>';
-    var fr = document.createElement('iframe');
-    fr.style.cssText = 'position:fixed;width:0;height:0;border:0;left:-9999px';
-    document.body.appendChild(fr);
-    var doc = fr.contentWindow.document;
-    doc.open(); doc.write('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>' + body + '</body></html>'); doc.close();
-    setTimeout(function () { fr.contentWindow.focus(); fr.contentWindow.print(); setTimeout(function () { fr.remove(); }, 60000); }, 300);
+  /**
+   * מסמך המדבקות: גיליונות A4 של 2×4 מדבקות (מימין לשמאל, מלמעלה למטה), ודפי שער בעמוד נפרד.
+   * items: [{ cover: true, html } | { html }]. startSlot – המיקום בגיליון של המדבקה הראשונה (0–7; להדפסה חוזרת על גיליון שחלקו בשימוש).
+   */
+  function labelsDoc(items, title, L, startSlot, test) {
+    L = calibOf(L);
+    var per = L.cols * L.rows;
+    var css = '@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#000}' +
+      'body{font-family:Arial,"Segoe UI",sans-serif;direction:rtl}' +
+      '.pg{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto;break-after:auto}' +
+      '.in{position:absolute;inset:0;transform:translate(' + L.offsetX + 'mm,' + L.offsetY + 'mm)}' +
+      '.cell{position:absolute;width:' + L.pitchX + 'mm;height:' + L.pitchY + 'mm;display:flex;align-items:center;justify-content:center}' +
+      '.lbl{width:' + L.netW + 'mm;height:' + L.netH + 'mm;padding:2.4mm 3mm;display:flex;flex-direction:column;overflow:hidden;position:relative}' +
+      (test ? '.cell{border:.3mm dashed #000}.lbl{border:.4mm solid #000}' : '') +
+      '@media screen{html{background:#d1d5db}.pg{background:#fff;margin:10px auto;box-shadow:0 1px 6px rgba(0,0,0,.3)}' + (test ? '' : '.cell{outline:.2mm dashed #bbb}') + '}' +
+      '.l-top{display:flex;align-items:center;gap:2.5mm;height:15mm;flex:none}.l-shape{width:14mm;height:14mm;flex:none}.l-shape svg,.cv-sh svg{width:100%;height:100%;display:block}' +
+      '.l-st{flex:1;min-width:0}.l-stn{font-size:5.6mm;font-weight:800;line-height:1.1}.l-sta{font-size:2.9mm;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.l-ord{flex:none;border:.4mm solid #000;padding:.6mm 1.4mm;font-size:2.8mm;text-align:center;line-height:1.25}.l-ord b{font-size:3.6mm;font-family:monospace}' +
+      '.l-prod{font-size:5mm;font-weight:800;border-top:.6mm solid #000;border-bottom:.6mm solid #000;padding:.6mm 0;margin:1.2mm 0 1mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.l-name{font-size:5.4mm;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.l-ph{font-size:3.7mm;line-height:1.35}' +
+      '.l-qty{font-size:4.3mm;font-weight:800;line-height:1.3}' +
+      '.l-re{margin-top:.8mm;border:.6mm solid #000;text-align:center;font-weight:800;font-size:3.3mm;padding:.4mm}' +
+      '.l-foot{margin-top:auto;display:flex;justify-content:space-between;gap:2mm;font-size:4.2mm;font-weight:800;border-top:.4mm solid #000;padding-top:.8mm}' +
+      '.l-pn{font-size:3mm;font-weight:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:50%}' +
+      '.xh{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:10mm;line-height:10mm}' +
+      '.cv{padding:22mm 20mm}.cv-t{font-size:16mm;font-weight:800;line-height:1.1}.cv-s{font-size:5mm;margin:3mm 0 8mm}' +
+      '.cv table{width:100%;border-collapse:collapse;font-size:6mm}.cv th,.cv td{border-bottom:.4mm solid #000;padding:2mm;text-align:right}.cv th{font-size:4.5mm}' +
+      '.cv-sh{width:14mm;height:14mm}.cv-tot td{font-weight:800;border-bottom:0;border-top:.8mm solid #000}.cv-n{font-size:4.5mm}';
+    var pages = [], cur = null, slot = 0;
+    function cellPos(k) {
+      var col = k % L.cols, row = Math.floor(k / L.cols);
+      return 'right:' + (L.side + col * L.pitchX).toFixed(2) + 'mm;top:' + (L.top + row * L.pitchY).toFixed(2) + 'mm';
+    }
+    function flush() { if (cur) pages.push('<div class="pg"><div class="in">' + cur.join('') + '</div></div>'); cur = null; }
+    items.forEach(function (it, i) {
+      if (it.cover) { flush(); pages.push('<div class="pg">' + it.html + '</div>'); return; }
+      if (!cur) { cur = []; slot = i === 0 && startSlot ? startSlot : 0; }
+      cur.push('<div class="cell" style="' + cellPos(slot) + '">' + it.html + '</div>');
+      slot++;
+      if (slot >= per) flush();
+    });
+    flush();
+    return { title: title, html: '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + css + '</style></head><body>' + pages.join('') + '</body></html>' };
   }
   A.printLabels = function (el) {
-    var d = S.ctx.labels, pid = el.getAttribute('data-p'), layout = S.ctx.lblOpts.layout;
+    var d = S.ctx.labels, pid = el.getAttribute('data-p');
     var prods = d.products.filter(function (p) { return !pid || p.productId === pid; });
-    var pages = [];
+    var items = [], count = 0;
     prods.forEach(function (p) {
       var ls = d.labels.filter(function (l) { return l.productId === p.productId; });
       p.unpaid = ls.filter(function (l) { return l.unpaid; }).length;
-      pages.push(coverHtml(p, d));
-      ls.forEach(function (l) { pages.push(labelHtml(l, d.shapes)); });
+      items.push({ cover: true, html: coverHtml(p, d) });
+      ls.forEach(function (l) { items.push({ html: labelHtml(l, d.shapes) }); count++; });
     });
-    var count = pages.length - prods.length;
-    printDoc(pages, layout, 'מדבקות – ' + (pid ? prods[0].productName : 'כל המוצרים') + ' – ' + d.sale.name);
-    call('admin.labels.logPrint', { saleId: d.sale.id, count: count, product: pid ? prods[0].productName : 'הכול' }).catch(function () {});
+    var name = pid ? prods[0].productName : 'כל המוצרים';
+    previewDoc(labelsDoc(items, 'מדבקות – ' + name + ' – ' + d.sale.name, d.layout), function () {
+      call('admin.labels.logPrint', { saleId: d.sale.id, count: count, product: pid ? prods[0].productName : 'הכול' }).catch(function () {});
+    });
   };
+  var SLOT_NAMES = ['שורה 1 – ימין', 'שורה 1 – שמאל', 'שורה 2 – ימין', 'שורה 2 – שמאל', 'שורה 3 – ימין', 'שורה 3 – שמאל', 'שורה 4 – ימין', 'שורה 4 – שמאל'];
   A.reprintLabel = function (el) {
     var d = S.ctx.labels, key = el.getAttribute('data-k');
     var l = d.labels.filter(function (x) { return x.key === key; })[0];
     if (!l) return;
-    confirmDialog('הדפסה חוזרת', '<p>תודפס מדבקה אחת מסומנת «הדפסה חוזרת» עבור <b>' + esc(l.firstName + ' ' + l.lastName) + '</b> – ' + esc(l.productName) + ', קרטון ' + l.n + ' מתוך ' + l.of + '.</p><p class="small muted">יש להשמיד את המדבקה הקודמת אם נמצאה, כדי שלא יהיו שתי מדבקות לאותו קרטון.</p>', 'הדפסה').then(function (y) {
-      if (!y) return;
+    formModal({ title: 'הדפסה חוזרת', submit: 'לתצוגה מקדימה',
+      note: 'תודפס מדבקה אחת, מסומנת «הדפסה חוזרת», עבור <b>' + esc(l.name) + '</b> – ' + esc(l.productName) + ', קרטון ' + l.n + ' מתוך ' + l.of + '. ההדפסה נרשמת (מי ומתי); לא נוסף קרטון.<br><span class="small muted">יש להשמיד את המדבקה הקודמת אם נמצאה, כדי שלא יהיו שתי מדבקות לאותו קרטון.</span>',
+      fields: [{ name: 'slot', label: 'מיקום המדבקה בגיליון (אפשר להשתמש בגיליון שחלקו כבר נוצל)', type: 'select', value: '1',
+        options: SLOT_NAMES.map(function (n, i) { return { value: String(i + 1), label: n }; }) }]
+    }, function (v) {
+      var slot = Math.min(8, Math.max(1, Number(v.slot) || 1));
       var now = new Date(), pad = function (n) { return (n < 10 ? '0' : '') + n; };
-      printDoc([labelHtml(l, d.shapes, pad(now.getDate()) + '/' + pad(now.getMonth() + 1) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()))], S.ctx.lblOpts.layout, 'הדפסה חוזרת');
-      call('admin.labels.logPrint', { saleId: d.sale.id, count: 1, reprint: true, key: key, product: l.productName }).catch(function () {});
+      var when = pad(now.getDate()) + '/' + pad(now.getMonth() + 1) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+      previewDoc(labelsDoc([{ html: labelHtml(l, d.shapes, when) }], 'הדפסה חוזרת – ' + l.name + ' – ' + l.productName, d.layout, slot - 1), function () {
+        call('admin.labels.logPrint', { saleId: d.sale.id, count: 1, reprint: true, key: key, product: l.productName, orderRef: l.orderRef, carton: l.n + '/' + l.of, customer: l.name, slot: slot })
+          .then(function (r) { if (r.reprints && $('lbl-reprints')) $('lbl-reprints').innerHTML = reprintsTable(r.reprints); }).catch(function () {});
+      });
+      return Promise.resolve();
     });
   };
   // ---------------- דוחות הכנה וחלוקה (PDF דרך הדפסת הדפדפן) ----------------
+  var PREP_STATUSES = [['CONFIRMED', 'מאושרות'], ['DRAFT', 'סלים שלא אושרו'], ['CANCELLED', 'הזמנות שבוטלו']];
   SALE_TAB.reports = function () {
     sb('<div class="loading">טוען…</div>');
-    var opts = S.ctx.prepOpts = S.ctx.prepOpts || { onlyPaid: false, address: false };
-    call('admin.prep.data', { saleId: S.ctx.v.sale.id, onlyPaid: opts.onlyPaid }).then(function (d) {
+    var opts = S.ctx.prepOpts = S.ctx.prepOpts || { statuses: ['CONFIRMED'], pay: 'ALL', weights: 'ALL', address: false };
+    call('admin.prep.data', { saleId: S.ctx.v.sale.id, statuses: opts.statuses, pay: opts.pay, weights: opts.weights }).then(function (d) {
       S.ctx.prep = d;
       var warn = (d.missingOrders ? '<div class="note bad"><b>' + d.missingOrders + ' הזמנות</b> (' + d.missingCartons + ' קרטונים) עדיין בלי משקל סופי – הן מסומנות ⚠ בדוחות. <a href="#" data-a="showMissing">להזמנות האלה</a></div>' : '') +
         (d.unpaidIncluded ? '<div class="note">' + d.unpaidIncluded + ' הזמנות בדוח עוד לא שולמו (מסומנות «לא שולם»).</div>' : '') +
-        (d.skippedUnpaid ? '<div class="note">' + d.skippedUnpaid + ' הזמנות שלא שולמו לא נכללו.</div>' : '');
-      sb('<div class="card"><div class="row" style="gap:16px;flex-wrap:wrap">' +
-        '<label class="row" style="color:inherit"><input type="checkbox" id="prep-paid"' + (opts.onlyPaid ? ' checked' : '') + '> רק הזמנות ששולמו</label>' +
-        '<label class="row" style="color:inherit"><input type="checkbox" id="prep-addr"' + (opts.address ? ' checked' : '') + '> כולל כתובת הלקוח</label></div>' +
+        (d.otherCount ? '<div class="note">' + d.otherCount + ' סלים שלא אושרו / הזמנות שבוטלו מופיעים בדוח עם הסימון «לא למסור», ואינם נספרים בסיכומים.</div>' : '') +
+        (d.skippedPay ? '<div class="note">' + d.skippedPay + ' הזמנות לא נכללו לפי סינון התשלום.</div>' : '') +
+        (d.skippedWeights ? '<div class="note">' + d.skippedWeights + ' הזמנות לא נכללו לפי סינון המשקלים.</div>' : '');
+      var sel = function (id, map, val) {
+        return '<select id="' + id + '" style="max-width:260px">' + Object.keys(map).map(function (k) { return '<option value="' + k + '"' + (k === val ? ' selected' : '') + '>' + esc(map[k]) + '</option>'; }).join('') + '</select>';
+      };
+      sb('<div class="card"><div class="row" style="gap:18px;flex-wrap:wrap;align-items:center"><b>מצב הזמנה:</b>' +
+        PREP_STATUSES.map(function (s) { return '<label class="row" style="color:inherit;margin:0"><input type="checkbox" data-prep-st="' + s[0] + '"' + (opts.statuses.indexOf(s[0]) >= 0 ? ' checked' : '') + '> ' + esc(s[1]) + '</label>'; }).join('') + '</div>' +
+        '<div class="row" style="gap:18px;flex-wrap:wrap;align-items:center;margin-top:8px"><label style="margin:0">תשלום ' + sel('prep-pay', d.payFilters, opts.pay) + '</label>' +
+        '<label style="margin:0">משקלים ' + sel('prep-w', d.weightFilters, opts.weights) + '</label>' +
+        '<label class="row" style="color:inherit;margin:0"><input type="checkbox" id="prep-addr"' + (opts.address ? ' checked' : '') + '> כולל כתובת הלקוח</label></div>' +
         '<p class="small muted" style="margin:8px 0 0">הדוח נפתח לתצוגה מקדימה. משם: «הדפסה / שמירה כ-PDF» – בחלון ההדפסה בוחרים מדפסת או «שמירה כ-PDF».</p></div>' + warn +
-        '<h2>דוח המפעל – כל התחנות</h2><p class="muted small">' + d.orderCount + ' הזמנות ב-' + d.stations.length + ' תחנות. כל תחנה מתחילה בעמוד חדש; בסוף – סיכום לפי מוצר ותחנה.</p>' +
-        (d.orderCount ? '<p><button class="btn primary" data-a="prepPreview" data-k="factory">תצוגה מקדימה של דוח המפעל</button></p>' : '<p class="muted">אין הזמנות מאושרות.</p>') +
-        '<h2>דוח נציג לכל תחנה</h2><div class="card table-wrap"><table><thead><tr><th>צורה</th><th>תחנה</th><th>הזמנות</th><th></th></tr></thead><tbody>' +
+        '<h2>דוח המפעל – כל התחנות</h2><p class="muted small">' + d.orderCount + ' הזמנות מאושרות' + (d.otherCount ? ' ועוד ' + d.otherCount + ' לא למסירה' : '') + ' ב-' + d.stations.length + ' תחנות. כל תחנה מתחילה בעמוד חדש; בסוף – סיכום לפי מוצר ותחנה.</p>' +
+        (d.orderCount + d.otherCount ? '<p><button class="btn primary" data-a="prepPreview" data-k="factory">תצוגה מקדימה של דוח המפעל</button></p>' : '<p class="muted">אין הזמנות לפי הסינון.</p>') +
+        '<h2>דוח נציג לכל תחנה</h2><div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>תחנה</th><th>הזמנות</th><th></th></tr></thead><tbody>' +
         d.stations.map(function (s) {
           return '<tr><td>' + shapeIcon(d.shapes, s.shape, 22) + '</td><td>' + esc(s.name) + '</td><td>' + s.orders.length + (s.orders.some(function (o) { return o.missing; }) ? ' ' + chip('חסר משקל', 'bad') : '') + '</td>' +
             '<td><button class="btn small" data-a="prepPreview" data-k="station" data-s="' + esc(s.id) + '">תצוגה מקדימה</button></td></tr>';
         }).join('') + '</tbody></table></div>');
-      $('prep-paid').onchange = function () { opts.onlyPaid = this.checked; SALE_TAB.reports(); };
+      Array.prototype.forEach.call(document.querySelectorAll('[data-prep-st]'), function (cb) {
+        cb.onchange = function () {
+          var st = Array.prototype.filter.call(document.querySelectorAll('[data-prep-st]'), function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-prep-st'); });
+          opts.statuses = st.length ? st : ['CONFIRMED'];
+          SALE_TAB.reports();
+        };
+      });
+      $('prep-pay').onchange = function () { opts.pay = this.value; SALE_TAB.reports(); };
+      $('prep-w').onchange = function () { opts.weights = this.value; SALE_TAB.reports(); };
       $('prep-addr').onchange = function () { opts.address = this.checked; };
     }).catch(fail);
   };
+  /** תיאור הסינון לראש הדוח. */
+  function prepFilterText(d) {
+    var f = d.filters || {}, out = [];
+    var st = (f.statuses || ['CONFIRMED']);
+    if (st.length !== 1 || st[0] !== 'CONFIRMED') out.push('מצב הזמנה: ' + PREP_STATUSES.filter(function (s) { return st.indexOf(s[0]) >= 0; }).map(function (s) { return s[1]; }).join(', '));
+    if (f.pay && f.pay !== 'ALL') out.push('תשלום: ' + d.payFilters[f.pay]);
+    if (f.weights && f.weights !== 'ALL') out.push('משקלים: ' + d.weightFilters[f.weights]);
+    return out.length ? ' · ' + out.join(' · ') : '';
+  }
   function prepQty(i) { return i.unit ? i.qty + ' × ' + i.unitLabel : i.qty + (i.qty === 1 ? ' קרטון' : ' קרטונים'); }
   function prepKg(n) { return (Math.round(n * 1000) / 1000).toLocaleString('he-IL') + ' ק"ג'; }
   /** שורת מוצר בהזמנה: כמות, ואם כבר בשלב המשקלים – המשקל של כל קרטון (חסר = ⚠). */
@@ -1895,7 +2016,7 @@
     var sections = sts.map(function (s) {
       return '<section class="st"><table class="ord"><thead>' + head(s) + '</thead><tbody>' + s.orders.map(function (o, i) {
         return '<tr class="' + (o.missing ? 'miss' : '') + '"><td class="n">' + (i + 1) + '</td><td><b>' + esc(o.lastName) + '</b> ' + esc(o.firstName) +
-          (o.unpaid ? '<div class="tag">לא שולם</div>' : '') + (o.missing ? '<div class="tag mk">⚠ חסר משקל ל-' + o.missing + ' קרטונים</div>' : '') + '</td>' +
+          (o.statusLabel ? '<div class="tag">' + esc(o.statusLabel) + '</div>' : '') + (o.payLabel && o.payState !== 'PAID' ? '<div class="tag">' + esc(o.payLabel) + '</div>' : '') + (o.missing ? '<div class="tag mk">⚠ חסר משקל ל-' + o.missing + ' קרטונים</div>' : '') + '</td>' +
           '<td class="ph"><span dir="ltr">' + esc(o.phone) + '</span>' + (o.phone2 ? '<br><span dir="ltr">' + esc(o.phone2) + '</span>' : '') + '</td>' +
           (withAddr ? '<td>' + esc([o.street, o.city].filter(Boolean).join(', ')) + '</td>' : '') +
           '<td>' + o.items.map(prepItem).join('') + '</td><td class="ref" dir="ltr">' + esc(o.orderRef) + '</td>' + (rep ? '<td class="ok">☐</td>' : '') + '</tr>';
@@ -1920,7 +2041,7 @@
       '.w{font-size:8.5pt;font-weight:normal}.tag{display:inline-block;border:.8pt solid #000;padding:0 4px;margin-top:2px;font-size:8.5pt;font-weight:700}.mk{font-weight:800}' +
       'tr.miss td{border-width:1.6pt}.sum{width:auto;min-width:60%}.mx{width:100%;font-size:9pt}.mx td,.mx th{text-align:center}.mx td:first-child,.mx th:first-child{text-align:right}.tot td{font-weight:800;border-top:1.6pt solid #000}' +
       '.meta{font-size:8.5pt;margin-bottom:6px}';
-    var meta = '<div class="meta">הופק ' + esc(d.generatedAtText) + (d.sale.distributionAtText ? ' · חלוקה ' + esc(d.sale.distributionAtText) : '') + (d.onlyPaid ? ' · רק הזמנות ששולמו' : '') + '</div>';
+    var meta = '<div class="meta">הופק ' + esc(d.generatedAtText) + (d.sale.distributionAtText ? ' · חלוקה ' + esc(d.sale.distributionAtText) : '') + esc(prepFilterText(d)) + '</div>';
     return { title: title + ' – ' + d.sale.name, html: '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title + ' – ' + d.sale.name) + '</title><style>' + css + '</style></head><body>' + meta + sections + summary + '</body></html>' };
   }
   /** תצוגה מקדימה במסך מלא; משם הדפסה או «שמירה כ-PDF». */
@@ -1951,9 +2072,9 @@
   };
   function paymentsTable(list, withCustomer) {
     if (!list.length) return '<p class="muted">אין פעולות תשלום</p>';
-    return '<div class="card table-wrap"><table><thead><tr><th>מועד</th>' + (withCustomer ? '<th>לקוח</th>' : '') + '<th>סוג</th><th>סכום</th><th>סטטוס</th><th>אסמכתה</th><th>תשובה</th><th></th></tr></thead><tbody>' +
+    return '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th>' + (withCustomer ? '<th>לקוח</th><th>טלפון</th>' : '') + '<th>סוג</th><th>סכום</th><th>סטטוס</th><th>אסמכתה</th><th>תשובה</th><th></th></tr></thead><tbody>' +
       list.map(function (p) {
-        return '<tr><td class="small">' + esc(p.createdAtText) + '</td>' + (withCustomer ? '<td>' + esc(p.customerName) + '</td>' : '') +
+        return '<tr><td class="small">' + esc(p.createdAtText) + '</td>' + (withCustomer ? '<td>' + esc(p.customerName) + '</td><td class="ltr">' + esc(p.customerPhone || '') + '</td>' : '') +
           '<td>' + esc(p.typeLabel) + '</td><td>' + money(p.amount) + '</td><td>' + chip(p.statusLabel, p.status === 'SUCCESS' ? 'ok' : (p.status === 'FAILED' ? 'bad' : '')) + '</td>' +
           '<td class="small ltr">' + esc(p.transactionId || '') + ' ' + esc(p.approvalNumber || '') + '</td><td class="small">' + esc(p.responseText || '') + '</td>' +
           '<td>' + (p.refundable ? '<button class="btn small" data-a="refund" data-id="' + p.id + '" data-amount="' + p.amount + '"' + (p.manual ? ' data-manual="1"' : '') + '>זיכוי</button>' : '') + '</td></tr>';

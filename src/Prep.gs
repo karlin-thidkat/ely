@@ -3,14 +3,42 @@
  * - דוח המפעל המאוחד: כל התחנות, לפי תחנה ← לקוח (שם משפחה), עם סיכום לכל תחנה ולכל המכירה.
  * - דוח הנציג: תחנה אחת בלבד, לפי שם משפחה, עם סיכום כמויות לפי מוצר בסוף.
  * הנתונים כאן; העימוד (עמוד חדש לכל תחנה, כותרת חוזרת) נבנה בממשק.
- * כוללים רק הזמנות מאושרות (כמו במדבקות); onlyPaid – בלי הזמנות שעדיין לא שולם עליהן דבר.
+ * סינון (כל האפשרויות):
+ *   statuses – מצבי הזמנה: CONFIRMED (ברירת מחדל), DRAFT (סל שלא אושר), CANCELLED. רק מאושרות נספרות בסיכומים.
+ *   pay – ALL | PAID_ANY (שולם משהו) | PAID_FULL (שולם במלואו) | OWING (נשארה יתרה) | UNPAID (לא שולם דבר).
+ *   weights – ALL | MISSING (חסר משקל) | COMPLETE (כל המשקלים ידועים).
  */
+var PREP_PAY_FILTERS = { ALL: 'כל מצבי התשלום', PAID_ANY: 'ששולמו (גם חלקית)', PAID_FULL: 'ששולמו במלואן', OWING: 'שנשארה בהן יתרה לתשלום', UNPAID: 'שלא שולם בהן דבר' };
+var PREP_WEIGHT_FILTERS = { ALL: 'כל ההזמנות', MISSING: 'רק הזמנות שחסר בהן משקל', COMPLETE: 'רק הזמנות שכל המשקלים בהן ידועים' };
+var PREP_STATUSES = ['CONFIRMED', 'DRAFT', 'CANCELLED'];
 var Prep = (function () {
   var he = function (a, b) { return String(a || '').localeCompare(String(b || ''), 'he'); };
 
-  /** opts: { onlyPaid, stationId } */
-  function data(saleId, opts) {
+  function normOpts(opts) {
     opts = opts || {};
+    var st = Array.isArray(opts.statuses) ? opts.statuses.filter(function (x) { return PREP_STATUSES.indexOf(x) >= 0; }) : [];
+    var pay = PREP_PAY_FILTERS[opts.pay] ? opts.pay : (opts.onlyPaid ? 'PAID_ANY' : 'ALL');
+    return { stationId: opts.stationId || '', statuses: st.length ? st : ['CONFIRMED'], pay: pay, weights: PREP_WEIGHT_FILTERS[opts.weights] ? opts.weights : 'ALL' };
+  }
+  /** מצב התשלום של הזמנה: PAID | PARTIAL | UNPAID | NONE (אין חיוב – למשל לא במצב תשלום בקישור / הזמנה לא מאושרת). */
+  function payState(o, linkMode) {
+    if (o.status !== 'CONFIRMED') return { state: 'NONE', due: 0, label: '' };
+    if (!linkMode) return { state: 'PAID', due: 0, label: '' };
+    var due = Payments.dueOf(o), charged = Payments.chargedTotal(o.id) > 0 || (o.creditApplied || 0) > 0;
+    if (due <= 0) return { state: 'PAID', due: 0, label: 'שולם' };
+    return charged ? { state: 'PARTIAL', due: due, label: 'יתרה ' + Util.fmtMoney(due) } : { state: 'UNPAID', due: due, label: 'לא שולם' };
+  }
+  function payMatch(filter, st) {
+    if (filter === 'ALL' || st === 'NONE') return true;
+    if (filter === 'PAID_ANY') return st !== 'UNPAID';
+    if (filter === 'PAID_FULL') return st === 'PAID';
+    if (filter === 'OWING') return st === 'PARTIAL' || st === 'UNPAID';
+    return st === 'UNPAID';
+  }
+
+  /** opts: { stationId, statuses, pay, weights } (onlyPaid – תאימות: = pay PAID_ANY) */
+  function data(saleId, opts) {
+    opts = normOpts(opts);
     var sale = Sales.getOrThrow(saleId);
     var sum = Sales.summary(sale);
     var cat = Orders.catalog(saleId);
@@ -24,24 +52,33 @@ var Prep = (function () {
     if (opts.stationId) Util.assert(stations[opts.stationId], 'NOT_FOUND', 'התחנה לא נמצאה במכירה');
 
     var orders = Db.where('Orders', function (o) {
-      return o.saleId === saleId && o.status === 'CONFIRMED' && (!opts.stationId || o.stationId === opts.stationId);
+      return o.saleId === saleId && opts.statuses.indexOf(o.status) >= 0 && (!opts.stationId || (o.stationId || o.draftStationId) === opts.stationId);
     });
     var byOrder = {};
     Db.where('OrderCartons', function (c) { return c.saleId === saleId && c.status !== 'REMOVED'; })
       .forEach(function (c) { (byOrder[c.orderId] = byOrder[c.orderId] || []).push(c); });
 
     var products = {};   // productId → { productId, productName, sort, unit, unitLabel }
-    var skippedUnpaid = 0, missingOrders = 0, missingCartons = 0;
+    var skippedUnpaid = 0, skippedPay = 0, skippedWeights = 0, missingOrders = 0, missingCartons = 0;
     orders.forEach(function (o) {
-      var unpaid = linkMode && Payments.dueOf(o) > 0 && !(Payments.chargedTotal(o.id) > 0);
-      if (unpaid && opts.onlyPaid) { skippedUnpaid++; return; }
-      var st = stations[o.stationId] || noStation;
+      var ps = payState(o, linkMode), unpaid = ps.state === 'UNPAID';
+      if (!payMatch(opts.pay, ps.state)) { skippedPay++; if (unpaid) skippedUnpaid++; return; }
+      var confirmed = o.status === 'CONFIRMED';
+      var st = stations[o.stationId || o.draftStationId] || noStation;
       var c = Db.get('Customers', o.customerId) || {};
       var weighing = !!o.weightsStatus;
       var group = {};
       (byOrder[o.id] || []).sort(function (a, b) { return a.seq - b.seq; }).forEach(function (x) { (group[x.saleProductId] = group[x.saleProductId] || []).push(x); });
       var items = [], miss = 0;
-      Object.keys(group).forEach(function (pid) {
+      if (!confirmed) {
+        // סל שלא אושר: הכמויות מהסל (בלי קרטונים ומשקלים). הזמנה שבוטלה: בלי פריטים.
+        (o.status === 'DRAFT' ? (o.draftItems || []) : []).forEach(function (i) {
+          var p = cat.prods[i.saleProductId] || {}, unit = Catalog.isUnit(p);
+          products[i.saleProductId] = products[i.saleProductId] || { productId: i.saleProductId, productName: p.name || '', sort: p.sortOrder || 0, unit: unit, unitLabel: unit ? (p.unitLabel || 'יחידה') : '' };
+          items.push({ productId: i.saleProductId, productName: p.name || '', unit: unit, unitLabel: unit ? (p.unitLabel || 'יחידה') : '', qty: i.qty, sort: p.sortOrder || 0 });
+        });
+      }
+      if (confirmed) Object.keys(group).forEach(function (pid) {
         var list = group[pid], p = cat.prods[pid] || {};
         var unit = Catalog.isUnit(p) || !!list[0].unit;
         var pr = products[pid] = products[pid] || { productId: pid, productName: p.name || list[0].productName, sort: p.sortOrder || 0, unit: unit, unitLabel: unit ? (p.unitLabel || list[0].cartonTypeName || 'יחידה') : '' };
@@ -64,9 +101,15 @@ var Prep = (function () {
         if (item.cartons) t.missing += item.cartons.filter(function (k) { return k.missing; }).length;
       });
       items.sort(function (a, b) { return a.sort - b.sort || he(a.productName, b.productName); });
+      if ((opts.weights === 'MISSING' && !miss) || (opts.weights === 'COMPLETE' && (miss || !confirmed))) {
+        // ההזמנה לא נכללת – לבטל את מה שנספר לסיכומים
+        items.forEach(function (it) { var t = st.totals[it.productId]; if (t && confirmed) { t.qty -= it.qty; if (it.kg != null) t.kg = Util.kg(t.kg - it.kg); if (it.cartons) t.missing -= it.cartons.filter(function (k) { return k.missing; }).length; if (!t.qty) delete st.totals[it.productId]; } });
+        skippedWeights++; return;
+      }
       if (miss) { missingOrders++; missingCartons += miss; }
       st.orders.push({
-        orderId: o.id, orderRef: Payments.orderRef(o), firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c),
+        orderId: o.id, orderRef: Payments.orderRef(o), firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), name: Auth.displayName(c) || o.customerName || '',
+        status: o.status, statusLabel: confirmed ? '' : (o.status === 'DRAFT' ? 'סל שלא אושר – לא למסור' : 'בוטלה – לא למסור'), payState: ps.state, payLabel: ps.label, due: ps.due,
         phone: c.phone || '', phone2: c.phone2 || '', city: c.city || '', street: c.street || '',
         unpaid: unpaid, weighing: weighing, missing: miss, items: items, notes: o.adminNotes || ''
       });
@@ -89,11 +132,12 @@ var Prep = (function () {
         if (t) { row.qty += t.qty; row.kg = Util.kg(row.kg + t.kg); }
       });
       return row;
-    });
+    }).filter(function (r) { return r.qty > 0; });
     return {
       sale: { id: sale.id, name: sale.name, distributionAtText: sum.distributionAtText || '', weighing: ['WEIGHTS_OPEN', 'COMPLETED'].indexOf(sale.status) >= 0 },
-      generatedAtText: Time.fmt(Time.now()), onlyPaid: !!opts.onlyPaid, stations: out, totals: totals, shapes: STATION_SHAPES,
-      orderCount: Util.sum(out, function (s) { return s.orders.length; }), skippedUnpaid: skippedUnpaid,
+      generatedAtText: Time.fmt(Time.now()), onlyPaid: opts.pay === 'PAID_ANY', filters: opts, skippedPay: skippedPay, skippedWeights: skippedWeights,
+      payFilters: PREP_PAY_FILTERS, weightFilters: PREP_WEIGHT_FILTERS, statusLabels: ORDER_STATUS_LABELS, stations: out, totals: totals, shapes: STATION_SHAPES,
+      orderCount: Util.sum(out, function (s) { return s.orders.filter(function (o) { return o.status === 'CONFIRMED'; }).length; }), otherCount: Util.sum(out, function (s) { return s.orders.filter(function (o) { return o.status !== 'CONFIRMED'; }).length; }), skippedUnpaid: skippedUnpaid,
       unpaidIncluded: Util.sum(out, function (s) { return s.orders.filter(function (o) { return o.unpaid; }).length; }),
       missingOrders: missingOrders, missingCartons: missingCartons,
       stationOptions: stationList.map(function (s) { return { id: s.id, name: s.name, shape: s.shape }; }).filter(function (s) { return s.id; })

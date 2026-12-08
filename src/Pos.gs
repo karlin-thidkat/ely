@@ -11,7 +11,9 @@ var POS_STATUS_LABELS = { PENDING: 'ממתינה לתשלום', PAID: 'שולמ�
 
 var Pos = (function () {
   function ref(pos) { return String(pos.id).replace(/^[a-z]+_/, '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase(); }
-  function nameOf(id) { var c = id ? Db.get('Customers', id) : null; return c ? c.name : ''; }
+  function nameOf(id) { var c = id ? Db.get('Customers', id) : null; return c ? Auth.displayName(c) : ''; }
+  /** דמי התחנה לעסקה (מההגדרות; ברירת מחדל ₪3). */
+  function stationFee() { var n = Number(Settings.get('posStationFee')); return isFinite(n) && n > 0 ? Util.money(n) : 0; }
 
   /** קטלוג לקופה: מוצרים פעילים ומחירם, ומכירות לשיוך (האחרונה ראשונה). */
   function setup() {
@@ -24,7 +26,7 @@ var Pos = (function () {
     var sales = Db.where('Sales', function (s) { return s.status !== 'DRAFT'; })
       .sort(function (a, b) { return (b.openAt || 0) - (a.openAt || 0); })
       .map(function (s) { return { id: s.id, name: s.name }; });
-    return { products: products, sales: sales, payByLink: Payments.linkMode() };
+    return { products: products, sales: sales, payByLink: Payments.linkMode(), stationFee: stationFee() };
   }
 
   function linesOf(items) {
@@ -47,7 +49,10 @@ var Pos = (function () {
     });
   }
 
-  /** p: { opKey, saleId, items:[{productId, qty | weightKg}], customerId? | customerName?, customerPhone?, note? } */
+  /**
+   * p: { opKey, saleId, items:[{productId, qty | weightKg}], customerId? | customerFirstName? + customerLastName?, customerPhone?, note?, stationFee? }
+   * דמי התחנה: מתווספים כברירת מחדל (stationFee !== false), פעם אחת לעסקה – הסכום נקבע כאן בשרת ונשמר בעסקה.
+   */
   function create(actor, p) {
     var opKey = Util.str(p.opKey, 64);
     Util.assert(/^[A-Za-z0-9_-]{8,64}$/.test(opKey), 'VALIDATION', 'חסר מפתח עסקה – רעננו את הדף ונסו שוב');
@@ -56,22 +61,25 @@ var Pos = (function () {
     Util.assert(Payments.linkMode(), 'STATE', 'הקופה פועלת עם קישור התשלום של נדרים פלוס – יש להגדיר אותו במסך ההגדרות');
     var sale = Sales.getOrThrow(Util.str(p.saleId, 64));
     var lines = linesOf(p.items);
-    var total = Util.money(Util.sum(lines, function (l) { return l.amount; }));
+    var fee = p.stationFee === false || p.stationFee === 'false' ? 0 : stationFee();
+    var total = Util.money(Util.sum(lines, function (l) { return l.amount; }) + fee);
     Util.assert(total > 0 && total <= 100000, 'VALIDATION', 'סכום העסקה לא תקין');
-    var customerId = Util.str(p.customerId, 64), customerName = '', customerPhone = '';
+    var customerId = Util.str(p.customerId, 64), customerName = '', customerPhone = '', first = '', last = '';
     if (customerId) {
       var c = Db.getOrThrow('Customers', customerId, 'הלקוח לא נמצא');
-      customerName = c.name; customerPhone = c.phone || '';
+      first = Auth.firstNameOf(c); last = Auth.lastNameOf(c); customerName = Auth.displayName(c); customerPhone = c.phone || '';
     } else {
-      customerName = Util.str(p.customerName, 80);
+      first = Util.str(p.customerFirstName, 40); last = Util.str(p.customerLastName, 60);
+      Util.assert(!!first === !!last, 'VALIDATION', 'ללקוח יש להזין גם שם פרטי וגם שם משפחה');
+      customerName = (last + ' ' + first).trim();
       customerPhone = Util.str(p.customerPhone, 20);
       if (customerPhone) Util.assert(/^\+?[0-9]{9,15}$/.test(customerPhone.replace(/[\s\-]/g, '')), 'VALIDATION', 'מספר הטלפון לא תקין');
     }
     var row = Db.insert('PosSales', {
-      opKey: opKey, saleId: sale.id, status: 'PENDING', items: lines, total: total, customerId: customerId,
-      customerName: customerName, customerPhone: customerPhone, note: Util.str(p.note, 300), createdBy: actor.id
+      opKey: opKey, saleId: sale.id, status: 'PENDING', items: lines, fee: fee, total: total, customerId: customerId,
+      customerName: customerName, customerFirstName: first, customerLastName: last, customerPhone: customerPhone, note: Util.str(p.note, 300), createdBy: actor.id
     });
-    Audit.log(actor, 'POS_CREATED', 'PosSale', row.id, { total: total, lines: lines.length, saleId: sale.id, ref: ref(row) }, null, sale.id);
+    Audit.log(actor, 'POS_CREATED', 'PosSale', row.id, { total: total, fee: fee, lines: lines.length, saleId: sale.id, ref: ref(row) }, null, sale.id);
     return view(row);
   }
 
@@ -79,7 +87,7 @@ var Pos = (function () {
     var base = String(Settings.get('paymentLinkUrl') || '').trim();
     if (!base || pos.status !== 'PENDING') return '';
     var q = [
-      ['Amount', String(pos.total)], ['AmountLock', '1'], ['ClientName', pos.customerName || ''], ['Phone', pos.customerPhone || ''],
+      ['Amount', String(pos.total)], ['AmountLock', '1'], ['ClientName', pos.customerFirstName || pos.customerLastName ? ((pos.customerFirstName || '') + ' ' + (pos.customerLastName || '')).trim() : (pos.customerName || '')], ['Phone', pos.customerPhone || ''],
       ['comment', 'קופה ' + ref(pos)], ['Avour', 'קופה ' + ref(pos)], ['AvourLock', '1'],
       ['OnlyShekel', '1'], ['OnlyNormal', '1'], ['PaymentLock', '1'], ['HideParameters', '1']
     ].filter(function (kv) { return kv[1] !== ''; }).map(function (kv) { return kv[0] + '=' + encodeURIComponent(kv[1]); }).join('&');
@@ -90,6 +98,7 @@ var Pos = (function () {
     var sale = Sales.get(x.saleId) || {};
     return {
       id: x.id, ref: ref(x), status: x.status, statusLabel: POS_STATUS_LABELS[x.status] || x.status, items: x.items || [], total: x.total,
+      fee: x.fee || 0, subtotal: Util.money(x.total - (x.fee || 0)),
       saleId: x.saleId, saleName: sale.name || '', customerId: x.customerId || '', customerName: x.customerName || '', customerPhone: x.customerPhone || '',
       note: x.note || '', createdAt: x.createdAt, createdAtText: Time.fmt(x.createdAt), createdByName: nameOf(x.createdBy),
       paidAmount: x.paidAmount || 0, paidAtText: Time.fmt(x.paidAt), confirmation: x.confirmation || '', paymentSource: x.paymentSource || '',
@@ -184,9 +193,17 @@ var Pos = (function () {
           l.name, l.unit ? l.qty + ' × ' + l.unitLabel : l.weightKg + ' ק"ג', l.price, l.amount, i ? '' : x.total,
           i ? '' : (x.status === 'PAID' || x.status === 'REFUNDED' ? x.paidAmount : 0), i ? '' : x.confirmation, i ? '' : x.paidAtText, i ? '' : x.cancelReason]);
       });
+      if (x.fee) out.push(['', '', '', '', '', '', 'דמי תחנה', '', '', x.fee, '', '', '', '', '']);
     });
     return out;
   }
 
-  return { setup: setup, create: create, get: get, list: list, markPaid: markPaid, applyNedarim: applyNedarim, setStatus: setStatus, reportRows: reportRows, ref: ref };
+  /** תקבולים בקופה (עסקאות ששולמו) – לגיליון התשלומים בדוח המכירה. */
+  function receiptRows(saleId) {
+    return list({ saleId: saleId }).filter(function (x) { return x.status === 'PAID' || x.status === 'REFUNDED'; }).reverse().map(function (x) {
+      return [x.paidAtText, x.ref, 'קופה', x.customerName, x.customerPhone, x.status === 'REFUNDED' ? 'קופה – הוחזר' : 'קופה', x.paidAmount, x.statusLabel, '', x.confirmation, '', x.paymentSourceLabel];
+    });
+  }
+
+  return { receiptRows: receiptRows, stationFee: stationFee, setup: setup, create: create, get: get, list: list, markPaid: markPaid, applyNedarim: applyNedarim, setStatus: setStatus, reportRows: reportRows, ref: ref };
 })();

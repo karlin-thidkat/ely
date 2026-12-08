@@ -70,7 +70,7 @@ var Labels = (function () {
     var sale = Sales.getOrThrow(saleId);
     var cat = Orders.catalog(saleId);
     var stations = {};
-    Sales.stations(saleId).forEach(function (s) { stations[s.id] = { id: s.id, name: s.name, shape: saleStationShape(s) }; });
+    Sales.stations(saleId).forEach(function (s) { stations[s.id] = { id: s.id, name: s.name, address: s.address || '', shape: saleStationShape(s) }; });
     var orders = Db.where('Orders', function (o) { return o.saleId === saleId && o.status === 'CONFIRMED'; });
     var skippedUnpaid = 0;
     var linkMode = Payments.linkMode();
@@ -79,8 +79,8 @@ var Labels = (function () {
       var unpaid = linkMode && Payments.dueOf(o) > 0 && !(Payments.chargedTotal(o.id) > 0);
       if (unpaid && opts.onlyPaid) { skippedUnpaid++; return; }
       var c = Db.get('Customers', o.customerId) || {};
-      var st = stations[o.stationId] || { id: '', name: '', shape: '' };
-      var person = { firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), phone: c.phone || '', phone2: c.phone2 || '' };
+      var st = stations[o.stationId] || { id: '', name: '', address: '', shape: '' };
+      var person = { firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), name: Auth.displayName(c) || o.customerName || '', phone: c.phone || '', phone2: c.phone2 || '' };
       var byProd = {};
       Db.where('OrderCartons', function (x) { return x.orderId === o.id && x.status !== 'REMOVED'; })
         .sort(function (a, b) { return a.seq - b.seq; })
@@ -89,7 +89,7 @@ var Labels = (function () {
         var rows = byProd[pid], p = cat.prods[pid] || {};
         var base = {
           orderId: o.id, orderRef: Payments.orderRef(o), productId: pid, productName: p.name || rows[0].productName,
-          productSort: p.sortOrder || 0, stationId: st.id, stationName: st.name, shape: st.shape, unpaid: unpaid
+          productSort: p.sortOrder || 0, stationId: st.id, stationName: st.name, stationAddress: st.address, shape: st.shape, unpaid: unpaid
         };
         Object.keys(person).forEach(function (k) { base[k] = person[k]; });
         if (Catalog.isUnit(p) || rows[0].unit) {
@@ -126,18 +126,32 @@ var Labels = (function () {
     return {
       sale: { id: sale.id, name: sale.name }, labels: labels, products: products, total: labels.length,
       skippedUnpaid: skippedUnpaid, unpaidIncluded: labels.filter(function (l) { return l.unpaid; }).length,
-      missingShape: missingShape, shapes: STATION_SHAPES, layout: Settings.labelLayout()
+      missingShape: missingShape, shapes: STATION_SHAPES, layout: Settings.labelLayout(), reprints: reprints(saleId)
     };
   }
 
-  /** רישום הדפסה (לבקרה: כמה מדבקות הופקו, ומדבקות שהודפסו שוב). */
+  /**
+   * רישום הדפסה ביומן (מי ומתי): הדפסה רגילה – כמה מדבקות; הדפסה חוזרת – איזו מדבקה.
+   * רק רישום: לא נוצר קרטון ולא משתנה מספר הקרטונים.
+   */
   function logPrint(actor, saleId, p) {
     var sale = Sales.getOrThrow(saleId);
     var reprint = p.reprint === true || p.reprint === 'true';
-    Audit.log(actor, reprint ? 'LABEL_REPRINTED' : 'LABELS_PRINTED', 'Sale', sale.id, {
-      count: Math.max(0, Math.floor(Number(p.count) || 0)), product: Util.str(p.product, 80), key: Util.str(p.key, 80), saleId: sale.id
-    }, null, sale.id);
-    return { ok: true };
+    var d = { count: Math.max(0, Math.floor(Number(p.count) || 0)), product: Util.str(p.product, 80), key: Util.str(p.key, 80), saleId: sale.id };
+    if (reprint) {
+      d.orderRef = Util.str(p.orderRef, 20); d.carton = Util.str(p.carton, 20); d.customer = Util.str(p.customer, 100);
+      d.slot = Math.min(8, Math.max(1, Math.floor(Number(p.slot) || 1)));
+    }
+    Audit.log(actor, reprint ? 'LABEL_REPRINTED' : 'LABELS_PRINTED', 'Sale', sale.id, d, null, sale.id);
+    return reprint ? { ok: true, reprints: reprints(sale.id) } : { ok: true };
+  }
+  /** הדפסות חוזרות במכירה (מהיומן): מי הדפיס, מתי ואיזו מדבקה. */
+  function reprints(saleId) {
+    return Db.where('AuditLog', function (r) { return r.saleId === saleId && r.action === 'LABEL_REPRINTED'; })
+      .sort(function (a, b) { return b.ts - a.ts; }).slice(0, 50).map(function (r) {
+        var d = r.details || {}, who = r.actorId ? Db.get('Customers', r.actorId) : null;
+        return { atText: Time.fmt(r.ts), by: who ? Auth.displayName(who) : (r.actorId || ''), product: d.product || '', orderRef: d.orderRef || '', carton: d.carton || '', customer: d.customer || '', key: d.key || '' };
+      });
   }
 
   return { list: list, logPrint: logPrint, pickShape: pickShape, saleStationShape: saleStationShape, shapeLabel: shapeLabel, KEYS: KEYS };

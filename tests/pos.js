@@ -106,33 +106,73 @@ test('prep report while weighing: final weights shown, missing weights flagged; 
   assert.ok(/עד 10 ק"ג/.test(l[1].qtyText), l[1].qtyText);
 });
 
-test('label calibration: saved per system, validated, returned with the labels', () => {
+test('label sheet: A4 with 8 labels (2×4), 105×70 gross, 99.1×67.7 net; calibration saved and validated', () => {
   let L = ok('admin.labels.list', { saleId }, admin).layout;
-  assert.strictEqual(L.a4Cols, 2);
-  assert.strictEqual(L.offsetX, 0);
-  ok('admin.settings.save', { settings: { labelLayout: { offsetX: -1.5, offsetY: 2, a4Cols: 2, a4Rows: 2, a4Top: 12, a4Right: 3, a4GapX: 4, a4GapY: 6 } } }, admin);
+  assert.deepStrictEqual([L.cols, L.rows, L.pitchX, L.pitchY, L.netW, L.netH, L.top, L.side, L.offsetX], [2, 4, 105, 70, 99.1, 67.7, 8.5, 0, 0]);
+  ok('admin.settings.save', { settings: { labelLayout: { offsetX: -1.5, offsetY: 2, top: 12, side: 3, pitchX: 101.6, pitchY: 67.7 } } }, admin);
   L = ok('admin.labels.list', { saleId }, admin).layout;
-  assert.strictEqual(L.offsetX, -1.5);
-  assert.strictEqual(L.a4Top, 12);
+  assert.deepStrictEqual([L.offsetX, L.offsetY, L.top, L.side, L.pitchX, L.pitchY, L.cols, L.rows], [-1.5, 2, 12, 3, 101.6, 67.7, 2, 4]);
   fails('admin.settings.save', { settings: { labelLayout: { offsetX: 99 } } }, admin, 'VALIDATION');
-  fails('admin.settings.save', { settings: { labelLayout: { a4Rows: 2, a4Top: 60, a4GapY: 60 } } }, admin, 'VALIDATION');
+  fails('admin.settings.save', { settings: { labelLayout: { top: 30, pitchY: 70 } } }, admin, 'VALIDATION');
+  fails('admin.settings.save', { settings: { labelLayout: { side: 5, pitchX: 105 } } }, admin, 'VALIDATION');
+  ok('admin.settings.save', { settings: { labelLayout: '' } }, admin);
+  assert.strictEqual(ok('admin.labels.list', { saleId }, admin).layout.top, 8.5, 'reset → defaults');
+});
+
+test('labels: one per carton, carton n of N per product in the order; name last-first and phone', () => {
+  const d = ok('admin.labels.list', { saleId }, admin);
+  const mine = d.labels.filter((l) => l.orderId === ord.a.id);
+  assert.deepStrictEqual(mine.map((l) => l.productName + ' ' + l.n + '/' + l.of), ['עוף שלם 1/2', 'עוף שלם 2/2', 'כבד 1/1']);
+  assert.strictEqual(mine[0].name, 'אברהם דוד');
+  assert.strictEqual(mine[0].phone, '050-0000001');
+  assert.strictEqual(mine[0].stationName, 'ביתר');
+  assert.strictEqual(mine[0].stationAddress, 'כתובת 1');
+  // סדר: מוצר ← תחנה ← שם משפחה
+  assert.deepStrictEqual(d.labels.filter((l) => l.productName === 'עוף שלם' && l.n === 1).map((l) => l.stationName + ':' + l.lastName), ['אלעד:כהן', 'ביתר:אברהם', 'ביתר:לוי']);
+  assert.deepStrictEqual(d.products[0].stations.map((s) => s.stationName + ':' + s.count), ['אלעד:2', 'ביתר:4']);
+});
+
+test('label reprint: logged with who and when; does not add a carton or change the count', () => {
+  const before = rows('OrderCartons').length;
+  const d = ok('admin.labels.list', { saleId }, admin);
+  const l = d.labels[0];
+  const r = ok('admin.labels.logPrint', { saleId, count: 1, reprint: true, key: l.key, product: l.productName, orderRef: l.orderRef, carton: l.n + '/' + l.of, customer: l.name, slot: 3 }, admin);
+  assert.strictEqual(r.reprints.length, 1);
+  assert.strictEqual(r.reprints[0].by, 'בדיקה מנהל');
+  assert.ok(r.reprints[0].atText);
+  assert.strictEqual(r.reprints[0].carton, l.n + '/' + l.of);
+  assert.strictEqual(rows('OrderCartons').length, before);
+  const d2 = ok('admin.labels.list', { saleId }, admin);
+  assert.strictEqual(d2.total, d.total);
+  assert.strictEqual(d2.reprints.length, 1);
+  const log = rows('AuditLog').filter((x) => x.action === 'LABEL_REPRINTED');
+  assert.strictEqual(log.length, 1);
+  assert.strictEqual(log[0].details.slot, 3);
+  fails('admin.labels.logPrint', { saleId, count: 1, reprint: true, key: l.key }, cust.a, 'FORBIDDEN');
 });
 
 test('POS: a transaction from the catalog, price per line and total; a retry does not duplicate it', () => {
   const s = ok('admin.pos.setup', {}, admin);
   assert.ok(s.products.some((p) => p.id === chicken && !p.unit && p.price === 40));
   assert.strictEqual(s.sales[0].id, saleId);
-  const req = { opKey: 'k-test-0001', saleId, items: [{ productId: chicken, weightKg: 3.5 }, { productId: wings, qty: 2 }], customerName: 'קונה מזדמן', customerPhone: '050-0000009' };
+  assert.strictEqual(s.stationFee, 3);
+  const req = { opKey: 'k-test-0001', saleId, items: [{ productId: chicken, weightKg: 3.5 }, { productId: wings, qty: 2 }], customerFirstName: 'יוסי', customerLastName: 'מזדמן', customerPhone: '050-0000009' };
   tx = ok('admin.pos.create', req, admin);
   assert.strictEqual(tx.status, 'PENDING');
   assert.deepStrictEqual(tx.items.map((l) => l.amount), [140, 24]);
-  assert.strictEqual(tx.total, 164);
+  assert.strictEqual(tx.fee, 3, 'station fee added by default');
+  assert.strictEqual(tx.subtotal, 164);
+  assert.strictEqual(tx.total, 167);
+  assert.strictEqual(tx.customerName, 'מזדמן יוסי', 'last name first');
   assert.ok(/^[A-Z0-9]{8}$/.test(tx.ref));
-  assert.ok(tx.payUrl.indexOf('Amount=164') > 0 && tx.payUrl.indexOf('AmountLock=1') > 0, tx.payUrl);
+  assert.ok(tx.payUrl.indexOf('Amount=167') > 0 && tx.payUrl.indexOf('AmountLock=1') > 0, tx.payUrl);
+  assert.ok(decodeURIComponent(tx.payUrl).indexOf('ClientName=יוסי מזדמן') > 0, 'payer name for Nedarim: first last');
   assert.ok(decodeURIComponent(tx.payUrl).indexOf('קופה ' + tx.ref) > 0);
   const again = ok('admin.pos.create', req, admin);
   assert.strictEqual(again.id, tx.id, 'same key → same transaction');
+  assert.strictEqual(again.total, 167, 'the fee is not added again');
   assert.strictEqual(rows('PosSales').length, 1);
+  fails('admin.pos.create', Object.assign({}, req, { opKey: 'k-test-0005', customerLastName: '' }), admin, 'VALIDATION');
   fails('admin.pos.create', Object.assign({}, req, { opKey: 'k-test-0002', items: [{ productId: chicken, weightKg: 0 }] }), admin, 'VALIDATION');
   fails('admin.pos.create', Object.assign({}, req, { opKey: 'k-test-0003', items: [{ productId: wings, qty: 1.5 }] }), admin, 'VALIDATION');
   fails('admin.pos.create', Object.assign({}, req, { opKey: 'k-test-0004' }), cust.a, 'FORBIDDEN');
@@ -140,25 +180,26 @@ test('POS: a transaction from the catalog, price per line and total; a retry doe
 });
 
 test('POS: marked paid only by a verified Nedarim update; a second payment is not recorded again', () => {
-  let r = hook({ TransactionId: '900001', Amount: '164', Confirmation: '7700001', Comments: 'קופה ' + tx.ref });
+  let r = hook({ TransactionId: '900001', Amount: '167', Confirmation: '7700001', Comments: 'קופה ' + tx.ref });
   assert.strictEqual(r.ok, true);
   let x = ok('admin.pos.get', { id: tx.id }, admin);
   assert.strictEqual(x.status, 'PAID');
   assert.strictEqual(x.confirmation, '7700001');
   assert.strictEqual(x.paymentSource, 'NEDARIM_AUTO');
   assert.strictEqual(x.payUrl, '', 'no payment link once paid');
-  hook({ TransactionId: '900001', Amount: '164', Confirmation: '7700001', Comments: 'קופה ' + tx.ref });   // אותו עדכון שוב
-  hook({ TransactionId: '900002', Amount: '164', Confirmation: '7700002', Comments: 'קופה ' + tx.ref });   // חיוב נוסף
+  hook({ TransactionId: '900001', Amount: '167', Confirmation: '7700001', Comments: 'קופה ' + tx.ref });   // אותו עדכון שוב
+  hook({ TransactionId: '900002', Amount: '167', Confirmation: '7700002', Comments: 'קופה ' + tx.ref });   // חיוב נוסף
   x = ok('admin.pos.get', { id: tx.id }, admin);
   assert.strictEqual(x.status, 'PAID');
-  assert.strictEqual(x.paidAmount, 164);
+  assert.strictEqual(x.paidAmount, 167);
   assert.strictEqual(x.extraPayments.length, 1);
   assert.ok(rows('Alerts').some((a) => a.kind === 'POS_DUPLICATE'));
   assert.strictEqual(rows('Payments').filter((p) => p.transactionId === '900001').length, 0, 'not recorded as an order payment');
 });
 
 test('POS: manual marking needs a Nedarim confirmation number; failed → retry; cancel; refund keeps the record', () => {
-  const t2 = ok('admin.pos.create', { opKey: 'k-test-0010', saleId, items: [{ productId: wings, qty: 1 }] }, admin);
+  const t2 = ok('admin.pos.create', { opKey: 'k-test-0010', saleId, items: [{ productId: wings, qty: 1 }], stationFee: false }, admin);
+  assert.deepStrictEqual([t2.fee, t2.total], [0, 12], 'the admin can drop the station fee');
   fails('admin.pos.markPaid', { id: t2.id, confirmation: '' }, admin, 'VALIDATION');
   fails('admin.pos.markPaid', { id: t2.id, confirmation: '7700001' }, admin, 'DUPLICATE');
   let x = ok('admin.pos.setStatus', { id: t2.id, op: 'fail' }, admin);
@@ -186,6 +227,53 @@ test('POS transactions appear in the sale report', () => {
   const r = J(g.Pos.reportRows(saleId));
   assert.strictEqual(r.filter((x) => x[1]).length, 3);
   assert.ok(r.some((x) => x[2] === 'שולמה' && x[12] === '7700001'));
+  assert.ok(r.some((x) => x[6] === 'דמי תחנה' && x[9] === 3), 'station fee is a separate line');
+  const rc = J(g.Pos.receiptRows(saleId));
+  assert.deepStrictEqual(rc.map((x) => x[6]).sort(), [12, 167], 'paid and refunded POS transactions in the receipts');
+});
+
+test('prep report filters: order status, payment state and weights (all options)', () => {
+  const k = ok('auth.register', { firstName: 'רות', lastName: 'בן', city: 'ביתר', street: 'רחוב 9', email: 'd@example.test', password: 'Passw0rd9', phone: '050-0000019' }).token;
+  const kid = rows('Customers').find((c) => c.email === 'd@example.test').id;
+  g.Db.insert('Orders', { saleId, customerId: kid, customerName: 'רות בן', status: 'DRAFT', items: [], draftItems: [{ saleProductId: whole, qty: 1 }], draftStationId: stA });
+  g.Db.reset();
+  const all = ok('admin.prep.data', { saleId, statuses: ['CONFIRMED', 'DRAFT', 'CANCELLED'] }, admin);
+  assert.strictEqual(all.orderCount, 3, 'only confirmed orders are counted');
+  const conf = ok('admin.prep.data', { saleId }, admin);
+  assert.deepStrictEqual(all.totals.map((t) => t.qty), conf.totals.map((t) => t.qty), 'drafts/cancelled are not in the totals');
+  const a = all.stations[1].orders.find((o) => o.orderId === ord.a.id);
+  assert.strictEqual(a.name, 'אברהם דוד');
+  assert.strictEqual(a.payState, 'PAID');
+  const dr = all.stations[1].orders.find((o) => o.status === 'DRAFT');
+  assert.ok(dr && /לא אושר/.test(dr.statusLabel), 'draft listed and marked');
+  assert.deepStrictEqual(dr.items.map((i) => i.productName + ':' + i.qty), ['עוף שלם:1']);
+  assert.strictEqual(conf.stations[1].orders.filter((o) => o.status === 'DRAFT').length, 0);
+  const z = all.stations[1].orders.find((o) => o.orderId === ord.z.id);
+  assert.deepStrictEqual([z.payState, z.payLabel.indexOf('לא שולם') === 0], ['UNPAID', true]);
+  assert.strictEqual(ok('admin.prep.data', { saleId, pay: 'UNPAID' }, admin).orderCount, 1);
+  assert.strictEqual(ok('admin.prep.data', { saleId, pay: 'PAID_FULL' }, admin).orderCount, 2);
+  assert.strictEqual(ok('admin.prep.data', { saleId, pay: 'OWING' }, admin).orderCount, 1);
+  const miss = ok('admin.prep.data', { saleId, weights: 'MISSING' }, admin);
+  assert.strictEqual(miss.orderCount, 3);
+  const done = ok('admin.prep.data', { saleId, weights: 'COMPLETE' }, admin);
+  assert.strictEqual(done.orderCount, 0);
+  assert.strictEqual(done.totals.length, 0, 'no totals for excluded orders');
+  void k;
+});
+
+test('admin lists: names are last name then first name, with the main phone', () => {
+  const list = ok('admin.orders.list', { saleId }, admin);
+  const a = list.find((o) => o.id === ord.a.id);
+  assert.strictEqual(a.customerName, 'אברהם דוד');
+  assert.strictEqual(a.customerPhone, '050-0000001');
+  assert.deepStrictEqual(list.map((o) => o.customerName), ['אברהם דוד', 'בן רות', 'כהן משה', 'לוי שרה']);
+  const cs = ok('admin.customers.list', {}, admin).filter((c) => c.role !== 'admin');
+  assert.deepStrictEqual(cs.map((c) => c.displayName), ['אברהם דוד', 'בן רות', 'כהן משה', 'לוי שרה']);
+  const pays = ok('admin.payments.list', { saleId }, admin);
+  const pa = pays.find((p) => p.orderId === ord.a.id);
+  assert.deepStrictEqual([pa.customerName, pa.customerPhone], ['אברהם דוד', '050-0000001']);
+  const v = ok('admin.orders.get', { orderId: ord.a.id }, admin);
+  assert.strictEqual(v.customer.name, 'אברהם דוד');
 });
 
 console.log(results.join('\n'));
