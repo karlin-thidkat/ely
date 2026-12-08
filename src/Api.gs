@@ -112,6 +112,7 @@ var Api = (function () {
   route('admin.orders.delete', 'admin', true, function (ctx, p) { return Orders.adminDelete(ctx.actor, p); });
   route('admin.payments.list', 'admin', false, function (ctx, p) { return Payments.listForSale(p.saleId); });
   route('admin.payments.refund', 'admin', true, function (ctx, p) { return Payments.refund(ctx.actor, p); });
+  route('admin.weights.save', 'admin', true, function (ctx, p) { return Weights.adminSave(ctx.actor, p); });
   route('admin.payments.requestPayment', 'admin', true, function (ctx, p) { return Payments.adminRequestPayment(ctx.actor, p); });
   route('admin.payments.import', 'admin', true, function (ctx, p) { return Payments.importPayments(ctx.actor, p); });
   route('admin.payments.markPaid', 'admin', true, function (ctx, p) { return Payments.markPaid(ctx.actor, p); });
@@ -131,6 +132,14 @@ var Api = (function () {
   });
   route('admin.customers.setCredit', 'admin', true, function (ctx, p) { return Payments.setCredit(ctx.actor, p); });
   route('admin.labels.list', 'admin', false, function (ctx, p) { return Labels.list(Util.str(p.saleId, 64), { onlyPaid: p.onlyPaid === true }); });
+  route('admin.prep.data', 'admin', false, function (ctx, p) { return Prep.data(Util.str(p.saleId, 64), { onlyPaid: p.onlyPaid === true, stationId: Util.str(p.stationId, 64) }); });
+  route('admin.prep.logPrint', 'admin', true, function (ctx, p) { return Prep.logPrint(ctx.actor, Util.str(p.saleId, 64), p); });
+  route('admin.pos.setup', 'admin', false, function () { return Pos.setup(); });
+  route('admin.pos.list', 'admin', false, function (ctx, p) { return Pos.list(p); });
+  route('admin.pos.get', 'admin', false, function (ctx, p) { return Pos.get(p.id); });
+  route('admin.pos.create', 'admin', true, function (ctx, p) { return Pos.create(ctx.actor, p); });
+  route('admin.pos.markPaid', 'admin', true, function (ctx, p) { return Pos.markPaid(ctx.actor, p); });
+  route('admin.pos.setStatus', 'admin', true, function (ctx, p) { return Pos.setStatus(ctx.actor, p); });
   route('admin.labels.logPrint', 'admin', true, function (ctx, p) { return Labels.logPrint(ctx.actor, Util.str(p.saleId, 64), p); });
   route('admin.report.rebuild', 'admin', true, function (ctx, p) { var r = Reports.build(p.saleId); Audit.log(ctx.actor, 'REPORT_BUILT', 'Sale', p.saleId, null, null, p.saleId); return r; });
   route('admin.report.download', 'admin', false, function (ctx, p) { return Reports.download(p.saleId); });

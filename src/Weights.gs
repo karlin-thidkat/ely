@@ -5,7 +5,7 @@
  * - ביום הרביעי: הזמנה שלא אושרה ננעלת אוטומטית – קרטון שהוזן לו משקל לפי המשקל שהוזן,
  *   קרטון ללא משקל לפי המשקל המרבי.
  */
-var WEIGHT_SOURCE_LABELS = { FIXED: 'מחיר קבוע ליחידה', CUSTOMER: 'אושר ע"י הלקוח', ENTERED_DEFAULT: 'הוזן ע"י הלקוח (נעילה אוטומטית)', MAX_DEFAULT: 'משקל מרבי (לא הוזן)' };
+var WEIGHT_SOURCE_LABELS = { FIXED: 'מחיר קבוע ליחידה', CUSTOMER: 'אושר ע"י הלקוח', ENTERED_DEFAULT: 'הוזן ע"י הלקוח (נעילה אוטומטית)', MAX_DEFAULT: 'משקל מרבי (לא הוזן)', ADMIN: 'הוזן ע"י המנהל', ENTERED: 'הוזן ע"י הלקוח (אושר ע"י המנהל)' };
 
 var Weights = (function () {
   function cartons(orderId) {
@@ -44,12 +44,13 @@ var Weights = (function () {
       }
       var price = locked ? c.pricePerKg : (p ? p.pricePerKg : 0);
       var w = locked ? c.finalWeightKg : c.weightKg;
+      var byAdmin = c.weightSource === 'ADMIN';   // משקל שהזין המנהל – סופי, הלקוח לא יכול לשנות
       return {
         id: c.id, productName: c.productName, cartonTypeName: c.cartonTypeName, seq: c.seq, maxWeightKg: c.maxWeightKg,
-        weightKg: c.weightKg, finalWeightKg: c.finalWeightKg, weightSource: c.weightSource || '',
+        weightKg: c.weightKg, finalWeightKg: c.finalWeightKg != null ? c.finalWeightKg : (byAdmin ? c.weightKg : null), weightSource: c.weightSource || '',
         weightSourceLabel: WEIGHT_SOURCE_LABELS[c.weightSource] || '', pricePerKg: price,
         amount: w != null ? Util.money(w * price) : null, maxAmount: Util.money(c.maxWeightKg * price),
-        overMax: w != null && w > c.maxWeightKg, locked: locked
+        overMax: w != null && w > c.maxWeightKg, locked: locked || byAdmin
       };
     });
     var fee = Number(order.orderFee) || 0;
@@ -88,6 +89,7 @@ var Weights = (function () {
     var sale = Sales.getOrThrow(order.saleId);
     Util.assert(isOpen(order, sale), 'WINDOW_CLOSED', 'עדכון המשקלים להזמנה זו סגור');
     Util.assert(!c.lockedAt, 'LOCKED', 'משקל הקרטון כבר אושר');
+    Util.assert(c.weightSource !== 'ADMIN', 'LOCKED', 'המשקל של קרטון זה הוזן על ידי המנהל ואי אפשר לשנות אותו');
     assertNotPaused();
     Util.assert(!c.unit, 'VALIDATION', 'מוצר ביחידות נמכר במחיר קבוע – אין צורך בשקילה');
     var w = (p.weightKg === '' || p.weightKg === null || p.weightKg === undefined) ? null : Number(p.weightKg);
@@ -116,7 +118,7 @@ var Weights = (function () {
     return view(Db.get('Orders', order.id), sale);
   }
 
-  /** נעילת המשקלים וחיוב סופי. mode: CUSTOMER | DEFAULT. אידמפוטנטי. */
+  /** נעילת המשקלים וחיוב סופי. mode: CUSTOMER | DEFAULT | ADMIN (המנהל אישר בשם הלקוח). אידמפוטנטי. */
   function finalize(orderId, mode, actor) {
     var order = Db.get('Orders', orderId);
     if (order.weightsStatus !== 'OPEN' || order.status !== 'CONFIRMED') return order;
@@ -134,24 +136,97 @@ var Weights = (function () {
       }
       var price = p ? p.pricePerKg : (c.pricePerKg || 0);
       var w, src;
-      if (c.weightKg != null) { w = c.weightKg; src = mode === 'CUSTOMER' ? 'CUSTOMER' : 'ENTERED_DEFAULT'; }
+      if (c.weightKg != null) { w = c.weightKg; src = c.weightSource === 'ADMIN' ? 'ADMIN' : (mode === 'CUSTOMER' ? 'CUSTOMER' : (mode === 'ADMIN' ? 'ENTERED' : 'ENTERED_DEFAULT')); }
       else { w = c.maxWeightKg; src = 'MAX_DEFAULT'; }
       var amt = Util.money(w * price);
       sum += amt;
       updates.push({ id: c.id, patch: { finalWeightKg: w, weightSource: src, pricePerKg: price, finalAmount: amt, lockedAt: now, status: 'LOCKED' } });
-      logs.push({ cartonId: c.id, orderId: order.id, customerId: order.customerId, weightKg: w, kind: mode === 'CUSTOMER' ? 'FINISH_LOCK' : 'DEFAULT_LOCK', actorId: actor.id, ts: now });
+      logs.push({ cartonId: c.id, orderId: order.id, customerId: order.customerId, weightKg: w, kind: mode === 'CUSTOMER' ? 'FINISH_LOCK' : (mode === 'ADMIN' ? 'ADMIN_LOCK' : 'DEFAULT_LOCK'), actorId: actor.id, ts: now });
     });
     Db.updateMany('OrderCartons', updates);
     Db.insertMany('WeightUpdates', logs);
     var finalAmount = Util.money(sum + (Number(order.orderFee) || 0));
     Db.update('Orders', order.id, {
-      weightsStatus: mode === 'CUSTOMER' ? 'FINISHED' : 'DEFAULTED', weightsFinishedAt: now, finalAmount: finalAmount,
+      weightsStatus: mode === 'DEFAULT' ? 'DEFAULTED' : 'FINISHED', weightsFinishedAt: now, finalAmount: finalAmount,
       chargeRound: 1, paymentStatus: 'CHARGING', payBeforeWeights: order.paymentStatus || ''
     });
-    Audit.log(actor, mode === 'CUSTOMER' ? 'WEIGHTS_CONFIRMED' : 'WEIGHTS_DEFAULT_LOCKED', 'Order', order.id,
+    Audit.log(actor, mode === 'CUSTOMER' ? 'WEIGHTS_CONFIRMED' : (mode === 'ADMIN' ? 'WEIGHTS_CONFIRMED_BY_ADMIN' : 'WEIGHTS_DEFAULT_LOCKED'), 'Order', order.id,
       { saleId: sale.id, finalAmount: finalAmount, cartons: updates.length, holdTotal: order.holdTotal }, null, sale.id);
     Sales.markDirty(sale.id);
     return Payments.chargeFinal(order.id, actor);
+  }
+
+  // ---------------- הזנת משקל ע"י המנהל ----------------
+  /** קרטון שחסר בו משקל בפועל: מוצר במשקל, שלא הוזן לו משקל (לא ע"י הלקוח ולא ע"י המנהל). */
+  function isMissing(c) { return !c.unit && c.status !== 'REMOVED' && c.weightKg == null; }
+  /** כמה קרטונים חסרי משקל בהזמנה – רק משלב המשקלים (לפני כן אף קרטון עוד לא נשקל). */
+  function missingCount(order, list) {
+    if (order.status !== 'CONFIRMED' || !order.weightsStatus) return 0;
+    return (list || cartons(order.id)).filter(isMissing).length;
+  }
+  /** לכל הזמנה מאושרת בשלב המשקלים – כמה קרטונים חסרי משקל (מעבר אחד על הקרטונים של המכירה). */
+  function missingBySale(saleId) {
+    var out = {};
+    Db.where('Orders', function (o) { return o.saleId === saleId && o.status === 'CONFIRMED' && o.weightsStatus; }).forEach(function (o) { out[o.id] = 0; });
+    Db.where('OrderCartons', function (c) { return c.saleId === saleId && out[c.orderId] !== undefined && isMissing(c); }).forEach(function (c) { out[c.orderId]++; });
+    return out;
+  }
+  /**
+   * המנהל מזין משקל בפועל לקרטונים שהלקוח לא הזין להם משקל – גם אחרי סגירת חלון ההזנה ללקוחות.
+   * - רק לקרטון שעדיין אין לו משקל: משקל שכבר נשמר (של הלקוח או של המנהל) לא משתנה כאן.
+   * - לפני הנעילה: המשקל נשמר כסופי (הלקוח לא יכול לשנות אותו) ונכנס לחישוב בנעילה.
+   *   finish=true – המנהל גם מאשר את ההזמנה בשם הלקוח (כשאין עוד קרטונים חסרים).
+   * - אחרי נעילה לפי המשקל המרבי: הסכום הסופי מחושב מחדש, ותהליך התשלום ממשיך (בקשה להפרש או זיכוי).
+   * כל הזנה נרשמת ביומן המשקלים וביומן הפעולות (מי ומתי).
+   */
+  function adminSave(actor, p) {
+    var order = Db.getOrThrow('Orders', Util.str(p.orderId, 64), 'ההזמנה לא נמצאה');
+    Util.assert(order.status === 'CONFIRMED', 'STATE', 'אפשר להזין משקלים רק להזמנה מאושרת');
+    Util.assert(order.weightsStatus, 'STATE', 'טבלת המשקלים להזמנה זו טרם נפתחה');
+    var rows = Array.isArray(p.weights) ? p.weights : [];
+    Util.assert(rows.length > 0 && rows.length <= 300, 'VALIDATION', 'לא הוזנו משקלים');
+    var finalized = order.weightsStatus !== 'OPEN';
+    if (finalized) Util.assert(Payments.linkMode(), 'STATE', 'עדכון משקל אחרי נעילת ההזמנה אפשרי רק בתשלום בקישור (נדרים פלוס)');
+    var now = Time.now(), seen = {}, updates = [], logs = [], done = [];
+    rows.forEach(function (r) {
+      var id = Util.str(r && r.cartonId, 64);
+      var c = Db.get('OrderCartons', id);
+      Util.assert(c && c.orderId === order.id && c.status !== 'REMOVED', 'NOT_FOUND', 'הקרטון לא נמצא בהזמנה');
+      Util.assert(!seen[id], 'VALIDATION', 'אותו קרטון הופיע פעמיים');
+      seen[id] = 1;
+      var name = c.productName + ' #' + c.seq;
+      Util.assert(!c.unit, 'VALIDATION', '«' + c.productName + '» נמכר ביחידות במחיר קבוע – אין צורך בשקילה');
+      Util.assert(c.weightKg == null && (!finalized || c.weightSource === 'MAX_DEFAULT'), 'LOCKED',
+        'לקרטון ' + name + ' כבר נשמר משקל (' + (WEIGHT_SOURCE_LABELS[c.weightSource] || 'הוזן ע"י הלקוח') + '). אי אפשר לשנות משקל שכבר נשמר.');
+      var w = Number(r.weightKg);
+      Util.assert(r.weightKg !== '' && r.weightKg != null && isFinite(w) && w > 0, 'VALIDATION', 'יש להזין משקל חיובי בק"ג לקרטון ' + name);
+      Util.assert(w <= Math.max(c.maxWeightKg * 3, 100), 'VALIDATION', 'המשקל של קרטון ' + name + ' חריג מאוד – נא לבדוק');
+      w = Util.kg(w);
+      var patch = { weightKg: w, weightEnteredAt: now, weightSource: 'ADMIN', weightBy: actor.id };
+      if (finalized) { patch.finalWeightKg = w; patch.finalAmount = Util.money(w * (c.pricePerKg || 0)); }
+      updates.push({ id: c.id, patch: patch });
+      logs.push({ cartonId: c.id, orderId: order.id, customerId: order.customerId, weightKg: w, kind: 'ADMIN_ENTER', actorId: actor.id, ts: now });
+      done.push({ cartonId: c.id, productName: c.productName, seq: c.seq, weightKg: w, maxWeightKg: c.maxWeightKg });
+    });
+    var finish = !finalized && (p.finish === true || p.finish === 'true');
+    if (finish) {
+      var left = cartons(order.id).filter(function (c) { return isMissing(c) && !seen[c.id]; }).length;
+      Util.assert(!left, 'MISSING_WEIGHTS', 'עדיין חסר משקל ל-' + left + ' קרטונים – אי אפשר לאשר את ההזמנה. אפשר לשמור בלי האישור.');
+    }
+    Db.updateMany('OrderCartons', updates);
+    Db.insertMany('WeightUpdates', logs);
+    var before = order.finalAmount;
+    if (finalized) {
+      var sum = Util.sum(cartons(order.id), function (c) { return Number(c.finalAmount) || 0; });
+      Db.update('Orders', order.id, { finalAmount: Util.money(sum + (Number(order.orderFee) || 0)) });
+    }
+    Audit.log(actor, 'WEIGHTS_ENTERED_BY_ADMIN', 'Order', order.id, {
+      saleId: order.saleId, cartons: done, afterLock: finalized, finalBefore: before, finalAfter: Db.get('Orders', order.id).finalAmount
+    }, null, order.saleId);
+    Sales.markDirty(order.saleId);
+    if (finalized) Payments.afterFinalChange(order.id, actor);
+    else if (finish) finalize(order.id, 'ADMIN', actor);
+    return Orders.adminView(order.id);
   }
 
   /** חיוב ברירת מחדל ביום הרביעי – כל הזמנה בנעילה נפרדת. מחזיר כמה נותרו. */
@@ -171,5 +246,5 @@ var Weights = (function () {
     return ids.length - done;
   }
 
-  return { defaultChargeAt: defaultChargeAt, cartons: cartons, view: view, get: get, save: save, finish: finish, finalize: finalize, runDefault: runDefault };
+  return { adminSave: adminSave, isMissing: isMissing, missingBySale: missingBySale, missingCount: missingCount, defaultChargeAt: defaultChargeAt, cartons: cartons, view: view, get: get, save: save, finish: finish, finalize: finalize, runDefault: runDefault };
 })();

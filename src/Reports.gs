@@ -6,7 +6,7 @@
 var Reports = (function () {
   var SHEETS = [
     'הזמנות ולקוחות', 'פירוט מוצרים וכמויות', 'ריכוז לפי תחנות', 'ריכוז לפי מוצרים',
-    'תשלומים ותפיסות מסגרת', 'משקלים וחיובים סופיים', 'תקלות והיסטוריית פעולות'
+    'תשלומים ותפיסות מסגרת', 'משקלים וחיובים סופיים', 'תקלות והיסטוריית פעולות', 'קופה – מכירות מזדמנות'
   ];
 
   function ensureFile(sale) {
@@ -126,6 +126,9 @@ var Reports = (function () {
         return [c.orderId, (orderIds[c.orderId] || {}).customerName || '', c.productName, c.seq, c.maxWeightKg, c.weightKg, c.finalWeightKg,
           WEIGHT_SOURCE_LABELS[c.weightSource] || '', c.unit ? (c.unitPrice != null ? c.unitPrice + ' ליחידה' : '') : c.pricePerKg, c.finalAmount, c.status, Time.fmt(c.lockedAt)];
       }));
+
+    writeSheet(ss, SHEETS[7], ['מועד', 'מספר עסקה', 'סטטוס', 'בוצע ע"י', 'לקוח', 'טלפון', 'מוצר', 'כמות / משקל', 'מחיר', 'סכום שורה', 'סה"כ עסקה', 'שולם', 'מספר אישור', 'מועד תשלום', 'סיבת ביטול'],
+      Pos.reportRows(saleId));
 
     var logRows = [];
     Db.where('Alerts', function (a) { return a.saleId === saleId || orderIds[a.entityId]; }).forEach(function (a) {

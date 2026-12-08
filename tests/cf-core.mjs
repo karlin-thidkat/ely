@@ -112,7 +112,7 @@ await test('a crash inside a request rolls back everything it wrote (DB and memo
   assert.strictEqual(n, before, 'in-memory table reloaded');
 });
 
-await test('full sale with mock payments; Excel report download is a real xlsx with 7 sheets and no tokens', async () => {
+await test('full sale with mock payments; Excel report download is a real xlsx with 8 sheets and no tokens', async () => {
   const ct = (await ok('admin.catalog.saveCartonType', { name: 'קרטון', maxWeightKg: 12, estWeightKg: 11 }, adminTok)).id;
   await ok('admin.catalog.saveProduct', { name: 'שלם', pricePerKg: 26, cartonTypeId: ct }, adminTok);
   await ok('admin.catalog.saveStation', { name: 'תחנה', address: 'כתובת' }, adminTok);
@@ -135,8 +135,8 @@ await test('full sale with mock payments; Excel report download is a real xlsx w
   const bytes = Buffer.from(x.base64, 'base64');
   assert.strictEqual(bytes.slice(0, 2).toString(), 'PK', 'zip container');
   const text = bytes.toString('utf8');
-  ['הזמנות ולקוחות', 'ריכוז לפי תחנות', 'משקלים וחיובים סופיים'].forEach((n) => assert.ok(text.includes(n), 'sheet ' + n));
-  assert.strictEqual((text.match(/<sheet name=/g) || []).length, 7);
+  ['הזמנות ולקוחות', 'ריכוז לפי תחנות', 'משקלים וחיובים סופיים', 'קופה – מכירות מזדמנות'].forEach((n) => assert.ok(text.includes(n), 'sheet ' + n));
+  assert.strictEqual((text.match(/<sheet name=/g) || []).length, 8);
   assert.ok(text.includes('לקוח'), 'customer name in the report');
   assert.ok(!text.includes('mtok_'), 'no card tokens');
   assert.ok(!text.includes('c1@example.test'), 'no customer contact details');

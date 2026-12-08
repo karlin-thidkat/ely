@@ -161,6 +161,7 @@ var Payments = (function () {
     if (!txId) return { ok: true, ignored: 'no-transaction' };                  // הקמת הוראת קבע וכו'
     var amount = Util.money(Number(j.Amount));
     var who = Util.str(j.ClientName, 60), ref = (/הזמנה\s+([A-Z0-9]{4,12})/.exec(String(j.Comments || '')) || [])[1] || '';
+    var posRef = ref ? '' : ((/קופה\s+([A-Z0-9]{4,12})/.exec(String(j.Comments || '')) || [])[1] || '');   // עסקת קופה
     var info = { transactionId: txId, amount: amount, clientName: who, comments: Util.str(j.Comments, 200), last4: Util.str(j.LastNum, 4), confirmation: Util.str(j.Confirmation, 40) };
     if (!String(j.Confirmation || '').trim()) {
       Alerts.safeRaise('NEDARIM_UNMATCHED', 'עסקה זמנית בנדרים פלוס (ללא מספר אישור – טרם חויבה): ' + Util.fmtMoney(amount) + ', ' + who + '. לא נרשם תשלום.', 'NedarimTransaction', txId, info);
@@ -170,7 +171,10 @@ var Payments = (function () {
       Alerts.safeRaise('NEDARIM_UNMATCHED', 'תשלום בנדרים פלוס שלא בשקלים או ללא סכום – לא נרשם אוטומטית (' + who + ', עסקה ' + txId + ').', 'NedarimTransaction', txId, info);
       return { ok: true, ignored: 'currency' };
     }
-    return Util.withLock(function () { return applyNedarimPayment(txId, amount, ref, info); });
+    return Util.withLock(function () {
+      if (posRef) { var r = Pos.applyNedarim(txId, amount, posRef, info); if (r) return r; }
+      return applyNedarimPayment(txId, amount, ref, info);
+    });
   }
   function applyNedarimPayment(txId, amount, ref, info) {
     var opId = 'ndr_' + txId;
@@ -298,6 +302,23 @@ var Payments = (function () {
       Sales.markDirty(o.saleId);
     }
     return Db.get('Orders', order.id);
+  }
+  /**
+   * הסכום הסופי של הזמנה נעולה השתנה (המנהל הזין משקל בפועל במקום המשקל המרבי): תהליך התשלום ממשיך כרגיל –
+   * יתרה לתשלום → בקשת תשלום על ההפרש בלבד; שולם יותר → ההפרש ליתרת הזיכוי.
+   * אם כבר נזקף זיכוי גדול מהנדרש עכשיו (המשקל עלה) – הזיכוי העודף מבוטל לפני חישוב היתרה.
+   */
+  function afterFinalChange(orderId, actor) {
+    var o = Db.get('Orders', orderId);
+    if (o.paymentStatus === 'PAYMENT_CHECK') return o;    // עדיין בבדיקת התשלום מראש – הסכום המעודכן ייכנס בבדיקה
+    var over = Math.max(0, Util.money(chargedTotal(o.id) + (o.creditApplied || 0) - o.finalAmount));
+    if ((o.creditEarned || 0) > over + 0.009) {
+      addCredit(o.customerId, -Util.money(o.creditEarned - over), 'ADJUST', o, actor, 'תיקון זיכוי – עודכן משקל בפועל');
+      Db.update('Orders', o.id, { creditEarned: over });
+      o = Db.get('Orders', o.id);
+    }
+    Db.update('Orders', o.id, { payStartedAt: 0 });
+    return requestPayment(Db.get('Orders', o.id), actor, { resend: true });
   }
   /** המנהל בדק ולא נמצא תשלום מראש: שליחת בקשת התשלום (עם קישור) ללקוח. */
   function adminRequestPayment(actor, p) {
@@ -831,6 +852,6 @@ var Payments = (function () {
     listForOrder: listForOrder, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
     linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, needsPaymentCheck: needsPaymentCheck,
     prepayMode: prepayMode, creditBalance: creditBalance, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
-    creditBackOrder: creditBackOrder, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending
+    creditBackOrder: creditBackOrder, afterFinalChange: afterFinalChange, paymentByConfirmation: paymentByConfirmation, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending
   };
 })();

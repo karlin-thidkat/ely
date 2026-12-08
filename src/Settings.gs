@@ -49,6 +49,7 @@ var Settings = (function () {
     prepayMax: true,               // בתשלום בקישור: גבייה באישור ההזמנה לפי המשקל המרבי; ההפרש אחרי השקילה נשמר כזיכוי למכירה הבאה
     confirmPauseUntil: '',         // חסימה זמנית של אישור הזמנות עד מועד זה (yyyy-MM-ddTHH:mm, שעון ישראל). ריק = ללא חסימה
     weightsPauseUntil: '',         // חסימה זמנית של עדכון המשקלים ללקוחות עד מועד זה. ריק = ללא חסימה
+    labelLayout: '',               // כיול הדפסת המדבקות (מ"מ): הזזה, ופריסת דף A4 – ראו LABEL_LAYOUT
     lastMorningReminderDay: '',
     pauseReminderSentFor: ''       // פנימי: לאיזו חסימה כבר נשלחה התזכורת שבסיומה
   };
@@ -93,6 +94,7 @@ var Settings = (function () {
       Util.assert(/^https:\/\/(nedar\.im|(www\.)?matara\.pro)\/[^\s"'<>#]+$/.test(v), 'VALIDATION', 'קישור התשלום חייב להיות קישור של נדרים פלוס (https://nedar.im/...)');
       return v.slice(0, 300);
     }
+    if (key === 'labelLayout') return labelLayout(v);
     if (typeof def === 'boolean') return v === true || v === 'true' || v === 1 || v === '1' || v === 'on';
     if (key === 'confirmPauseUntil' || key === 'weightsPauseUntil') {
       if (v === null || v === undefined || String(v).trim() === '') return '';
@@ -104,6 +106,30 @@ var Settings = (function () {
       String(v).split(',').forEach(function (e) { Util.assert(Util.isEmail(e.trim()), 'VALIDATION', 'כתובת מנהל לא תקינה: ' + e); });
     }
     return Util.str(v, 500);
+  }
+  /** כיול המדבקות: רק שדות מוכרים, מספרים בטווח (מ"מ). */
+  var LABEL_LAYOUT = {
+    offsetX: [-30, 30, 0], offsetY: [-30, 30, 0], a4Cols: [1, 2, 2], a4Rows: [1, 2, 2],
+    a4Top: [0, 60, 10], a4Right: [0, 60, 4], a4GapX: [0, 20, 2], a4GapY: [0, 60, 5]
+  };
+  function labelLayout(v) {
+    if (v === '' || v == null) return '';
+    if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { throw new AppError('VALIDATION', 'כיול המדבקות לא תקין'); } }
+    Util.assert(v && typeof v === 'object', 'VALIDATION', 'כיול המדבקות לא תקין');
+    var out = {};
+    Object.keys(LABEL_LAYOUT).forEach(function (k) {
+      var r = LABEL_LAYOUT[k], n = v[k] === '' || v[k] == null ? r[2] : Number(v[k]);
+      Util.assert(isFinite(n) && n >= r[0] && n <= r[1], 'VALIDATION', 'ערך כיול מחוץ לטווח (' + r[0] + ' עד ' + r[1] + ' מ"מ)');
+      out[k] = Math.round(n * 10) / 10;
+    });
+    Util.assert(out.a4Top + out.a4Rows * 100 + (out.a4Rows - 1) * out.a4GapY <= 297, 'VALIDATION', 'המדבקות לא נכנסות לגובה דף A4 – הקטינו את השוליים או את הרווח');
+    Util.assert(out.a4Right + out.a4Cols * 100 + (out.a4Cols - 1) * out.a4GapX <= 210, 'VALIDATION', 'המדבקות לא נכנסות לרוחב דף A4 – הקטינו את השוליים או את הרווח');
+    return out;
+  }
+  function labelLayoutOrDefault() {
+    var v = get('labelLayout');
+    if (!v || typeof v !== 'object') { v = {}; Object.keys(LABEL_LAYOUT).forEach(function (k) { v[k] = LABEL_LAYOUT[k][2]; }); }
+    return v;
   }
   function save(actor, values, toggles) {
     var changed = {};
@@ -151,6 +177,6 @@ var Settings = (function () {
 
   return {
     DEFAULTS: DEFAULTS, get: get, setRaw: setRaw, emailEnabled: emailEnabled, all: all,
-    emailToggles: emailToggles, save: save, alertRecipients: alertRecipients, confirmPause: confirmPause, weightsPause: weightsPause, pauseEnd: pauseEnd
+    emailToggles: emailToggles, save: save, alertRecipients: alertRecipients, confirmPause: confirmPause, weightsPause: weightsPause, pauseEnd: pauseEnd, labelLayout: labelLayoutOrDefault
   };
 })();

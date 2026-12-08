@@ -35,7 +35,7 @@ var SCHEMA = {
     'creditApplied:n', 'creditEarned:n', 'payStartedAt:n', 'payStartedDue:n', 'payBeforeWeights'],
   OrderCartons: ['id', 'orderId', 'saleId', 'customerId', 'saleProductId', 'productName', 'cartonTypeName', 'seq:n',
     'maxWeightKg:n', 'status', 'weightKg:n', 'weightEnteredAt:n', 'finalWeightKg:n', 'weightSource', 'pricePerKg:n',
-    'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n', 'unit:b', 'unitPrice:n'],
+    'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n', 'unit:b', 'unitPrice:n', 'weightBy'],
   WeightUpdates: ['id', 'cartonId', 'orderId', 'customerId', 'weightKg:n', 'kind', 'actorId', 'ts:n'],
 
   // נתוני תשלום רגישים – רק אסימון Cardcom, ללא מספר כרטיס וללא CVV.
@@ -48,6 +48,11 @@ var SCHEMA = {
   // יתרת זיכוי ללקוח (גבייה מראש לפי משקל מרבי): כל שורה = תנועה; היתרה = סכום התנועות.
   //   kind: EARNED (הפרש משקל) | CANCELLED (הזמנה ששולמה ובוטלה) | APPLIED (נוצל בהזמנה, שלילי) | RETURNED (ניצול שבוטל) | ADJUST (תיקון ידני)
   Credits: ['id', 'customerId', 'amount:n', 'kind', 'orderId', 'saleId', 'note', 'actorId', 'createdAt:n', 'updatedAt:n'],
+
+  // קופה – עסקאות מכירה מזדמנות (לא חלק מהזמנה). התשלום בנדרים פלוס; ללא פרטי אשראי.
+  PosSales: ['id', 'opKey', 'saleId', 'status', 'items:j', 'total:n', 'customerId', 'customerName', 'customerPhone', 'note', 'createdBy',
+    'paidAmount:n', 'paidAt:n', 'paidBy', 'confirmation', 'transactionId', 'paymentSource', 'extraPayments:j',
+    'cancelledAt:n', 'cancelledBy', 'cancelReason', 'createdAt:n', 'updatedAt:n'],
 
   EmailQueue: ['id', 'type', 'to', 'subject', 'html', 'dueAt:n', 'status', 'attempts:n', 'lastError', 'dedupeKey',
     'createdAt:n', 'sentAt:n'],
@@ -63,5 +68,5 @@ var ID_PREFIX = {
   Customers: 'cus', Sessions: 'ses', PasswordResets: 'pwr', CartonTypes: 'ctp', Products: 'prd', Stations: 'stn',
   Sales: 'sal', SaleCartonTypes: 'sct', SaleProducts: 'spr', SaleStations: 'sst', Orders: 'ord', OrderCartons: 'crt',
   WeightUpdates: 'wgt', PaymentMethods: 'pmt', Holds: 'hld', Payments: 'pay', EmailQueue: 'eml', AuditLog: 'aud',
-  Alerts: 'alr', MockCardcom: 'mck', Credits: 'crd'
+  Alerts: 'alr', MockCardcom: 'mck', Credits: 'crd', PosSales: 'pos'
 };

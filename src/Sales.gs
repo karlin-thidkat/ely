@@ -394,6 +394,8 @@ var Sales = (function () {
         chargeFailed: orders.filter(function (o) { return o.paymentStatus === 'CHARGE_FAILED'; }).length,
         awaitingPayment: orders.filter(function (o) { return o.status === 'CONFIRMED' && o.paymentStatus === 'AWAITING_PAYMENT'; }).length,
         paymentCheck: orders.filter(function (o) { return o.status === 'CONFIRMED' && o.paymentStatus === 'PAYMENT_CHECK'; }).length,
+        // הזמנות בשלב המשקלים שחסר בהן משקל בפועל לקרטון אחד לפחות (המנהל יכול להשלים)
+        missingWeights: (function () { var m = Weights.missingBySale(saleId); return Object.keys(m).filter(function (k) { return m[k] > 0; }).length; })(),
         // גבייה מראש: הזמנות מאושרות לפני השקילה בלי תשלום רשום (וגם בלי זיכוי) – כדאי להשוות לנדרים פלוס לפני פתיחת המשקלים
         noPrepay: Payments.prepayMode() ? orders.filter(function (o) { return o.status === 'CONFIRMED' && o.finalAmount == null && o.paymentStatus === 'AWAITING_PAYMENT' && !(Payments.chargedTotal(o.id) > 0) && !(o.creditApplied > 0); }).length : 0
       },

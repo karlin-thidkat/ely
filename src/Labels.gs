@@ -98,8 +98,10 @@ var Labels = (function () {
           return;
         }
         rows.forEach(function (x, i) {
+          // משקל בפועל, כשכבר ידוע (הוזן או ננעל); אחרת – המשקל המרבי של הקרטון
+          var w = x.lockedAt ? (x.weightSource === 'MAX_DEFAULT' ? null : x.finalWeightKg) : x.weightKg;
           labels.push(Object.assign({ key: x.id, n: i + 1, of: rows.length,
-            qtyText: (x.cartonTypeName ? x.cartonTypeName + ' · ' : '') + 'עד ' + x.maxWeightKg + ' ק"ג' }, base));
+            qtyText: (x.cartonTypeName ? x.cartonTypeName + ' · ' : '') + (w != null ? w + ' ק"ג' : 'עד ' + x.maxWeightKg + ' ק"ג') }, base));
         });
       });
     });
@@ -124,7 +126,7 @@ var Labels = (function () {
     return {
       sale: { id: sale.id, name: sale.name }, labels: labels, products: products, total: labels.length,
       skippedUnpaid: skippedUnpaid, unpaidIncluded: labels.filter(function (l) { return l.unpaid; }).length,
-      missingShape: missingShape, shapes: STATION_SHAPES
+      missingShape: missingShape, shapes: STATION_SHAPES, layout: Settings.labelLayout()
     };
   }
 

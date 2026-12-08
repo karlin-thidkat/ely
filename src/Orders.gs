@@ -416,6 +416,7 @@ var Orders = (function () {
     var sale = Sales.getOrThrow(saleId);
     var stations = {};
     Sales.stations(saleId).forEach(function (s) { stations[s.id] = s.name; });
+    var missing = Weights.missingBySale(saleId);
     return Db.where('Orders', function (o) { return o.saleId === saleId; }).map(function (o) {
       var cartons = (o.items || []).reduce(function (t, i) { return t + i.qty; }, 0);
       return {
@@ -424,7 +425,7 @@ var Orders = (function () {
         holdTotal: o.holdTotal, weightsStatus: o.weightsStatus || '', weightsStatusLabel: WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
         finalAmount: o.finalAmount, chargedAmount: o.chargedAmount, paymentStatus: o.paymentStatus || '',
         paymentStatusLabel: PAYMENT_STATUS_LABELS[o.paymentStatus || ''], hasDraft: o.draftItems != null && (o.draftItems || []).length > 0,
-        confirmedAtText: Time.fmt(o.confirmedAt)
+        confirmedAtText: Time.fmt(o.confirmedAt), missingWeights: missing[o.id] || 0
       };
     }).sort(function (a, b) { return String(a.customerName).localeCompare(String(b.customerName), 'he'); });
   }
@@ -443,7 +444,20 @@ var Orders = (function () {
         cartonTypeName: Catalog.isUnit(p) ? (p.unitLabel || 'יחידה') : (cat.cts[p.saleCartonTypeId] || {}).name };
     });
     v.stations = Sales.stations(sale.id);
-    v.cartons = Weights.cartons(o.id);
+    var admins = {};
+    v.cartons = Weights.cartons(o.id).map(function (x) {
+      var r = Object.assign({}, x);
+      r.weightSourceLabel = x.unit ? 'מחיר קבוע' : (WEIGHT_SOURCE_LABELS[x.weightSource] || (x.weightKg != null ? 'הוזן ע"י הלקוח' : ''));
+      r.missing = !!o.weightsStatus && o.status === 'CONFIRMED' && Weights.isMissing(x);
+      if (x.weightSource === 'ADMIN') {
+        if (!(x.weightBy in admins)) { var a = Db.get('Customers', x.weightBy); admins[x.weightBy] = a ? a.name : ''; }
+        r.weightByName = admins[x.weightBy];
+        r.weightEnteredAtText = Time.fmt(x.weightEnteredAt);
+      }
+      return r;
+    });
+    v.missingWeights = v.cartons.filter(function (x) { return x.missing; }).length;
+    v.adminWeightsAfterLock = Payments.linkMode();
     v.payments = Payments.listForOrder(o.id);
     v.customerCredit = c ? Payments.creditBalance(c.id) : 0;
     v.holds = Db.where('Holds', function (h) { return h.orderId === o.id; });
