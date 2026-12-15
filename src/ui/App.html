@@ -349,6 +349,7 @@
     p = p || {};
     if (page === 'payreturn' && p.op) return go('payreturn', { op: p.op, failed: p.f === '1' });
     if (page === 'payupdate' && p.order) return go('payupdate', { orderId: p.order });
+    if (page === 'weights' && p.order) return go('weights', { orderId: p.order });
     if (page === 'sale' && p.sale) return go('sale', { saleId: p.sale });
     if (page === 'admin' && S.user && S.user.role === 'admin') return go('admin', {});
     go('home');
@@ -875,6 +876,8 @@
     var focusId = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-id');
     var html = '<div class="row space"><h1>טבלת משקלים – ' + esc(w.sale.name) + '</h1>' + chip(o.weightsStatusLabel, w.open ? 'warn' : 'ok') + '</div>';
     if (w.open && w.paused) html += '<div class="note bad" role="status"><b>' + esc(w.paused) + '</b></div>';
+    if (w.fixOpen) html += '<div class="note warn" role="status"><b>עדכון חשוב:</b> לאחר בדיקה גילינו שמשקל ברירת המחדל לחיוב של חלק מהקרטונים נקבע נמוך מדי, ועדכנו את המשקל המרבי. ' +
+      'אפשר להזין את המשקל בפועל של הקרטונים המסומנים עד <b>' + esc(w.fixUntilText) + '</b>. הסכום מחושב מחדש בכל שמירה. קרטון שלא יוזן לו משקל יחויב לפי המשקל המרבי המעודכן.</div>';
     if (w.open) {
       html += '<div class="note">יש להזין את המשקל בפועל (בק"ג) של כל קרטון. אפשר להזין בהדרגה – ההזנה נשמרת ואינה מחייבת. ' +
         'בסיום יש ללחוץ «אישור, סיימתי להזין את כל המשקלים».<br>אם לא יאושרו המשקלים עד <b>' + esc(w.sale.defaultChargeAtText) +
@@ -891,7 +894,10 @@
     html += '<div class="card"><div class="table-wrap"><table><thead><tr><th>#</th><th>מוצר</th><th>משקל מרבי</th><th>משקל בפועל</th><th class="hide-sm">מחיר</th><th>סכום</th></tr></thead><tbody>' +
       w.cartons.filter(function (c) { return !c.unit; }).map(function (c) {
         var miss = S.ctx.missing[c.id];
-        var cellW = c.locked
+        var cellW = c.fixable
+          ? '<input class="num" type="number" inputmode="decimal" step="0.001" min="0" value="' + (c.weightKg == null ? '' : c.weightKg) + '" data-ch="wsave" data-id="' + c.id + '" aria-label="משקל בפועל לקרטון ' + c.seq + '"' + (w.paused ? ' disabled' : '') + '>' +
+            '<div class="small muted">' + esc(c.weightSourceLabel) + '</div>'
+          : c.locked
           ? kg(c.finalWeightKg) + '<div class="small muted">' + esc(c.weightSourceLabel) + '</div>'
           : (w.open ? '<input class="num" type="number" inputmode="decimal" step="0.001" min="0" value="' + (c.weightKg == null ? '' : c.weightKg) + '" data-ch="wsave" data-id="' + c.id + '" aria-label="משקל בפועל לקרטון ' + c.seq + '"' + (w.paused ? ' disabled' : '') + '>' : kg(c.weightKg));
         return '<tr class="' + (miss ? 'hl' : '') + '"><td>' + c.seq + '</td><td>' + esc(c.productName) + '<div class="small muted">' + esc(c.cartonTypeName) + '</div></td>' +
@@ -1479,6 +1485,7 @@
     var canReopen = ['SCHEDULED', 'OPEN', 'CLOSED'].indexOf(s.status) >= 0 && s.phase === 'closed';
     if (s.status === 'CLOSED') acts.push(['openWeightsNow', 'פתיחת טבלאות משקלים עכשיו', 'primary']);
     if (s.status === 'WEIGHTS_OPEN') acts.push(['complete', 'סימון המכירה כהושלמה', '']);
+    var canFix = s.status === 'WEIGHTS_OPEN' || s.status === 'COMPLETED';
     var html = '<p><a href="#" ' + navAttr('admin', { tab: 'sales' }) + '>→ כל המכירות</a></p><div class="row space"><h1>' + esc(s.name) + '</h1>' + phaseChip(s) + '</div>' +
       '<div class="card"><dl class="kv"><dt>פתיחה</dt><dd>' + esc(s.openAtText) + '</dd><dt>סגירה</dt><dd>' + esc(s.closeAtText) + (s.closedAtText ? ' (נסגרה בפועל ' + esc(s.closedAtText) + ')' : '') + '</dd>' +
       '<dt>חלוקה</dt><dd>' + esc(s.distributionAtText || '—') + '</dd><dt>דמי הזמנה</dt><dd>' + money(s.orderFee) + '</dd>' +
@@ -1493,6 +1500,7 @@
       (c.noPrepay ? '<dt>תשלום מראש</dt><dd>' + chip(c.noPrepay + ' הזמנות מאושרות בלי תשלום רשום', 'warn') + ' <span class="small muted">כדאי להשוות לנדרים פלוס ולסמן «שולם» לפני פתיחת המשקלים.</span></dd>' : '') +
       '<dt>דוח המכירה</dt><dd>' + (s.reportUrl ? '<a href="' + esc(s.reportUrl) + '" target="_blank" rel="noopener">פתיחה ב-Google Sheets</a> · ' : '') + 'עודכן ' + esc(s.reportBuiltAtText || '—') + '</dd></dl>' +
       '<div class="row" style="margin-top:12px">' + (canReopen ? '<button class="btn primary" data-a="reopenSale">הארכת ההזמנות…</button>' : '') +
+      (canFix ? '<button class="btn" data-a="weightFix">תיקון משקל מרבי…</button>' : '') +
       acts.map(function (a) { return '<button class="btn ' + a[2] + '" data-a="saleAction" data-op="' + a[0] + '">' + esc(a[1]) + '</button>'; }).join('') +
       '<button class="btn" data-a="rebuildReport">עדכון הדוח</button><button class="btn" data-a="downloadXlsx">הורדת Excel</button>' +
       (payByLink() ? '<button class="btn" data-a="importPayments">ייבוא תשלומים מנדרים…</button>' : '') + '</div></div>' +
@@ -1679,6 +1687,7 @@
   SALE_TAB.cartons = function () {
     var v = S.ctx.v;
     sb('<p class="note small">המשקל המרבי לכל סוג קרטון משמש לחישוב תפיסת המסגרת ומוצג ללקוח. ' + (v.canEditMaxWeight ? 'ניתן לשנות עד פתיחת המכירה. השינוי חל רק על מכירה זו והמכירות שיועתקו ממנה.' : '<b>המכירה נפתחה – המשקל המרבי נעול.</b>') + '</p>' +
+      (['WEIGHTS_OPEN', 'COMPLETED'].indexOf(v.sale.status) >= 0 ? '<p class="note small">המשקל המרבי נקבע נמוך מדי? <button class="btn small" data-a="weightFix">תיקון משקל מרבי לפי מוצר…</button> – עם תצוגה מקדימה לפני ביצוע ומייל ללקוחות. מי שילם את ההפרש – בלשונית «תשלומים».</p>' : '') +
       (v.canEditMaxWeight ? '<p><button class="btn small" data-a="editSaleCT">סוג קרטון חדש</button></p>' : '') +
       '<div class="card table-wrap lst"><table><thead><tr><th>שם</th><th>משקל מרבי</th><th>משקל משוער</th><th>פעיל</th><th></th></tr></thead><tbody>' +
       v.cartonTypes.map(function (c) {
@@ -1686,6 +1695,89 @@
           '<td><button class="btn small" data-a="editSaleCT" data-id="' + c.id + '">עריכה</button></td></tr>';
       }).join('') + '</tbody></table></div>');
   };
+  /**
+   * תיקון המשקל המרבי לפי מוצר אחרי פתיחת המשקלים (admin.weightFix.*): הזנת משקלים → תצוגה מקדימה → אישור.
+   * שום דבר לא משתנה ולא נשלח עד הלחיצה על האישור, והאישור תקף רק לתצוגה המקדימה האחרונה.
+   */
+  A.weightFix = function (el) {
+    var saleId = S.ctx.v.sale.id;
+    busy(el, call('admin.weightFix.preview', { saleId: saleId })).then(function (base) {
+      var d = new Date(Date.now() + 2 * 86400000), pad = function (n) { return (n < 10 ? '0' : '') + n; };
+      var def = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T20:00';
+      openModal('<h2>תיקון משקל מרבי – ' + esc(base.saleName) + '</h2>' +
+        '<p class="small">הזינו משקל מתוקן רק למוצרים שצריך לשנות (שדה ריק = ללא שינוי). השינוי חל רק על קרטונים <b>שלא הוזן להם משקל בפועל</b>. משקל שהלקוח או המנהל כבר הזינו לא משתנה.</p>' +
+        '<div class="table-wrap" style="max-height:260px;overflow:auto"><table><thead><tr><th>מוצר</th><th>משקל מרבי נוכחי</th><th>משקל מתוקן (ק"ג)</th></tr></thead><tbody>' +
+        base.products.map(function (p) {
+          return '<tr><td>' + esc(p.name) + '</td><td>' + kg(p.currentMaxKg) + '</td><td><input class="num wf-w" type="number" step="0.001" min="0" inputmode="decimal" data-id="' + p.id + '" aria-label="משקל מתוקן ל' + esc(p.name) + '"></td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<label style="display:block;margin-top:10px">מועד יעד לעדכון משקלים בהזמנות שכבר ננעלו<input id="wf-deadline" type="datetime-local" value="' + def + '"></label>' +
+        '<p class="small muted">בהזמנות שעדיין פתוחות המועד נשאר מועד החיוב האוטומטי (' + esc(base.defaultChargeAtText || '—') + ').</p>' +
+        '<div id="wf-out"></div><div class="row" style="margin-top:14px"><button class="btn primary" id="wf-go">תצוגה מקדימה</button><button class="btn" type="button" id="wf-cancel">סגירה</button></div>');
+      var prev = null;
+      function params() {
+        var w = {};
+        Array.prototype.forEach.call(document.querySelectorAll('.wf-w'), function (i) { if (i.value !== '') w[i.getAttribute('data-id')] = i.value; });
+        return { saleId: saleId, weights: w, deadline: $('wf-deadline').value };
+      }
+      function reset() { prev = null; $('wf-go').textContent = 'תצוגה מקדימה'; $('wf-go').className = 'btn primary'; $('wf-go').disabled = false; $('wf-out').innerHTML = ''; }
+      Array.prototype.forEach.call(document.querySelectorAll('.wf-w, #wf-deadline'), function (i) { i.oninput = reset; });
+      $('wf-cancel').onclick = closeModal;
+      $('wf-go').onclick = function () {
+        var btn = this, p = params();
+        if (!prev) {
+          if (!Object.keys(p.weights).length) return toast('לא הוזן משקל מתוקן לאף מוצר', true);
+          return busy(btn, call('admin.weightFix.preview', p)).then(function (r) {
+            prev = r;
+            $('wf-out').innerHTML = weightFixReport(r, false);
+            if (!r.orders.length) { btn.textContent = 'אין מה לעדכן'; btn.disabled = true; return; }
+            if (r.needsDeadline && !r.linkMode) { btn.textContent = 'לא זמין בלי תשלום בקישור'; btn.disabled = true; return; }
+            btn.textContent = 'אישור: עדכון ' + r.totals.orders + ' הזמנות ושליחת מייל'; btn.className = 'btn danger';
+          }).catch(function () { /* הודעת השגיאה כבר הוצגה */ });
+        }
+        confirmDialogKeep('<p>לעדכן <b>' + prev.totals.cartons + '</b> קרטונים ב-<b>' + prev.totals.orders + '</b> הזמנות ולשלוח מייל ל-' + prev.totals.orders + ' לקוחות?</p>' +
+          (prev.totals.lockedOrders ? '<p>ב-' + prev.totals.lockedOrders + ' הזמנות שכבר ננעלו הסכום הסופי יעודכן מיד, ותישלח בקשה לתשלום ההפרש.</p>' : '') + '<p>אי אפשר לבטל את שליחת המיילים.</p>').then(function (yes) {
+          if (!yes) return;
+          busy(btn, call('admin.weightFix.apply', Object.assign(params(), { hash: prev.hash }))).then(function (r) {
+            $('wf-out').innerHTML = weightFixReport(r, true);
+            btn.style.display = 'none';
+            toast('המשקלים עודכנו והמיילים נכנסו לתור השליחה');
+            $('wf-cancel').onclick = function () { closeModal(); vcClear(); go('adminSale', { saleId: saleId, tab: S.ctx.tab }); };
+          }, function (e) { if (e && e.code === 'STALE') reset(); });
+        });
+      };
+    });
+  };
+  /** אישור בתוך חלון פתוח: שאלה קטנה מעל התצוגה המקדימה, בלי לסגור אותה. */
+  function confirmDialogKeep(bodyHtml) {
+    return new Promise(function (resolve) {
+      var box = document.createElement('div');
+      box.className = 'note bad'; box.style.marginTop = '12px';
+      box.innerHTML = bodyHtml + '<div class="row"><button class="btn danger" type="button">כן, לבצע ולשלוח</button><button class="btn" type="button">חזרה</button></div>';
+      $('wf-out').appendChild(box);
+      var b = box.querySelectorAll('button');
+      b[0].focus();
+      b[0].onclick = function () { box.remove(); resolve(true); };
+      b[1].onclick = function () { box.remove(); resolve(false); };
+    });
+  }
+  function weightFixReport(r, done) {
+    var t = r.totals;
+    if (!r.orders.length) return '<p class="note">אין קרטונים לעדכון: לכל הקרטונים של המוצרים שנבחרו כבר הוזן משקל, או שהמשקל המרבי כבר זהה.</p>';
+    return '<h3>' + (done ? 'בוצע' : 'תצוגה מקדימה – עדיין לא שונה דבר') + '</h3>' +
+      (done ? '<p class="note small">מעקב אחרי מי שילם את ההפרש: לשונית «תשלומים» במכירה.</p>' : '') +
+      '<p><b>' + t.orders + '</b> הזמנות (' + t.openOrders + ' פתוחות, ' + t.lockedOrders + ' שכבר ננעלו) · <b>' + t.cartons + '</b> קרטונים · תוספת חיוב צפויה: <b>' + money(t.extra) + '</b></p>' +
+      '<ul class="small">' + r.products.filter(function (p) { return p.newMaxKg != null; }).map(function (p) {
+        return '<li>' + esc(p.name) + ': ' + kg(p.currentMaxKg) + ' ← ' + kg(p.newMaxKg) + ' · ' + p.openCartons + ' קרטונים בהזמנות פתוחות, ' + p.lockedCartons + ' בהזמנות שננעלו</li>';
+      }).join('') + '</ul>' +
+      (t.lockedOrders ? '<p class="small">בהזמנות שננעלו: הלקוחות יוכלו להזין משקל בפועל עד <b>' + esc(r.deadlineText || '—') + '</b>.</p>' : '') +
+      (t.openOrders ? '<p class="small">בהזמנות פתוחות: אם לא יוזן משקל עד ' + esc(r.defaultChargeAtText || 'מועד החיוב') + ', החיוב יהיה לפי המשקל החדש.</p>' : '') +
+      '<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>לקוח</th><th>הזמנה</th><th>מצב</th><th>קרטונים</th><th>תוספת</th><th>סכום סופי</th><th>יתרה לתשלום</th></tr></thead><tbody>' +
+      r.orders.map(function (o) {
+        return '<tr><td>' + esc(o.customerName) + '</td><td class="ltr">' + esc(o.orderRef) + '</td><td class="small">' + (o.locked ? chip('ננעלה', 'warn') : chip('פתוחה', '')) + ' ' + esc(o.paymentStatusLabel) + '</td>' +
+          '<td class="small">' + o.cartons.map(function (c) { return esc(c.productName) + ' #' + c.seq + ': ' + kg(c.oldKg) + ' ← ' + kg(c.newKg); }).join('<br>') + '</td>' +
+          '<td>' + money(o.extra) + (o.locked ? '' : '<div class="small muted">אם לא יוזן</div>') + '</td><td>' + (o.locked ? money(o.finalBefore) + ' ← ' + money(o.finalAfter) : '—') + '</td><td>' + (o.locked ? money(o.dueAfter) : '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
   A.editSaleCT = function (el) {
     var v = S.ctx.v, c = find(v.cartonTypes, el.getAttribute('data-id'));
     formModal({ title: c.id ? 'עריכת סוג קרטון' : 'סוג קרטון חדש', fields: [
@@ -2065,10 +2157,51 @@
   };
   SALE_TAB.payments = function () {
     sb('<div class="loading">טוען…</div>');
-    call('admin.payments.list', { saleId: S.ctx.v.sale.id }).then(function (list) {
-      S.ctx.payments = list;
-      sb(paymentsTable(list, true));
+    var saleId = S.ctx.v.sale.id;
+    Promise.all([call('admin.payments.list', { saleId: saleId }), call('admin.weightFix.report', { saleId: saleId })]).then(function (res) {
+      S.ctx.payments = res[0];
+      S.ctx.wfr = res[1];
+      if (!S.ctx.wfFilter) S.ctx.wfFilter = '';
+      sb((res[1].rows.length ? '<div id="wfr">' + weightFixPayReport(res[1], S.ctx.wfFilter) + '</div><h2>כל פעולות התשלום</h2>' : '') + paymentsTable(res[0], true));
     }).catch(fail);
+  };
+  var WFR_STATE = { PAID: ['שולם', 'ok'], UNPAID: ['לא שולם', 'bad'], WAITING_LOCK: ['ממתינה לנעילה', 'warn'], CANCELLED: ['בוטלה', ''] };
+  /** דוח «תיקון משקל מרבי – מי שילם את ההפרש» (admin.weightFix.report). */
+  function weightFixPayReport(r, filter) {
+    var t = r.totals;
+    var rows = r.rows.filter(function (x) { return !filter || x.state === filter; });
+    var btn = function (k, label, n) { return '<button class="btn small' + (filter === k ? ' primary' : '') + '" data-a="wfrFilter" data-k="' + k + '">' + label + ' (' + n + ')</button> '; };
+    return '<h2>תיקון משקל מרבי – מי שילם את ההפרש</h2>' +
+      '<p class="small">' + t.orders + ' הזמנות תוקנו · תוספת כוללת ' + money(t.extra) + ' · שולם אחרי התיקון ' + money(t.paidAfterFix) +
+      ' · יתרה פתוחה ' + money(t.due) + (t.creditEarned ? ' · זיכויים ללקוחות ' + money(t.creditEarned) : '') + '</p>' +
+      '<p>' + btn('', 'הכל', t.orders) + btn('UNPAID', 'לא שולם', t.unpaid) + btn('PAID', 'שולם', t.paid) + btn('WAITING_LOCK', 'ממתינות לנעילה', t.waitingLock) +
+      (t.cancelled ? btn('CANCELLED', 'בוטלו', t.cancelled) : '') + '<button class="btn small" data-a="wfrCsv">הורדה לאקסל</button></p>' +
+      (rows.length ? '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>הזמנה</th><th>תחנה</th><th>מצב</th><th>תוספת מהתיקון</th><th>עדכן משקל</th><th>סכום סופי</th><th>שולם אחרי התיקון</th><th>יתרה</th></tr></thead><tbody>' +
+        rows.map(function (x) {
+          var s = WFR_STATE[x.state] || ['', ''];
+          return '<tr><td><a href="#" ' + navAttr('adminOrder', { orderId: x.orderId }) + '>' + esc(x.customerName) + '</a></td><td class="ltr">' + esc(x.orderRef) + '</td><td>' + esc(x.stationName) + '</td>' +
+            '<td>' + chip(s[0], s[1]) + '<div class="small muted">' + (x.lockedAtFix ? 'ננעלה לפני התיקון' : 'פתוחה בזמן התיקון') + (x.fixOpen ? ' · אפשר לעדכן עד ' + esc(x.fixUntilText) : '') + '</div></td>' +
+            '<td>' + money(x.extra) + '</td><td>' + (x.customerUpdatedCartons ? x.customerUpdatedCartons + ' קרטונים' : '—') + '</td>' +
+            '<td>' + (x.finalAmount != null ? money(x.finalAmount) : '—') + '</td>' +
+            '<td>' + (x.payments.length ? x.payments.map(function (p) { return money(p.amount) + ' <span class="small muted">' + esc(p.atText) + ' · ' + esc(p.source) + '</span>'; }).join('<br>') : '—') +
+            (x.creditEarned ? '<div class="small">זיכוי ללקוח: ' + money(x.creditEarned) + '</div>' : '') + '</td>' +
+            '<td>' + (x.due != null ? money(x.due) : '<span class="small muted">תחושב בנעילה</span>') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="muted">אין הזמנות במצב זה.</p>');
+  }
+  A.wfrFilter = function (el) { S.ctx.wfFilter = el.getAttribute('data-k') || ''; $('wfr').innerHTML = weightFixPayReport(S.ctx.wfr, S.ctx.wfFilter); };
+  A.wfrCsv = function () {
+    var r = S.ctx.wfr, f = S.ctx.wfFilter;
+    var q = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var lines = [['לקוח', 'הזמנה', 'תחנה', 'מצב', 'ננעלה לפני התיקון', 'תוספת מהתיקון', 'קרטונים שהלקוח עדכן', 'סכום סופי', 'שולם בסה"כ', 'שולם אחרי התיקון', 'תשלום אחרון', 'אופן האישור', 'זיכוי ללקוח', 'יתרה']]
+      .concat(r.rows.filter(function (x) { return !f || x.state === f; }).map(function (x) {
+        var last = x.payments[x.payments.length - 1] || {};
+        return [x.customerName, x.orderRef, x.stationName, (WFR_STATE[x.state] || [''])[0], x.lockedAtFix ? 'כן' : 'לא', x.extra, x.customerUpdatedCartons,
+          x.finalAmount, x.paidTotal, x.paidAfterFix, last.atText || '', last.source || '', x.creditEarned, x.due];
+      }));
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + lines.map(function (l) { return l.map(q).join(','); }).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'תיקון-משקל-תשלומים-' + r.saleName.replace(/[\\/:*?"<>|]/g, '') + '.csv';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
   function paymentsTable(list, withCustomer) {
     if (!list.length) return '<p class="muted">אין פעולות תשלום</p>';

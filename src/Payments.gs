@@ -229,20 +229,24 @@ var Payments = (function () {
     return { customerId: c.id, balance: creditBalance(c.id), rows: creditRows(c.id) };
   }
   /** אחרי השקילה: אם שולם (כולל זיכוי) יותר מהסכום הסופי – ההפרש נזקף ליתרת הזיכוי. אחרת – אישור תשלום מלא. */
-  function settleLink(orderId, actor) {
+  /** silent – בלי מייל ללקוח (העדכון מוצג לו בדף, או נשלח במייל אחר). */
+  function settleLink(orderId, actor, silent) {
     var order = Db.get('Orders', orderId);
     var charged = chargedTotal(order.id);
     var over = Math.max(0, Util.money(charged + (order.creditApplied || 0) - order.finalAmount));
     // תוספת לזיכוי ביחס למה שכבר נזקף (למשל תשלום כפול שהגיע אחרי הסגירה). המזהה תלוי בסכום המצטבר → אידמפוטנטי.
     var add = Util.money(over - (order.creditEarned || 0));
     if (add > 0) addCredit(order.customerId, add, 'EARNED', order, actor,
-      (order.creditEarned > 0 ? 'תשלום עודף על הזמנה שכבר הושלמה' : 'הפרש בין המשקל המרבי למשקל בפועל'), 'cre_' + order.id + '_' + Math.round(over * 100));
+      (order.creditEarned > 0 ? 'תשלום עודף על הזמנה שכבר הושלמה' : 'הפרש בין המשקל המרבי למשקל בפועל'), 'cre_' + order.id + '_' + Math.round(over * 100) +
+      // אחרי תיקון זיכוי (המשקל עודכן הלוך-חזור) – מזהה חדש, כדי שהזיכוי יירשם שוב
+      (function (n) { return n ? '_' + n : ''; })(Db.where('Credits', function (c) { return c.orderId === order.id && c.kind === 'ADJUST'; }).length));
     var wasCharged = order.paymentStatus === 'CHARGED';
     Db.update('Orders', orderId, { paymentStatus: 'CHARGED', chargedAmount: charged, creditEarned: over, retryAllowance: 0 });
     if (wasCharged && !(add > 0)) return Db.get('Orders', orderId);
     Audit.log(actor, 'FINAL_CHARGE_COMPLETED', 'Order', orderId,
       { finalAmount: order.finalAmount, charged: charged, creditApplied: order.creditApplied || 0, creditEarned: over, saleId: order.saleId });
     var o = Db.get('Orders', orderId), sale = Sales.get(o.saleId);
+    if (silent) { Sales.markDirty(o.saleId); return o; }
     if (add > 0) Notify.creditEarned(o, sale, Util.money(charged + (o.creditApplied || 0)), add, creditBalance(o.customerId));
     else Notify.chargeReceipt(o, sale, Weights.cartons(orderId));
     Sales.markDirty(o.saleId);
@@ -280,7 +284,7 @@ var Payments = (function () {
   /** במקום חיוב: העברת ההזמנה ל«ממתין לתשלום» ושליחת קישור לתשלום ללקוח. אידמפוטנטי. opts.force – בלי עצירה לבדיקה. */
   function requestPayment(order, actor, opts) {
     var charged = chargedTotal(order.id);
-    if (!(dueOf(order) > 0)) return settleLink(order.id, actor);
+    if (!(dueOf(order) > 0)) return settleLink(order.id, actor, !!(opts && opts.silent));
     if (activeHolds(order.id).length) releaseHolds(order, null, actor, 'PAY_BY_LINK');
     if (!(opts && opts.force) && needsPaymentCheck(order)) {
       if (order.paymentStatus !== 'PAYMENT_CHECK') {
@@ -298,7 +302,7 @@ var Payments = (function () {
       Db.update('Orders', order.id, { paymentStatus: 'AWAITING_PAYMENT', chargedAmount: charged });
       var o = Db.get('Orders', order.id);
       Audit.log(actor, 'PAYMENT_REQUESTED', 'Order', order.id, { finalAmount: o.finalAmount, due: dueOf(o), saleId: o.saleId }, null, o.saleId);
-      Notify.paymentRequest(o, Sales.get(o.saleId), dueOf(o), payUrl(o), !!(opts && opts.resend));
+      if (!(opts && opts.silent)) Notify.paymentRequest(o, Sales.get(o.saleId), dueOf(o), payUrl(o), !!(opts && opts.resend));
       Sales.markDirty(o.saleId);
     }
     return Db.get('Orders', order.id);
@@ -308,7 +312,7 @@ var Payments = (function () {
    * יתרה לתשלום → בקשת תשלום על ההפרש בלבד; שולם יותר → ההפרש ליתרת הזיכוי.
    * אם כבר נזקף זיכוי גדול מהנדרש עכשיו (המשקל עלה) – הזיכוי העודף מבוטל לפני חישוב היתרה.
    */
-  function afterFinalChange(orderId, actor) {
+  function afterFinalChange(orderId, actor, opts) {
     var o = Db.get('Orders', orderId);
     if (o.paymentStatus === 'PAYMENT_CHECK') return o;    // עדיין בבדיקת התשלום מראש – הסכום המעודכן ייכנס בבדיקה
     var over = Math.max(0, Util.money(chargedTotal(o.id) + (o.creditApplied || 0) - o.finalAmount));
@@ -318,7 +322,7 @@ var Payments = (function () {
       o = Db.get('Orders', o.id);
     }
     Db.update('Orders', o.id, { payStartedAt: 0 });
-    return requestPayment(Db.get('Orders', o.id), actor, { resend: true });
+    return requestPayment(Db.get('Orders', o.id), actor, { resend: true, silent: !!(opts && opts.silent) });
   }
   /** המנהל בדק ולא נמצא תשלום מראש: שליחת בקשת התשלום (עם קישור) ללקוח. */
   function adminRequestPayment(actor, p) {

@@ -5,7 +5,7 @@
  * - ביום הרביעי: הזמנה שלא אושרה ננעלת אוטומטית – קרטון שהוזן לו משקל לפי המשקל שהוזן,
  *   קרטון ללא משקל לפי המשקל המרבי.
  */
-var WEIGHT_SOURCE_LABELS = { FIXED: 'מחיר קבוע ליחידה', CUSTOMER: 'אושר ע"י הלקוח', ENTERED_DEFAULT: 'הוזן ע"י הלקוח (נעילה אוטומטית)', MAX_DEFAULT: 'משקל מרבי (לא הוזן)', ADMIN: 'הוזן ע"י המנהל', ENTERED: 'הוזן ע"י הלקוח (אושר ע"י המנהל)' };
+var WEIGHT_SOURCE_LABELS = { FIXED: 'מחיר קבוע ליחידה', CUSTOMER: 'אושר ע"י הלקוח', ENTERED_DEFAULT: 'הוזן ע"י הלקוח (נעילה אוטומטית)', MAX_DEFAULT: 'משקל מרבי (לא הוזן)', ADMIN: 'הוזן ע"י המנהל', ENTERED: 'הוזן ע"י הלקוח (אושר ע"י המנהל)', CUSTOMER_FIX: 'עודכן ע"י הלקוח (אחרי תיקון המשקל המרבי)' };
 
 var Weights = (function () {
   function cartons(orderId) {
@@ -13,6 +13,13 @@ var Weights = (function () {
       .sort(function (a, b) { return a.seq - b.seq; });
   }
   function isOpen(order, sale) { return sale.status === 'WEIGHTS_OPEN' && order.weightsStatus === 'OPEN'; }
+  /** חלון עדכון אחרי תיקון המשקל המרבי (WeightFix): הזמנה נעולה, עד המועד שקבע המנהל. */
+  function fixOpen(order) {
+    return order.status === 'CONFIRMED' && !!order.weightsFixUntil && order.weightsFixUntil > Time.now() &&
+      (order.weightsStatus === 'FINISHED' || order.weightsStatus === 'DEFAULTED') && Payments.linkMode();
+  }
+  /** קרטון שהלקוח יכול לעדכן בחלון התיקון: ננעל לפי המשקל המרבי, או שהלקוח כבר עדכן אותו בחלון. */
+  function fixable(order, c) { return fixOpen(order) && !c.unit && !!c.lockedAt && (c.weightSource === 'MAX_DEFAULT' || c.weightSource === 'CUSTOMER_FIX'); }
   /** עדכון משקלים חסום זמנית ע"י המנהל (הלקוח לא יכול לשמור או לאשר). */
   function assertNotPaused() {
     var pz = Settings.weightsPause();
@@ -50,7 +57,7 @@ var Weights = (function () {
         weightKg: c.weightKg, finalWeightKg: c.finalWeightKg != null ? c.finalWeightKg : (byAdmin ? c.weightKg : null), weightSource: c.weightSource || '',
         weightSourceLabel: WEIGHT_SOURCE_LABELS[c.weightSource] || '', pricePerKg: price,
         amount: w != null ? Util.money(w * price) : null, maxAmount: Util.money(c.maxWeightKg * price),
-        overMax: w != null && w > c.maxWeightKg, locked: locked || byAdmin
+        overMax: w != null && w > c.maxWeightKg, locked: locked || byAdmin, fixable: fixable(order, c)
       };
     });
     var fee = Number(order.orderFee) || 0;
@@ -70,7 +77,8 @@ var Weights = (function () {
       total: list.filter(function (c) { return !c.unit; }).length,
       entered: list.filter(function (c) { return !c.unit && c.weightKg != null; }).length,
       open: isOpen(order, sale),
-      runningTotal: Util.money(est + fee)
+      runningTotal: Util.money(est + fee),
+      fixOpen: fixOpen(order), fixUntilText: fixOpen(order) ? Time.fmtLong(order.weightsFixUntil) : ''
     };
   }
 
@@ -87,6 +95,7 @@ var Weights = (function () {
     Util.assert(c && c.customerId === user.id && c.status !== 'REMOVED', 'NOT_FOUND', 'הקרטון לא נמצא');
     var order = Db.get('Orders', c.orderId);
     var sale = Sales.getOrThrow(order.saleId);
+    if (!isOpen(order, sale) && fixable(order, c)) return fixSave(user, order, sale, c, p);
     Util.assert(isOpen(order, sale), 'WINDOW_CLOSED', 'עדכון המשקלים להזמנה זו סגור');
     Util.assert(!c.lockedAt, 'LOCKED', 'משקל הקרטון כבר אושר');
     Util.assert(c.weightSource !== 'ADMIN', 'LOCKED', 'המשקל של קרטון זה הוזן על ידי המנהל ואי אפשר לשנות אותו');
@@ -101,6 +110,37 @@ var Weights = (function () {
     Db.update('OrderCartons', c.id, { weightKg: w, weightEnteredAt: Time.now() });
     Db.insert('WeightUpdates', { cartonId: c.id, orderId: order.id, customerId: user.id, weightKg: w, kind: 'ENTER', actorId: user.id, ts: Time.now() });
     return view(Db.get('Orders', order.id), sale);
+  }
+
+  /**
+   * עדכון משקל בפועל אחרי תיקון המשקל המרבי (הזמנה נעולה, בחלון שקבע המנהל).
+   * כל שמירה מחשבת מחדש את הסכום הסופי; התשלום ממשיך כרגיל (יתרה → קישור לתשלום בדף; עודף → זיכוי), בלי מייל על כל שמירה.
+   * מחיקת המשקל מחזירה את הקרטון למשקל המרבי (המתוקן).
+   */
+  function fixSave(user, order, sale, c, p) {
+    assertNotPaused();
+    var w = (p.weightKg === '' || p.weightKg === null || p.weightKg === undefined) ? null : Number(p.weightKg);
+    if (w !== null) {
+      Util.assert(isFinite(w) && w > 0, 'VALIDATION', 'יש להזין משקל חיובי בק"ג');
+      Util.assert(w <= Math.max(c.maxWeightKg * 3, 100), 'VALIDATION', 'המשקל שהוזן חריג מאוד – נא לבדוק');
+      w = Util.kg(w);
+    }
+    var fw = w === null ? c.maxWeightKg : w, now = Time.now();
+    var before = order.finalAmount;
+    Db.update('OrderCartons', c.id, { weightKg: w, weightEnteredAt: now, finalWeightKg: fw, finalAmount: Util.money(fw * (c.pricePerKg || 0)),
+      weightSource: w === null ? 'MAX_DEFAULT' : 'CUSTOMER_FIX' });
+    Db.insert('WeightUpdates', { cartonId: c.id, orderId: order.id, customerId: user.id, weightKg: w, kind: 'FIX_ENTER', actorId: user.id, ts: now });
+    var sum = Util.sum(cartons(order.id), function (x) { return Number(x.finalAmount) || 0; });
+    Db.update('Orders', order.id, { finalAmount: Util.money(sum + (Number(order.orderFee) || 0)) });
+    var actor = { id: user.id, role: user.role };
+    Payments.afterFinalChange(order.id, actor, { silent: true });
+    var o = Db.get('Orders', order.id);
+    Audit.log(actor, 'WEIGHT_FIX_CUSTOMER_ENTER', 'Order', order.id, {
+      saleId: sale.id, cartonId: c.id, productName: c.productName, seq: c.seq, weightKg: w, maxWeightKg: c.maxWeightKg,
+      finalBefore: before, finalAfter: o.finalAmount, due: Payments.dueOf(o), paymentStatus: o.paymentStatus, creditEarned: o.creditEarned || 0
+    }, null, sale.id);
+    Sales.markDirty(sale.id);
+    return view(o, sale);
   }
 
   function finish(user, p) {

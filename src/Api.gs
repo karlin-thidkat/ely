@@ -113,6 +113,9 @@ var Api = (function () {
   route('admin.payments.list', 'admin', false, function (ctx, p) { return Payments.listForSale(p.saleId); });
   route('admin.payments.refund', 'admin', true, function (ctx, p) { return Payments.refund(ctx.actor, p); });
   route('admin.weights.save', 'admin', true, function (ctx, p) { return Weights.adminSave(ctx.actor, p); });
+  route('admin.weightFix.preview', 'admin', false, function (ctx, p) { return WeightFix.preview(ctx.actor, p); });
+  route('admin.weightFix.apply', 'admin', true, function (ctx, p) { return WeightFix.apply(ctx.actor, p); });
+  route('admin.weightFix.report', 'admin', false, function (ctx, p) { return WeightFix.report(p.saleId); });
   route('admin.payments.requestPayment', 'admin', true, function (ctx, p) { return Payments.adminRequestPayment(ctx.actor, p); });
   route('admin.payments.import', 'admin', true, function (ctx, p) { return Payments.importPayments(ctx.actor, p); });
   route('admin.payments.markPaid', 'admin', true, function (ctx, p) { return Payments.markPaid(ctx.actor, p); });

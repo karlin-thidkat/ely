@@ -182,6 +182,30 @@ var Templates = (function () {
           '<p class="small">אפשר לשלם גם מהאזור האישי באתר.</p>' + button(link('home', {}), 'לאזור האישי'))
       };
     },
+    /** תיקון המשקל המרבי: lines – [{productName, newKg}] (קרטון לכל שורה); url – קישור לתשלום ההפרש, אם יש יתרה עכשיו. */
+    weightFix: function (c, sale, order, lines, deadline, url) {
+      var by = {}, list = [];
+      lines.forEach(function (l) {
+        var k = l.productName + '|' + l.newKg;
+        if (!by[k]) { by[k] = { name: l.productName, kg: l.newKg, n: 0 }; list.push(by[k]); }
+        by[k].n++;
+      });
+      var what = list.map(function (x) { return '<li>' + e(x.name) + ' – <b>' + x.kg + ' ק"ג</b> לקרטון (' + (x.n === 1 ? 'קרטון אחד' : x.n + ' קרטונים') + ')</li>'; }).join('');
+      var biz = Settings.get('businessName') || APP.NAME;
+      return {
+        subject: 'עדכון חשוב לגבי משקל הקרטונים והחיוב',
+        html: layout('עדכון משקל הקרטונים',
+          '<p>שלום ' + e(c.name) + ',</p>' +
+          '<p>לאחר בדיקה גילינו שמשקל ברירת המחדל לחיוב של חלק מהקרטונים נקבע נמוך מדי. עדכנו את המשקל המרבי:</p><ul>' + what + '</ul>' +
+          '<p>אפשר לעדכן את המשקל בפועל של הקרטונים שלך עד <b>' + e(Time.fmtLong(deadline)) + '</b> בקישור הבא:</p>' +
+          button(link('weights', { order: order.id }), 'לעדכון המשקלים') +
+          '<p>אם לא יוזן משקל עד המועד, החיוב יחושב לפי המשקל המעודכן שלמעלה. לאחר העדכון, הסכום יחושב מחדש.</p>' +
+          (url ? '<p>אם נדרש תשלום נוסף, אפשר לשלם אותו כאן' + (Payments.dueOf(order) > 0 ? ' (כרגע: <b>' + Util.fmtMoney(Payments.dueOf(order)) + '</b>)' : '') + ':</p>' + button(url, 'לתשלום ההפרש') +
+            '<p class="small">אם תעדכנו משקל, הסכום לתשלום יתעדכן – הקישור המעודכן יופיע בטבלת המשקלים באתר.</p>'
+            : '<p>אם יידרש תשלום נוסף, קישור לתשלום ההפרש יופיע בטבלת המשקלים באתר וגם יישלח אליך.</p>') +
+          '<p>מתנצלים על הטעות ועל אי הנוחות.</p><p>בברכה,<br>' + e(biz) + '</p>')
+      };
+    },
     chargeFailed: function (c, sale, order, due, isRetry) {
       return {
         subject: 'נדרש עדכון אמצעי תשלום – ' + sale.name,
@@ -269,6 +293,10 @@ var Notify = (function () {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue('PAYMENT_REQUEST', c.email, Templates.paymentRequest(c, sale, order, Weights.cartons(order.id), due, url),
         { dedupeKey: 'payreq:' + order.id + (resend ? ':' + Math.round(due * 100) : ''), sendNow: true });
+    },
+    weightFix: function (order, sale, lines, deadline, url, key) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('WEIGHT_FIX', c.email, Templates.weightFix(c, sale, order, lines, deadline, url), { dedupeKey: 'wfix:' + order.id + ':' + key });   // דרך התור – שליחה מרוכזת, לא בתוך הבקשה
     },
     chargeFailed: function (order, sale, due, isRetry) {
       var c = customer(order.customerId); if (!c) return;
