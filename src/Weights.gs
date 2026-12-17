@@ -286,5 +286,54 @@ var Weights = (function () {
     return ids.length - done;
   }
 
-  return { adminSave: adminSave, isMissing: isMissing, missingBySale: missingBySale, missingCount: missingCount, defaultChargeAt: defaultChargeAt, cartons: cartons, view: view, get: get, save: save, finish: finish, finalize: finalize, runDefault: runDefault };
+  /**
+   * תזכורת משקלים חוזרת (המנהל, מדף המכירה): מייל לכל הזמנה מאושרת שהמשקלים בה עוד לא אושרו (weightsStatus OPEN).
+   * - remindPreview לא משנה דבר. remindSend מחייב את ה-hash של התצוגה המקדימה (STALE אם הרשימה השתנתה בינתיים).
+   * - פעם אחת ביום לכל הזמנה: מפתח המייל wrem:<הזמנה>:<יום>, כך שלחיצה כפולה לא שולחת פעמיים.
+   *   הזמנה שכבר קיבלה היום תזכורת (האוטומטית או ידנית) מוצגת ולא נשלחת שוב.
+   */
+  function remindPreview(saleId) {
+    var sale = Sales.getOrThrow(Util.str(saleId, 64)), now = Time.now(), day = Time.dayKey(now), deadline = defaultChargeAt(sale);
+    var res = { saleId: sale.id, saleName: sale.name, day: day, deadline: deadline, deadlineText: deadline ? Time.fmtLong(deadline) : '', problems: [], orders: [] };
+    if (sale.status !== 'WEIGHTS_OPEN') res.problems.push('טבלאות המשקלים של המכירה לא פתוחות');
+    if (Settings.weightsPause()) res.problems.push('עדכון המשקלים חסום כרגע בהגדרות – הלקוחות לא יכולים להזין משקלים');
+    if (!Settings.emailEnabled('WEIGHTS_REMINDER')) res.problems.push('המייל «' + EMAIL_TYPES.WEIGHTS_REMINDER + '» כבוי בהגדרות');
+    if (deadline && now >= deadline) res.problems.push('מועד החיוב האוטומטי כבר עבר');
+    var sentToday = {};
+    Db.where('EmailQueue', function (m) { return m.type === 'WEIGHTS_REMINDER' && (m.status === 'SENT' || m.status === 'PENDING'); }).forEach(function (m) {
+      var k = String(m.dedupeKey || '').split(':');
+      if (k[0] === 'wrem' && (k[2] === day || (!k[2] && m.createdAt && Time.dayKey(m.createdAt) === day))) sentToday[k[1]] = true;
+    });
+    Db.where('Orders', function (o) { return o.saleId === sale.id && o.status === 'CONFIRMED' && o.weightsStatus === 'OPEN'; }).forEach(function (o) {
+      var c = Db.get('Customers', o.customerId), list = cartons(o.id).filter(function (x) { return !x.unit; });
+      var row = { orderId: o.id, ref: Payments.orderRef(o), customerName: Auth.orderCustomerName(o), cartons: list.length,
+        entered: list.filter(function (x) { return x.weightKg != null; }).length };
+      row.state = !c || !Util.isEmail(c.email) ? 'NO_EMAIL' : sentToday[o.id] ? 'SENT_TODAY' : 'SEND';
+      res.orders.push(row);
+    });
+    res.orders.sort(function (a, b) { return a.state === b.state ? String(a.customerName).localeCompare(String(b.customerName), 'he') : a.state === 'SEND' ? -1 : b.state === 'SEND' ? 1 : 0; });
+    var send = res.orders.filter(function (r) { return r.state === 'SEND'; });
+    res.totals = { send: send.length, sentToday: res.orders.filter(function (r) { return r.state === 'SENT_TODAY'; }).length,
+      noEmail: res.orders.filter(function (r) { return r.state === 'NO_EMAIL'; }).length };
+    res.hash = Util.sha256Hex(JSON.stringify([sale.id, day, send.map(function (r) { return r.orderId; }).sort()]));
+    return res;
+  }
+  function remindSend(actor, p) {
+    var res = remindPreview(p.saleId);
+    Util.assert(!res.problems.length, 'STATE', res.problems[0]);
+    Util.assert(Util.str(p.hash, 64) && p.hash === res.hash, 'STALE', 'רשימת הנמענים השתנתה מאז התצוגה המקדימה. יש להציג אותה מחדש.');
+    Util.assert(res.totals.send > 0, 'VALIDATION', 'אין למי לשלוח תזכורת');
+    var sale = Sales.get(res.saleId), queued = 0;
+    res.orders.forEach(function (r) {
+      if (r.state !== 'SEND') return;
+      var o = Db.get('Orders', r.orderId), c = Db.get('Customers', o.customerId);
+      if (Email.enqueue('WEIGHTS_REMINDER', c.email, Templates.weightsReminder(c, sale, res.deadline), { dedupeKey: 'wrem:' + o.id + ':' + res.day })) { queued++; r.state = 'QUEUED'; }
+    });
+    Audit.log(actor, 'WEIGHTS_REMINDER_RESENT', 'Sale', sale.id, { queued: queued, sentToday: res.totals.sentToday, noEmail: res.totals.noEmail }, null, sale.id);
+    res.queued = queued;
+    return res;
+  }
+
+  return { adminSave: adminSave, isMissing: isMissing, missingBySale: missingBySale, missingCount: missingCount, defaultChargeAt: defaultChargeAt, cartons: cartons, view: view, get: get, save: save, finish: finish, finalize: finalize, runDefault: runDefault,
+    remindPreview: remindPreview, remindSend: remindSend };
 })();

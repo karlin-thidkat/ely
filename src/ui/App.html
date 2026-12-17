@@ -1501,6 +1501,7 @@
       '<dt>דוח המכירה</dt><dd>' + (s.reportUrl ? '<a href="' + esc(s.reportUrl) + '" target="_blank" rel="noopener">פתיחה ב-Google Sheets</a> · ' : '') + 'עודכן ' + esc(s.reportBuiltAtText || '—') + '</dd></dl>' +
       '<div class="row" style="margin-top:12px">' + (canReopen ? '<button class="btn primary" data-a="reopenSale">הארכת ההזמנות…</button>' : '') +
       (canFix ? '<button class="btn" data-a="weightFix">תיקון משקל מרבי…</button>' : '') +
+      (s.status === 'WEIGHTS_OPEN' ? '<button class="btn" data-a="remindWeights">תזכורת משקלים חוזרת…</button>' : '') +
       acts.map(function (a) { return '<button class="btn ' + a[2] + '" data-a="saleAction" data-op="' + a[0] + '">' + esc(a[1]) + '</button>'; }).join('') +
       '<button class="btn" data-a="rebuildReport">עדכון הדוח</button><button class="btn" data-a="downloadXlsx">הורדת Excel</button>' +
       (payByLink() ? '<button class="btn" data-a="importPayments">ייבוא תשלומים מנדרים…</button>' : '') + '</div></div>' +
@@ -1797,18 +1798,61 @@
     });
   };
   /** אישור בתוך חלון פתוח: שאלה קטנה מעל התצוגה המקדימה, בלי לסגור אותה. */
-  function confirmDialogKeep(bodyHtml) {
+  function confirmDialogKeep(bodyHtml, outId, okLabel) {
     return new Promise(function (resolve) {
       var box = document.createElement('div');
       box.className = 'note bad'; box.style.marginTop = '12px';
-      box.innerHTML = bodyHtml + '<div class="row"><button class="btn danger" type="button">כן, לבצע ולשלוח</button><button class="btn" type="button">חזרה</button></div>';
-      $('wf-out').appendChild(box);
+      box.innerHTML = bodyHtml + '<div class="row"><button class="btn danger" type="button">' + esc(okLabel || 'כן, לבצע ולשלוח') + '</button><button class="btn" type="button">חזרה</button></div>';
+      $(outId || 'wf-out').appendChild(box);
       var b = box.querySelectorAll('button');
       b[0].focus();
       b[0].onclick = function () { box.remove(); resolve(true); };
       b[1].onclick = function () { box.remove(); resolve(false); };
     });
   }
+  /** תזכורת משקלים חוזרת: תצוגה מקדימה של הנמענים, ורק אחרי אישור – שליחה (פעם אחת ביום לכל הזמנה). */
+  var REMIND_STATE = { SEND: 'תישלח', QUEUED: 'נכנסה לתור השליחה', SENT_TODAY: 'כבר קיבל תזכורת היום – לא תישלח שוב', NO_EMAIL: 'אין כתובת מייל – לא תישלח' };
+  function remindReport(r, done) {
+    var t = r.totals;
+    return (r.problems.length ? '<div class="note bad">' + r.problems.map(esc).join('<br>') + '</div>' : '') +
+      '<p>' + (done ? 'נכנסו לתור השליחה <b>' + r.queued + '</b> תזכורות' : 'תישלח תזכורת ל-<b>' + t.send + '</b> לקוחות שעוד לא אישרו משקלים') +
+      (t.sentToday ? ' · ' + t.sentToday + ' כבר קיבלו תזכורת היום' : '') + (t.noEmail ? ' · <b class="bad">' + t.noEmail + ' בלי כתובת מייל</b>' : '') + '.</p>' +
+      (r.deadlineText ? '<p class="small muted">במייל כתוב שהחיוב האוטומטי יתבצע ב-' + esc(r.deadlineText) + '.</p>' : '') +
+      (r.orders.length ? '<div class="table-wrap" style="max-height:300px;overflow:auto"><table class="lst"><thead><tr><th>לקוח</th><th>הזמנה</th><th>משקלים שהוזנו</th><th>' + (done ? 'תוצאה' : 'מה יקרה') + '</th></tr></thead><tbody>' +
+        r.orders.map(function (o) {
+          return '<tr><td>' + esc(o.customerName || '') + '</td><td class="ltr">' + esc(o.ref) + '</td><td>' + o.entered + ' מתוך ' + o.cartons + '</td><td class="small">' + esc(REMIND_STATE[o.state] || o.state) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="note">אין הזמנות שממתינות לאישור משקלים.</p>');
+  }
+  A.remindWeights = function (el) {
+    var saleId = S.ctx.v.sale.id;
+    busy(el, call('admin.weights.remindPreview', { saleId: saleId })).then(function (r) {
+      openModal('<h2>תזכורת משקלים חוזרת – ' + esc(r.saleName) + '</h2>' +
+        '<p class="small">המייל «תזכורת: השלמת עדכון משקלים» יישלח לכל לקוח עם הזמנה מאושרת שעוד לא לחץ «אישור, סיימתי להזין את כל המשקלים». לקוח שכבר קיבל תזכורת היום לא יקבל אותה שוב.</p>' +
+        '<div id="rw-out"></div><div class="row" style="margin-top:14px"><button class="btn danger" id="rw-go">שליחה</button><button class="btn" type="button" id="rw-cancel">סגירה</button></div>');
+      var prev = r;
+      $('rw-cancel').onclick = closeModal;
+      function show(x, done) {
+        prev = x; $('rw-out').innerHTML = remindReport(x, done);
+        var go = $('rw-go');
+        if (done) { go.style.display = 'none'; return; }
+        go.disabled = !!x.problems.length || !x.totals.send;
+        go.textContent = x.totals.send ? 'שליחת ' + x.totals.send + ' תזכורות' : 'אין למי לשלוח';
+      }
+      show(r, false);
+      $('rw-go').onclick = function () {
+        var btn = this;
+        confirmDialogKeep('<p>לשלוח את התזכורת ל-<b>' + prev.totals.send + '</b> לקוחות? אי אפשר לבטל את שליחת המיילים.</p>', 'rw-out', 'כן, לשלוח').then(function (yes) {
+          if (!yes) return;
+          busy(btn, call('admin.weights.remindSend', { saleId: saleId, hash: prev.hash })).then(function (x) {
+            show(x, true);
+            toast('התזכורות נכנסו לתור השליחה');
+          }, function (e) {
+            if (e && e.code === 'STALE') call('admin.weights.remindPreview', { saleId: saleId }).then(function (x) { show(x, false); });
+          });
+        });
+      };
+    });
+  };
   function weightFixReport(r, done) {
     var t = r.totals;
     if (!r.orders.length) return '<p class="note">אין קרטונים לעדכון: לכל הקרטונים של המוצרים שנבחרו כבר הוזן משקל, או שהמשקל המרבי כבר זהה.</p>';
