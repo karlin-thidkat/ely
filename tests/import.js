@@ -126,6 +126,60 @@ test('a payment already recorded by the Nedarim webhook is skipped by its confir
   fails('admin.payments.import', { rows: list }, cust.pre, 'FORBIDDEN');
 });
 
+// מפענח ההדבקה מהממשק (App.html, בין הסימונים <paste-parser>) – רץ כאן כמו בדפדפן.
+const uiSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'ui', 'App.html'), 'utf8');
+const block = /\/\/ <paste-parser>[^\n]*\n([\s\S]*?)\/\/ <\/paste-parser>/.exec(uiSrc);
+const parse = block && new Function(block[1] + '; return parsePaymentsPaste;')();
+const T = (cells) => cells.join('\t');
+const HDR = T(['תאריך', 'תורם', 'ת"ז', 'כתובת', 'טלפון', 'מייל', 'קטגוריה', 'עבור', 'תשלומים', '4 ספרות', 'מותג', 'חברה סולקת', 'שם מסוף', 'מספר מסוף', 'סכום', 'מטבע', 'מספר אישור', 'סטטוס', 'מספר עסקה']);
+const tx = (payer, avour, amount, conf, status) => T(['15/12/2026 10:00', payer, '', '', '', '', 'מכירת עופות', avour, '1', '0000', 'ויזה', 'קארדקום', '', '', amount, '₪', conf, status, '900' + conf]);
+
+test('paste parser: the old «תשלומים שהתקבלו» sheet still works, with and without headers', () => {
+  assert.ok(parse, 'paste-parser block found in App.html');
+  const a = parse([T(['מפתח הזמנה', 'שם המשלם', 'מספר אישור', 'סכום ששולם']), T(['ABCD1234', 'משלם', '0017', '₪415.00']), ''].join('\r\n'));
+  assert.deepStrictEqual(J(a), [{ line: 2, ref: 'ABCD1234', payer: 'משלם', confirmation: '0017', amount: '₪415.00' }]);
+  const b = parse(T(['ABCD1234', 'משלם', '0017', '415']));
+  assert.strictEqual(b.length, 1); assert.strictEqual(b[0].ref, 'ABCD1234');
+  assert.deepStrictEqual(parse('  \n\t\n'), []);
+});
+
+test('paste parser: the Nedarim transactions report (title and total rows above the header)', () => {
+  const text = ['1/11/2026 - 16/12/2026 • תוצאות מסוננות • הופק בתאריך 16.12.2026', T(['סה"כ', '6 עסקאות', '', '1,234.00', '₪']), HDR,
+    tx('משלם א', 'הזמנה abcd1234', '1,080.50', '0012345', 'אושר'),
+    tx('"משפחת\nבדיקה"', 'קופה EF56AB78', '93.00', '0099', 'אושר'),
+    tx('משלם ג', 'הזמנה 0FC2F721', '415.00', '', 'נדחה'),
+    tx('משלם ד', 'תרומה כללית', '50.00', '0777', 'אושר')].join('\n');
+  const r = J(parse(text));
+  assert.strictEqual(r.length, 4);
+  assert.deepStrictEqual(r[0], { line: 4, ref: 'ABCD1234', payer: 'משלם א', confirmation: '0012345', amount: '1,080.50' });
+  assert.strictEqual(r[1].payer, 'משפחת בדיקה', 'a quoted multi-line cell stays in its row');
+  assert.strictEqual(r[1].line, 5); assert.ok(/קופה/.test(r[1].skip), r[1].skip);
+  assert.ok(/נדחה/.test(r[2].skip), r[2].skip);
+  assert.ok(/עבור/.test(r[3].skip), r[3].skip);
+  assert.strictEqual(r[3].line, 7, "rows are numbered as in Excel: a multi-line cell is one row");
+});
+
+test('import from the Nedarim report: records orders only, skips POS / declined / other rows with a reason', () => {
+  const text = ['תוצאות מסוננות', T(['סה"כ', '5 עסקאות']), HDR,
+    tx('משלם ד', 'הזמנה ' + ref('heavy'), '80.00', '0012345', 'אושר'),
+    tx('משלם ה', 'קופה EF56AB78', '93.00', '0099', 'אושר'),
+    tx('משלם ו', 'הזמנה ' + ref('pre'), '415.00', '0013', 'נדחה'),
+    tx('משלם ז', 'תרומה כללית', '50.00', '0777', 'אושר'),
+    tx('משלם ח', 'הזמנה ZZZZ9999', '10.00', '0555', 'אושר')].join('\n');
+  const r = imp(parse(text), true);
+  assert.strictEqual(r.recorded, 1);
+  assert.strictEqual(r.skipped, 3);
+  assert.strictEqual(r.errors, 1);
+  assert.deepStrictEqual(r.rows.map((x) => x.line), [4, 5, 6, 7, 8]);
+  assert.strictEqual(r.orders.length, 1); assert.strictEqual(r.orders[0].orderId, ord.heavy.id);
+  assert.ok(/שולם במלואו/.test(r.orders[0].result), r.orders[0].result);
+  assert.strictEqual(r.rows.find((x) => x.line === 8).result, 'הזמנה לא נמצאה');
+  const done = imp(parse(text));
+  assert.strictEqual(done.recorded, 1);
+  assert.strictEqual(order('heavy').paymentStatus, 'CHARGED');
+  assert.strictEqual(rows('Payments').filter((p) => p.transactionId === '0099' || p.transactionId === '0777').length, 0);
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

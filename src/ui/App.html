@@ -1535,21 +1535,70 @@
     });
   };
   /** הדבקה מאקסל (עמודות מופרדות בטאב). מזהה עמודות לפי הכותרות; בלי כותרות – הסדר של גיליון «תשלומים שהתקבלו». */
-  function parsePaymentsPaste(text) {
-    var cells = String(text || '').replace(/\r/g, '').split('\n').filter(function (l) { return l.trim(); })
-      .map(function (l) { return l.split('\t').map(function (c) { return c.trim(); }); });
-    if (!cells.length) return [];
-    var h = cells[0], find = function (re) { for (var i = 0; i < h.length; i++) if (re.test(h[i])) return i; return -1; };
-    var iRef = find(/^מפתח הזמנה/), iConf = find(/^מספר אישור/), iAmt = find(/^סכום ששולם/), iPayer = find(/^שם המשלם/), start = 1;
-    if (iRef < 0 || iConf < 0 || iAmt < 0) { iRef = 0; iPayer = 1; iConf = 2; iAmt = 3; start = /^[A-Z0-9]{8}$/i.test(h[0]) ? 0 : 1; }
-    return cells.slice(start).filter(function (c) { return c[iRef]; }).map(function (c) {
-      return { ref: c[iRef], confirmation: c[iConf] || '', amount: c[iAmt] || '', payer: iPayer >= 0 ? (c[iPayer] || '') : '' };
-    });
+  // <paste-parser> (נבדק ב-tests/import.js)
+  /** טקסט שהודבק מאקסל: טאב בין עמודות; תא שיש בו ירידת שורה מגיע בתוך מירכאות. מחזיר שורות של תאים, כולל שורות ריקות (כדי שמספרי השורות יתאימו). */
+  function splitPaste(text) {
+    var s = String(text || '').replace(/\r\n?/g, '\n'), out = [], row = [], cell = '';
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ch === '"' && cell === '') {
+        var j = i + 1;
+        while (j < s.length && !(s.charAt(j) === '"' && s.charAt(j + 1) !== '"')) j += s.charAt(j) === '"' ? 2 : 1;
+        var nx = s.charAt(j + 1);
+        if (j < s.length && (nx === '\t' || nx === '\n' || nx === '')) { cell = s.slice(i + 1, j).replace(/""/g, '"').replace(/\n/g, ' '); i = j; continue; }
+      }
+      if (ch === '\t') { row.push(cell.trim()); cell = ''; }
+      else if (ch === '\n') { row.push(cell.trim()); out.push(row); row = []; cell = ''; }
+      else cell += ch;
+    }
+    row.push(cell.trim()); out.push(row);
+    return out;
   }
+  /**
+   * הדבקה מאקסל. שני מבנים:
+   * 1. דוח העסקאות של נדרים פלוס: כותרת ושורת סה"כ מעל הטבלה; עמודות «עבור» (הזמנה XXXXXXXX / קופה XXXXXXXX), «תורם», «סכום», «מספר אישור», «סטטוס».
+   * 2. גיליון «תשלומים שהתקבלו»: מפתח הזמנה, שם המשלם, מספר אישור, סכום ששולם. בלי כותרות – הסדר הזה.
+   * שורת הכותרות מחופשת ב-15 השורות הראשונות. שורה שלא תירשם (קופה, לא אושרה, לא הזמנה) נשלחת עם skip כדי שתופיע בתצוגה המקדימה.
+   */
+  function parsePaymentsPaste(text) {
+    var cells = splitPaste(text), has = function (r) { return r.some(function (c) { return c; }); };
+    if (!cells.some(has)) return [];
+    var col = function (r, re) { for (var i = 0; i < r.length; i++) if (re.test(r[i])) return i; return -1; };
+    var RE = { ref: /^מפתח הזמנה/, avour: /^עבור$/, conf: /^מספר אישור/, amt: /^(סכום ששולם|סכום)$/, payer: /^(שם המשלם|תורם)/, status: /^סטטוס/ };
+    var hi = -1;
+    for (var k = 0; k < Math.min(cells.length, 15) && hi < 0; k++) {
+      var r = cells[k];
+      if (col(r, RE.conf) >= 0 && col(r, RE.amt) >= 0 && (col(r, RE.ref) >= 0 || col(r, RE.avour) >= 0)) hi = k;
+    }
+    var REF = /(הזמנה|קופה)\s*([A-Za-z0-9]{8})(?![A-Za-z0-9])/;
+    var out = [];
+    if (hi < 0) {
+      var first = cells.filter(has)[0], skipFirst = !/^[A-Z0-9]{8}$/i.test(first[0] || '');
+      cells.forEach(function (c, n) {
+        if (!has(c) || !c[0] || (skipFirst && c === first)) return;
+        out.push({ line: n + 1, ref: c[0], payer: c[1] || '', confirmation: c[2] || '', amount: c[3] || '' });
+      });
+      return out;
+    }
+    var h = cells[hi], iRef = col(h, RE.ref), iAv = col(h, RE.avour), iConf = col(h, RE.conf), iAmt = col(h, RE.amt), iPayer = col(h, RE.payer), iSt = col(h, RE.status);
+    cells.slice(hi + 1).forEach(function (c, n) {
+      if (!has(c)) return;
+      var raw = iRef >= 0 && c[iRef] ? c[iRef] : (iAv >= 0 ? c[iAv] || '' : ''), m = REF.exec(raw);
+      var row = { line: hi + n + 2, ref: m ? m[2].toUpperCase() : raw, payer: iPayer >= 0 ? c[iPayer] || '' : '', confirmation: c[iConf] || '', amount: c[iAmt] || '' };
+      if (!raw && !row.confirmation && !row.amount) return;
+      var st = iSt >= 0 ? c[iSt] || '' : '';
+      if (st && !/^אושר/.test(st)) row.skip = 'סטטוס בנדרים: ' + st + ' – לא נרשם';
+      else if (m && m[1] === 'קופה') row.skip = 'תשלום בקופה – מאשרים בלשונית «קופה»';
+      else if (!m && iRef < 0) row.skip = 'אין «הזמנה XXXXXXXX» בשדה «עבור» – לא תשלום על הזמנה';
+      out.push(row);
+    });
+    return out;
+  }
+  // </paste-parser>
   function importReport(r) {
     var bad = r.rows.filter(function (x) { return x.result !== 'נרשם' && x.result !== 'יירשם'; });
     return '<p>' + (r.dryRun ? 'יירשמו' : 'נרשמו') + ' <b>' + r.recorded + '</b> תשלומים ל-<b>' + r.orders.length + '</b> הזמנות' +
-      (r.duplicates ? ' · ' + r.duplicates + ' כבר היו רשומים (ידולגו)' : '') + (r.errors ? ' · <b class="bad">' + r.errors + ' שורות עם בעיה</b>' : '') + '.</p>' +
+      (r.duplicates ? ' · ' + r.duplicates + ' כבר היו רשומים (ידולגו)' : '') + (r.skipped ? ' · ' + r.skipped + ' שורות דולגו (קופה, עסקה שלא אושרה, לא תשלום על הזמנה)' : '') + (r.errors ? ' · <b class="bad">' + r.errors + ' שורות עם בעיה</b>' : '') + '.</p>' +
       (r.orders.length ? '<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>הזמנה</th><th>לקוח</th><th>שולם</th><th>' + (r.dryRun ? 'מה יקרה' : 'תוצאה') + '</th></tr></thead><tbody>' +
         r.orders.map(function (o) { return '<tr><td class="ltr">' + esc(o.ref) + '</td><td>' + esc(o.customerName || '') + '</td><td>' + money(o.paid) + '</td><td class="small">' + esc(o.result) + '</td></tr>'; }).join('') +
         '</tbody></table></div>' : '') +
@@ -1559,7 +1608,7 @@
   }
   A.importPayments = function () {
     var saleId = S.ctx.v.sale.id;
-    openModal('<h2>ייבוא תשלומים מנדרים פלוס</h2><p class="small">פתחו את האקסל, בגיליון <b>«תשלומים שהתקבלו»</b> סמנו את כל הטבלה <b>כולל שורת הכותרות</b> (מפתח הזמנה, שם המשלם, מספר אישור, סכום ששולם…), העתיקו והדביקו כאן.</p>' +
+    openModal('<h2>ייבוא תשלומים מנדרים פלוס</h2><p class="small">פתחו את <b>דוח העסקאות</b> שהורדתם מנדרים פלוס (או את הגיליון «תשלומים שהתקבלו»), סמנו את כל הטבלה <b>כולל שורת הכותרות</b> (תאריך, תורם, עבור, סכום, מספר אישור, סטטוס…), העתיקו והדביקו כאן. שורות הכותרת והסה״כ שמעל הטבלה לא מפריעות.</p>' +
       '<textarea id="imp-text" rows="8" style="width:100%" dir="ltr" placeholder="הדביקו כאן"></textarea>' +
       '<p class="note small">קודם תוצג תצוגה מקדימה – שום דבר לא נרשם עד האישור. תשלום שמספר האישור שלו כבר רשום ידולג, כך שאפשר לייבא שוב את אותה רשימה.</p>' +
       '<div id="imp-out"></div><div class="row" style="margin-top:14px"><button class="btn primary" id="imp-go">תצוגה מקדימה</button><button class="btn" type="button" id="imp-cancel">סגירה</button></div>');

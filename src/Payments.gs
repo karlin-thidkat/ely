@@ -352,13 +352,15 @@ var Payments = (function () {
     var dry = p.dryRun === true || p.dryRun === 'true';
     var refs = {};
     Db.all('Orders').forEach(function (o) { refs[orderRef(o)] = o; });
-    var out = { dryRun: dry, rows: [], recorded: 0, duplicates: 0, errors: 0, orders: [] };
+    var out = { dryRun: dry, rows: [], recorded: 0, duplicates: 0, skipped: 0, errors: 0, orders: [] };
     var touched = {}, seen = {};
     list.forEach(function (r, i) {
-      var ref = String(r.ref || '').trim().toUpperCase();
+      var ref = String(r.ref || '').trim().slice(0, 60).toUpperCase();
       var conf = String(r.confirmation == null ? '' : r.confirmation).trim().replace(/\.0+$/, '');
       var amt = Util.money(Number(String(r.amount == null ? '' : r.amount).replace(/[^0-9.\-]/g, '')));
-      var row = { line: i + 1, ref: ref, amount: amt, confirmation: conf };
+      var row = { line: Number(r.line) >= 1 ? Math.floor(Number(r.line)) : i + 1, ref: ref, amount: amt, confirmation: conf };
+      // שורה שהדפדפן סימן שלא נרשמת (תשלום קופה, עסקה שלא אושרה, לא תשלום על הזמנה) – מוצגת עם הסיבה בלבד.
+      if (r.skip) { row.result = Util.str(r.skip, 120); out.skipped++; out.rows.push(row); return; }
       var order = refs[ref];
       if (order) { row.customerName = Auth.orderCustomerName(order); row.orderId = order.id; }
       if (!order) row.result = 'הזמנה לא נמצאה';
@@ -409,7 +411,7 @@ var Payments = (function () {
       out.orders.push(info);
       if (!dry) Sales.markDirty(o.saleId);
     });
-    if (!dry) Audit.log(actor, 'PAYMENTS_IMPORT', 'Payments', '', { recorded: out.recorded, duplicates: out.duplicates, errors: out.errors });
+    if (!dry) Audit.log(actor, 'PAYMENTS_IMPORT', 'Payments', '', { recorded: out.recorded, duplicates: out.duplicates, skipped: out.skipped, errors: out.errors });
     return out;
   }
   /** המנהל מסמן שהתקבל תשלום בנדרים פלוס (מלא או חלקי). */
