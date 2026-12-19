@@ -80,6 +80,29 @@ var Templates = (function () {
           button(link('home', {}), 'לאזור האישי'))
       };
     },
+    /**
+     * תיקון להודעת זיכוי שנשלחה בטעות (התשלום נרשם פעמיים: סימון ידני + ייבוא).
+     * x: { paid, finalAmount, credit, balance, weightBasis: ENTERED | MAX | MIXED, wrongAt }
+     */
+    creditCorrection: function (c, sale, x) {
+      var basis = x.weightBasis === 'MAX' ? 'לפי המשקל המרבי (המשקל לא עודכן עד נעילת ההזמנה)'
+        : x.weightBasis === 'MIXED' ? 'לפי המשקל שעדכנת, ולקרטונים שלא עודכנו – לפי המשקל המרבי'
+          : 'לפי המשקל שעדכנת';
+      return {
+        subject: 'תיקון: לא נגבה ממך תשלום כפול – ' + sale.name,
+        html: layout('תיקון להודעה הקודמת על הזיכוי',
+          '<p>שלום ' + e(c.name) + ',</p>' +
+          '<p>בהודעה ששלחנו לך' + (x.wrongAt ? ' ב-' + e(Time.fmt(x.wrongAt)) : '') + ' על הזמנתך במכירה "' + e(sale.name) + '" נראה כאילו שילמת פעמיים, ולכן נכתב שם זיכוי גבוה מהנכון.</p>' +
+          '<p><b>זו הייתה טעות ברישום אצלנו: התשלום נגבה ממך פעם אחת בלבד.</b> לא נגבה ממך שום סכום נוסף.</p>' +
+          '<p>שילמת: <b>' + Util.fmtMoney(x.paid) + '</b> · המחיר ' + basis + ': <b>' + Util.fmtMoney(x.finalAmount) + '</b></p>' +
+          (x.credit > 0
+            ? '<p style="font-size:17px"><b>הזיכוי הנכון שלך: ' + Util.fmtMoney(x.credit) + '</b>, והוא ינוכה אוטומטית מההזמנה הבאה.</p>'
+            : '<p style="font-size:17px"><b>לא נשאר זיכוי מההזמנה הזו</b> – שילמת בדיוק לפי המחיר.</p>') +
+          (x.balance > x.credit + 0.009 ? '<p>יתרת הזיכוי הכוללת שלך: <b>' + Util.fmtMoney(x.balance) + '</b></p>' : '') +
+          '<p>אנחנו מתנצלים על הבלבול.</p>' +
+          button(link('home', {}), 'לאזור האישי'))
+      };
+    },
     orderConfirmed: function (c, sale, calc, isUpdate, order) {
       var prepay = Payments.prepayMode() && order;
       var due = prepay ? Payments.dueOf(order) : 0;
@@ -251,6 +274,10 @@ var Notify = (function () {
     creditEarned: function (order, sale, paid, credit, balance) {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue('CREDIT_EARNED', c.email, Templates.creditEarned(c, sale, order, paid, credit, balance), { dedupeKey: 'credit:' + order.id + ':' + Math.round((order.creditEarned || credit) * 100), sendNow: true });
+    },
+    creditCorrection: function (order, sale, x) {
+      var c = customer(order.customerId); if (!c) return null;
+      return Email.enqueue('CREDIT_CORRECTION', c.email, Templates.creditCorrection(c, sale, x), { dedupeKey: 'creditfix:' + order.id, sendNow: true });
     },
     /** מצרף שינויי מחיר רצופים להודעה אחת (המתנה של 10 דקות). */
     priceChanged: function (sale, productIds) {

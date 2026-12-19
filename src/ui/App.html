@@ -1504,7 +1504,7 @@
       (s.status === 'WEIGHTS_OPEN' ? '<button class="btn" data-a="remindWeights">תזכורת משקלים חוזרת…</button>' : '') +
       acts.map(function (a) { return '<button class="btn ' + a[2] + '" data-a="saleAction" data-op="' + a[0] + '">' + esc(a[1]) + '</button>'; }).join('') +
       '<button class="btn" data-a="rebuildReport">עדכון הדוח</button><button class="btn" data-a="downloadXlsx">הורדת Excel</button>' +
-      (payByLink() ? '<button class="btn" data-a="importPayments">ייבוא תשלומים מנדרים…</button>' : '') + '</div></div>' +
+      (payByLink() ? '<button class="btn" data-a="importPayments">ייבוא תשלומים מנדרים…</button><button class="btn" data-a="voidDupImports">ביטול תשלומים כפולים מייבוא…</button>' : '') + '</div></div>' +
       tabs(SALE_TABS, S.ctx.tab, 'saleTab') + '<div id="sale-body"></div>';
     setMain(html);
     SALE_TAB[S.ctx.tab]();
@@ -1597,9 +1597,18 @@
   }
   // </paste-parser>
   function importReport(r) {
-    var bad = r.rows.filter(function (x) { return x.result !== 'נרשם' && x.result !== 'יירשם'; });
+    var bad = r.rows.filter(function (x) { return x.result !== 'נרשם' && x.result !== 'יירשם' && !x.possible; });
+    var maybe = r.rows.filter(function (x) { return x.possible; });
     return '<p>' + (r.dryRun ? 'יירשמו' : 'נרשמו') + ' <b>' + r.recorded + '</b> תשלומים ל-<b>' + r.orders.length + '</b> הזמנות' +
-      (r.duplicates ? ' · ' + r.duplicates + ' כבר היו רשומים (ידולגו)' : '') + (r.skipped ? ' · ' + r.skipped + ' שורות דולגו (קופה, עסקה שלא אושרה, לא תשלום על הזמנה)' : '') + (r.errors ? ' · <b class="bad">' + r.errors + ' שורות עם בעיה</b>' : '') + '.</p>' +
+      (r.duplicates ? ' · ' + r.duplicates + ' כבר היו רשומים (ידולגו)' : '') + (r.possible ? ' · <b class="bad">' + r.possible + ' ייתכן שכבר רשומים</b>' : '') + (r.skipped ? ' · ' + r.skipped + ' שורות דולגו (קופה, עסקה שלא אושרה, לא תשלום על הזמנה)' : '') + (r.errors ? ' · <b class="bad">' + r.errors + ' שורות עם בעיה</b>' : '') + '.</p>' +
+      (maybe.length ? '<div class="note bad"><h3>ייתכן שכבר רשום – לא יירשם בלי אישור</h3><p class="small">בהזמנות האלה כבר יש תשלום שסומן ידנית <b>בלי מספר אישור</b>, ואין דרך לדעת אם זה אותו תשלום. בדקו בנדרים פלוס' +
+        (r.dryRun ? ', וסמנו רק שורה שהיא בוודאות תשלום נוסף.' : '. השורות לא נרשמו.') + '</p><ul class="small" style="list-style:none;padding:0">' +
+        maybe.map(function (x) {
+          var m = (x.manual || []).map(function (y) { return money(y.amount) + ' ב-' + esc(y.createdAtText) + (y.reference ? ' (אסמכתה ' + esc(y.reference) + ')' : ''); }).join('; ');
+          return '<li style="margin:6px 0">' + (r.dryRun ? '<label><input type="checkbox" class="imp-force" value="' + esc(x.confirmation) + '"> ' : '') +
+            'שורה ' + x.line + ': ' + esc(x.ref) + (x.customerName ? ' (' + esc(x.customerName) + ')' : '') + ' ' + money(x.amount) + ', אישור <span class="ltr">' + esc(x.confirmation) + '</span>' +
+            ' – כבר סומן ידנית: ' + m + (r.dryRun ? ' – <b>לרשום בכל זאת</b></label>' : '') + '</li>';
+        }).join('') + '</ul></div>' : '') +
       (r.orders.length ? '<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>הזמנה</th><th>לקוח</th><th>שולם</th><th>' + (r.dryRun ? 'מה יקרה' : 'תוצאה') + '</th></tr></thead><tbody>' +
         r.orders.map(function (o) { return '<tr><td class="ltr">' + esc(o.ref) + '</td><td>' + esc(o.customerName || '') + '</td><td>' + money(o.paid) + '</td><td class="small">' + esc(o.result) + '</td></tr>'; }).join('') +
         '</tbody></table></div>' : '') +
@@ -1616,16 +1625,96 @@
     $('imp-cancel').onclick = closeModal;
     var rows = null;
     $('imp-text').oninput = function () { rows = null; $('imp-go').textContent = 'תצוגה מקדימה'; $('imp-out').innerHTML = ''; };
+    var forced = function () {
+      return Array.prototype.filter.call(document.querySelectorAll('.imp-force'), function (i) { return i.checked; }).map(function (i) { return i.value; });
+    };
     $('imp-go').onclick = function () {
       var btn = this, dry = !rows;
       if (dry) rows = parsePaymentsPaste($('imp-text').value);
       if (!rows.length) { rows = null; return toast('לא נמצאו שורות – יש להדביק את הטבלה כולל הכותרות', true); }
-      busy(btn, call('admin.payments.import', { rows: rows, dryRun: dry })).then(function (r) {
+      busy(btn, call('admin.payments.import', { rows: rows, dryRun: dry, force: dry ? [] : forced() })).then(function (r) {
         $('imp-out').innerHTML = importReport(r);
-        if (dry) { btn.textContent = r.recorded ? 'רישום ' + r.recorded + ' התשלומים' : 'אין מה לרשום'; btn.disabled = !r.recorded; }
+        if (dry) {
+          var label = function () {
+            var n = r.recorded + forced().length;
+            btn.textContent = n ? 'רישום ' + n + ' התשלומים' : 'אין מה לרשום'; btn.disabled = !n;
+          };
+          label();
+          Array.prototype.forEach.call(document.querySelectorAll('.imp-force'), function (i) { i.onchange = label; });
+        }
         else { rows = null; btn.style.display = 'none'; toast('התשלומים נרשמו'); $('imp-cancel').onclick = function () { closeModal(); go('adminSale', { saleId: saleId, tab: S.ctx.tab }); }; }
       }).catch(function () { rows = null; });
     };
+  };
+  /**
+   * ביטול תשלומים שנרשמו פעמיים: סימון ידני + ייבוא מהקובץ באותו סכום (admin.payments.voidDupImports).
+   * תצוגה מקדימה → בחירת הזמנות → אישור. האישור תקף רק לתצוגה המקדימה האחרונה (hash).
+   */
+  function dupPairsHtml(x) {
+    return x.pairs.map(function (pr) {
+      return '<div>סומן ידנית: ' + money(pr.manual.amount) + ' · ' + esc(pr.manual.createdAtText) + (pr.manual.reference ? ' · אסמכתה <span class="ltr">' + esc(pr.manual.reference) + '</span>' : '') +
+        (pr.manual.note ? ' · ' + esc(pr.manual.note) : '') + '</div><div>יובא מקובץ: ' + money(pr.imported.amount) + ' · ' + esc(pr.imported.createdAtText) +
+        ' · אישור <span class="ltr">' + esc(pr.confirmation) + '</span></div>';
+    }).join('<hr style="margin:4px 0">');
+  }
+  function dupReport(r) {
+    var done = r.dryRun === false;
+    return (r.items.length ? '<p>' + (done ? 'בוטלו' : 'יבוטלו') + ' <b>' + r.totals.payments + '</b> תשלומים מיובאים (' + money(r.totals.amount) + ') ב-<b>' + r.totals.orders + '</b> הזמנות. זיכוי שגוי ש' + (done ? 'קוזז' : 'יקוזז') + ': <b>' + money(r.totals.credit) + '</b>.</p>' +
+      '<div class="table-wrap" style="max-height:320px;overflow:auto"><table><thead><tr>' + (done ? '' : '<th><input type="checkbox" id="dup-all" checked aria-label="בחירת הכול"></th>') +
+      '<th>הזמנה</th><th>לקוח</th><th>שני התשלומים</th><th>זיכוי שיבוטל</th><th>יתרת זיכוי עכשיו</th><th>זיכוי נכון</th><th>מייל תיקון</th></tr></thead><tbody>' +
+      r.items.map(function (x) {
+        return '<tr>' + (done ? '' : '<td><input type="checkbox" class="dup-pick" value="' + esc(x.orderId) + '" data-notify="' + (x.notify ? 1 : 0) + '" checked></td>') + '<td class="ltr">' + esc(x.ref) + '</td><td>' + esc(x.customerName) +
+          '<div class="small muted ltr">' + esc(x.customerPhone || '') + '</div></td><td class="small">' + dupPairsHtml(x) + '</td><td>' + money(x.creditToReverse) + '</td><td>' + money(x.balance) + '</td>' +
+          '<td>' + money(x.newOver) + '</td><td class="small">' + (x.notify ? 'כן – קיבל מייל עם זיכוי שגוי' : '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p>' + (done ? 'לא בוטל דבר.' : 'לא נמצאו תשלומים כפולים לביטול.') + '</p>') +
+      (done ? (r.totals.emails ? '<p>נשלחו <b>' + r.totals.emails + '</b> מיילי תיקון ללקוחות (דרך תור השליחה).</p>' : '<p>לא נשלחו מיילים ללקוחות.</p>')
+        : r.sample ? '<h3>נוסח מייל התיקון (דוגמה: ' + esc(r.sample.customerName) + ')</h3><p class="small">נושא: <b>' + esc(r.sample.subject) + '</b></p>' +
+          '<iframe sandbox="" title="דוגמת מייל התיקון" style="width:100%;height:380px;border:1px solid #ddd;border-radius:6px;background:#fff" srcdoc="' + esc(r.sample.html) + '"></iframe>' +
+          '<label style="display:block;margin-top:8px"><input type="checkbox" id="dup-notify" checked> לשלוח מייל תיקון ללקוחות שקיבלו מייל עם זיכוי שגוי (כל לקוח עם הסכומים שלו)</label>' : '') +
+      (r.review.length ? '<div class="note bad" style="margin-top:12px"><h3>לבדיקה ידנית – לא יתוקנו אוטומטית (' + r.review.length + ')</h3><ul class="small">' +
+        r.review.map(function (x) {
+          return '<li style="margin:6px 0"><b>' + esc(x.customerName) + '</b> (הזמנה <span class="ltr">' + esc(x.ref) + '</span>): ' + esc(x.reason) + '<div>' + dupPairsHtml(x) + '</div></li>';
+        }).join('') + '</ul></div>' : '');
+  }
+  A.voidDupImports = function (el) {
+    var saleId = S.ctx.v.sale.id;
+    busy(el, call('admin.payments.voidDupImports', { saleId: saleId, dryRun: true })).then(function (prev) {
+      openModal('<h2>ביטול תשלומים כפולים מייבוא</h2><p class="small">הזמנות שיש בהן תשלום שסומן ידנית <b>וגם</b> תשלום שיובא מקובץ נדרים באותו סכום. ' +
+        'באישור: התשלום המיובא יסומן «בוטל», מספר האישור שלו יישמר על התשלום הידני (כדי שייבוא הבא יזהה אותו), והזיכוי השגוי יקוזז מיתרת הלקוח. ' +
+        'לקוח שקיבל מייל עם הזיכוי השגוי יכול לקבל מייל תיקון עם הזיכוי הנכון – הנוסח מופיע למטה, והשליחה רק אם מסמנים. כל פעולה נרשמת ביומן.</p><p class="small">לפני האישור כדאי לוודא בנדרים פלוס שבאמת התקבל תשלום אחד בלבד. הזמנה שבה שולמו באמת שני תשלומים – בטלו את הסימון שלה.</p>' +
+        '<div id="dup-out">' + dupReport(prev) + '</div><div class="row" style="margin-top:14px"><button class="btn danger" id="dup-go">ביטול התשלומים שנבחרו</button><button class="btn" type="button" id="dup-cancel">סגירה</button></div>');
+      $('dup-cancel').onclick = closeModal;
+      var picked = function () {
+        return Array.prototype.filter.call(document.querySelectorAll('.dup-pick'), function (i) { return i.checked; }).map(function (i) { return i.value; });
+      };
+      var label = function () {
+        var n = picked().length;
+        $('dup-go').textContent = n ? 'ביטול התשלומים ב-' + n + ' הזמנות' : 'לא נבחרה הזמנה'; $('dup-go').disabled = !n;
+      };
+      if ($('dup-all')) $('dup-all').onchange = function () {
+        var on = this.checked;
+        Array.prototype.forEach.call(document.querySelectorAll('.dup-pick'), function (i) { i.checked = on; });
+        label();
+      };
+      Array.prototype.forEach.call(document.querySelectorAll('.dup-pick'), function (i) { i.onchange = label; });
+      label();
+      $('dup-go').onclick = function () {
+        var btn = this, ids = picked();
+        if (!ids.length) return;
+        var notify = !!($('dup-notify') && $('dup-notify').checked);
+        var mails = notify ? Array.prototype.filter.call(document.querySelectorAll('.dup-pick'), function (i) { return i.checked && i.getAttribute('data-notify') === '1'; }).length : 0;
+        confirmDialogKeep('<p>לבטל את התשלומים המיובאים ב-<b>' + ids.length + '</b> הזמנות ולקזז את הזיכוי השגוי?</p>' +
+          (mails ? '<p>יישלחו <b>' + mails + '</b> מיילי תיקון ללקוחות. אי אפשר לבטל את שליחת המיילים.</p>' : '<p>לא יישלחו מיילים ללקוחות.</p>'), 'dup-out', 'כן, לבטל').then(function (yes) {
+          if (!yes) return;
+          busy(btn, call('admin.payments.voidDupImports', { saleId: saleId, hash: prev.hash, orderIds: ids, notify: notify })).then(function (r) {
+            $('dup-out').innerHTML = dupReport(r);
+            btn.style.display = 'none';
+            toast('התשלומים הכפולים בוטלו');
+            $('dup-cancel').onclick = function () { closeModal(); go('adminSale', { saleId: saleId, tab: S.ctx.tab }); };
+          }, function (e) { if (e && e.code === 'STALE') { closeModal(); toast('הנתונים השתנו – פתחו שוב את הכלי לתצוגה מקדימה חדשה', true); } });
+        });
+      };
+    });
   };
   A.rebuildReport = function (el) { busy(el, call('admin.report.rebuild', { saleId: S.ctx.v.sale.id })).then(function () { toast('הדוח עודכן'); go('adminSale', { saleId: S.ctx.v.sale.id, tab: S.ctx.tab }); }); };
   /** הורדת קובץ שהשרת החזיר כ-base64 ({ filename, mime, base64 }). */
@@ -2394,9 +2483,9 @@
   };
   A.markPaid = function () {
     var o = S.ctx.o;
-    formModal({ title: 'סימון תשלום שהתקבל', submit: 'סימון כשולם', note: 'יש לסמן רק תשלום שמופיע בממשק נדרים פלוס. הפעולה מתועדת ביומן.' + (o.finalAmount != null && prepay() ? ' אם הלקוח שילם מראש לפי המשקל המרבי – רשמו את הסכום ששולם בפועל (גם אם הוא גבוה מהיתרה); ההפרש יישמר ללקוח כזיכוי.' : ''), fields: [
+    formModal({ title: 'סימון תשלום שהתקבל', submit: 'סימון כשולם', note: 'יש לסמן רק תשלום שמופיע בממשק נדרים פלוס. הפעולה מתועדת ביומן. <b>מומלץ מאוד להזין את מספר האישור</b> – כך ייבוא מהקובץ של נדרים יזהה את התשלום ולא ירשום אותו פעם שנייה.' + (o.finalAmount != null && prepay() ? ' אם הלקוח שילם מראש לפי המשקל המרבי – רשמו את הסכום ששולם בפועל (גם אם הוא גבוה מהיתרה); ההפרש יישמר ללקוח כזיכוי.' : ''), fields: [
       { name: 'amount', label: 'סכום ששולם (₪)', type: 'number', step: '0.01', min: 0, value: o.due, required: true },
-      { name: 'reference', label: 'אסמכתה / מספר עסקה בנדרים פלוס (רשות)' },
+      { name: 'reference', label: 'מספר אישור בנדרים (מעמודת «מספר אישור» – לא מספר העסקה)' },
       { name: 'note', label: 'הערה (רשות)' }
     ] }, function (d) {
       d.orderId = o.id;
