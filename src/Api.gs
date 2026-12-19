@@ -30,6 +30,8 @@ var Api = (function () {
       env: Config.env(),
       payByLink: Payments.linkMode(),
       prepay: Payments.prepayMode(),
+      // תחנות החלוקה הפעילות – לבחירת תחנה קבועה בהרשמה ובפרטים האישיים
+      stations: Auth.activeStations().map(function (s) { return { id: s.id, name: s.name, address: s.address || '' }; }),
       mockPayments: (function () { try { return !Payments.linkMode() && Config.cardcomMode() === 'mock'; } catch (e) { return false; } })()
     };
   });
@@ -170,7 +172,7 @@ var Api = (function () {
         if (r.role !== 'public' && !user) throw new AppError('AUTH', 'יש להתחבר מחדש');
         if (r.role === 'admin' && user.role !== 'admin') throw new AppError('FORBIDDEN', 'אין הרשאה לפעולה זו');
         // שם מלא וטלפון חובה: בלי שניהם בפרופיל לא ניתן למלא או לאשר הזמנה
-        if (NEEDS_PROFILE[action] && !Auth.profileComplete(user)) throw new AppError('PROFILE_INCOMPLETE', 'יש להשלים פרטים אישיים (שם פרטי ומשפחה, טלפון, עיר ורחוב) לפני המשך ההזמנה');
+        if (NEEDS_PROFILE[action] && !Auth.profileComplete(user)) throw new AppError('PROFILE_INCOMPLETE', 'יש להשלים פרטים אישיים (שם הבעל, שם משפחה, טלפון, כתובת, עיר ותחנת חלוקה) לפני המשך ההזמנה');
         var ctx = { user: user, actor: user ? { id: user.id, role: user.role } : Actor.system, reqId: reqId };
         return r.fn(ctx, payload);
       };

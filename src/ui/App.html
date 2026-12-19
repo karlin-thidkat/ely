@@ -134,21 +134,39 @@
    * חלון חוסם למשתמש מחובר שחסרים לו שם מלא או טלפון (למשל כניסה ראשונה עם Google):
    * אי אפשר לסגור אותו בלי למלא (או לצאת מהחשבון).
    */
-  /** שדות הפרטים האישיים (הרשמה, פרופיל, חלון השלמת פרטים). */
+  /** שדות הפרטים האישיים (הרשמה, פרופיל, חלון השלמת פרטים): שם הבעל, שם האישה, משפחה, טלפונים, כתובת, עיר ותחנה. */
   function personFields(u, withEmail) {
     u = u || {};
     return '<div class="grid2">' +
-      fieldHtml({ name: 'firstName', label: 'שם פרטי', value: u.firstName || '', required: true, autocomplete: 'given-name' }) +
-      fieldHtml({ name: 'lastName', label: 'שם משפחה', value: u.lastName || '', required: true, autocomplete: 'family-name' }) + '</div>' +
+      fieldHtml({ name: 'firstName', label: 'שם הבעל', value: u.firstName || '', required: true, autocomplete: 'given-name' }) +
+      fieldHtml({ name: 'wifeName', label: 'שם האישה (רשות)', value: u.wifeName || '' }) + '</div>' +
+      fieldHtml({ name: 'lastName', label: 'שם משפחה', value: u.lastName || '', required: true, autocomplete: 'family-name' }) +
       (withEmail || '') +
       '<div class="grid2">' +
-      fieldHtml({ name: 'phone', label: 'טלפון', type: 'tel', value: u.phone || '', required: true, autocomplete: 'tel' }) +
-      fieldHtml({ name: 'phone2', label: 'טלפון נוסף (רשות)', type: 'tel', value: u.phone2 || '' }) + '</div>' +
+      fieldHtml({ name: 'phone', label: 'טלפון הבעל', type: 'tel', value: u.phone || '', required: true, autocomplete: 'tel' }) +
+      fieldHtml({ name: 'phone2', label: 'טלפון האישה (רשות)', type: 'tel', value: u.phone2 || '' }) + '</div>' +
       '<div class="grid2">' +
-      fieldHtml({ name: 'city', label: 'עיר', value: u.city || '', required: true, autocomplete: 'address-level2' }) +
-      fieldHtml({ name: 'street', label: 'רחוב ומספר בית', value: u.street || '', required: true, autocomplete: 'street-address' }) + '</div>';
+      fieldHtml({ name: 'street', label: 'כתובת (רחוב ומספר בית)', value: u.street || '', required: true, autocomplete: 'street-address' }) +
+      fieldHtml({ name: 'city', label: 'עיר', value: u.city || '', required: true, autocomplete: 'address-level2' }) + '</div>' +
+      stationField(u);
   }
-  function personData(d) { return { firstName: d.firstName, lastName: d.lastName, phone: d.phone, phone2: d.phone2 || '', city: d.city, street: d.street }; }
+  /** תחנת חלוקה קבועה – מתוך התחנות הפעילות. כשיש תחנה אחת בלבד היא נקבעת אוטומטית. */
+  function stationField(u) {
+    var list = appInfo().stations || [];
+    if (list.length < 2) return '';
+    var cur = u.stationId || '';
+    return '<label>תחנת חלוקה</label><select name="stationId" required>' +
+      '<option value=""' + (cur ? '' : ' selected') + '>– בחרו תחנה –</option>' +
+      list.map(function (s) {
+        return '<option value="' + esc(s.id) + '"' + (s.id === cur ? ' selected' : '') + '>' + esc(s.name + (s.address ? ' – ' + s.address : '')) + '</option>';
+      }).join('') + '</select>' +
+      '<div class="small muted">כל ההזמנות יישלחו לתחנה הזו. אפשר להחליף אותה בכל עת ב«הפרופיל שלי».</div>';
+  }
+  function personData(d) {
+    var out = { firstName: d.firstName, wifeName: d.wifeName || '', lastName: d.lastName, phone: d.phone, phone2: d.phone2 || '', city: d.city, street: d.street };
+    if (d.stationId !== undefined) out.stationId = d.stationId;
+    return out;
+  }
   function requireProfile() {
     var u = S.user;
     if (!u || S.phoneLock) return;
@@ -636,7 +654,7 @@
       S.ctx = { d: d, cart: {}, stationId: '', saveTimer: null, saving: null, dirty: false };
       var o = d.order;
       if (o && o.status !== 'CANCELLED') (o.items || []).forEach(function (i) { S.ctx.cart[i.saleProductId] = i.qty; });
-      S.ctx.stationId = (o && o.stationId) || (d.stations.length === 1 ? d.stations[0].id : '');
+      S.ctx.stationId = d.fixedStationId || (o && o.stationId) || (d.stations.length === 1 ? d.stations[0].id : '');
       renderSale();
     });
   };
@@ -662,6 +680,25 @@
     if (!o || !o.paidLock) return 0;
     var it = (o.confirmedItems || []).filter(function (i) { return i.saleProductId === id; })[0];
     return it ? it.qty : 0;
+  }
+  /** שלב התחנה בסל: תחנה קבועה מהפרופיל (תצוגה בלבד), או בחירה – ללקוח שעדיין אין לו תחנה. */
+  function stationStep(d) {
+    var profileLink = '<a href="#" ' + navAttr('profile', {}) + '>«הפרופיל שלי»</a>';
+    if (d.fixedStationId) {
+      var st = d.stations.filter(function (x) { return x.id === d.fixedStationId; })[0] || {};
+      return '<div class="opts"><div class="opt on"><span><b>' + esc(st.name || d.myStationName) + '</b>' +
+        (st.address ? '<br><span class="small muted">' + esc(st.address) + '</span>' : '') + '</span></div></div>' +
+        '<p class="small muted">התחנה נקבעה בפרטים האישיים. להחלפה: ' + profileLink + '.</p>';
+    }
+    if (d.myStationName) {
+      return '<div class="note bad" role="alert">התחנה שלך (' + esc(d.myStationName) + ') לא פעילה במכירה הזו. אפשר לבחור תחנה אחרת ב' + profileLink + ' או לפנות אלינו.</div>';
+    }
+    return (S.ctx.stationError ? '<div class="note bad" style="margin-bottom:10px" role="alert">יש לבחור תחנת חלוקה כדי לאשר את ההזמנה.</div>' : '') +
+      '<div class="opts' + (S.ctx.stationError ? ' opts-err' : '') + '">' + d.stations.map(function (st) {
+      var on = st.id === S.ctx.stationId;
+      return '<label class="opt' + (on ? ' on' : '') + '"><input type="radio" name="station" value="' + esc(st.id) + '" data-ch="station"' + (on ? ' checked' : '') + '>' +
+        '<span><b>' + esc(st.name) + '</b>' + (st.address ? '<span class="small muted">' + esc(st.address) + '</span>' : '') + '</span></label>';
+    }).join('') + '</div>';
   }
   function renderSale() {
     var d = S.ctx.d, s = d.sale, o = d.order;
@@ -700,13 +737,7 @@
     html += stepHead(1, 'בחרו את המוצרים') + groups.map(function (c) {
       return (c ? '<div class="cat">' + esc(c) + '</div>' : '') + '<div class="pgrid">' + byCat[c].map(productCard).join('') + '</div>';
     }).join('');
-    html += '<div id="station-step">' + stepHead(2, 'בחרו תחנת חלוקה') +
-      (S.ctx.stationError ? '<div class="note bad" style="margin-bottom:10px" role="alert">יש לבחור תחנת חלוקה כדי לאשר את ההזמנה.</div>' : '') +
-      '<div class="opts' + (S.ctx.stationError ? ' opts-err' : '') + '">' + d.stations.map(function (st) {
-      var on = st.id === S.ctx.stationId;
-      return '<label class="opt' + (on ? ' on' : '') + '"><input type="radio" name="station" value="' + esc(st.id) + '" data-ch="station"' + (on ? ' checked' : '') + '>' +
-        '<span><b>' + esc(st.name) + '</b>' + (st.address ? '<span class="small muted">' + esc(st.address) + '</span>' : '') + '</span></label>';
-    }).join('') + '</div></div>';
+    html += '<div id="station-step">' + stepHead(2, d.fixedStationId || d.myStationName ? 'תחנת החלוקה שלך' : 'בחרו תחנת חלוקה') + stationStep(d) + '</div>';
     var c = clientCalc();
     var avail = (d.creditBalance || 0) + (o && o.status === 'CONFIRMED' ? (o.creditApplied || 0) : 0);
     var useCredit = Math.min(avail, c.max);
@@ -1168,10 +1199,13 @@
   ADMIN.customers = function () {
     return call('admin.customers.list').then(function (list) {
       S.ctx.customers = list;
-      return '<div class="card table-wrap lst"><table><thead><tr><th>שם (משפחה פרטי)</th><th>טלפון</th><th>דוא"ל</th><th>כתובת</th><th>זיכוי</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
+      return '<div class="card table-wrap lst"><table><thead><tr><th>שם (משפחה + הבעל)</th><th>שם האישה</th><th>טלפון בעל / אישה</th><th>דוא"ל</th><th>כתובת</th><th>תחנה</th><th>זיכוי</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
         list.map(function (c) {
-          return '<tr><td>' + esc(c.displayName || c.name) + '</td><td class="ltr">' + esc(c.phone || '') + (c.phone2 ? '<br>' + esc(c.phone2) : '') + '</td><td class="ltr">' + esc(c.email) + '</td>' +
-            '<td class="small">' + (c.city || c.street ? esc([c.street, c.city].filter(Boolean).join(', ')) : (c.role === 'admin' ? '' : chip('חסרה', 'warn'))) + '</td>' +
+          var isAdm = c.role === 'admin';
+          return '<tr><td>' + esc(c.displayName || c.name) + (c.profileComplete || isAdm ? '' : ' ' + chip('פרטים חסרים', 'warn')) + '</td><td>' + esc(c.wifeName || '') + '</td>' +
+            '<td class="ltr">' + esc(c.phone || '') + (c.phone2 ? '<br>' + esc(c.phone2) : '') + '</td><td class="ltr">' + esc(c.email) + '</td>' +
+            '<td class="small">' + (c.city || c.street ? esc([c.street, c.city].filter(Boolean).join(', ')) : (isAdm ? '' : chip('חסרה', 'warn'))) + '</td>' +
+            '<td class="small">' + (c.stationName ? esc(c.stationName) : (isAdm ? '' : chip('לא נבחרה', 'warn'))) + '</td>' +
             '<td>' + (c.creditBalance ? '<b>' + money(c.creditBalance) + '</b> ' : '<span class="muted">—</span> ') + '<button class="btn small" data-a="editCredit" data-id="' + esc(c.id) + '">עדכון</button></td>' +
             '<td>' + (c.role === 'admin' ? chip('מנהל', 'warn') : 'לקוח') + '</td>' +
             '<td class="small">' + (c.hasPassword ? 'סיסמה ' : '') + (c.hasGoogle ? 'Google' : '') + '</td><td class="small">' + esc(c.createdAtText) + '</td></tr>';
@@ -2289,7 +2323,7 @@
     };
     var sections = sts.map(function (s) {
       return '<section class="st"><table class="ord"><thead>' + head(s) + '</thead><tbody>' + s.orders.map(function (o, i) {
-        return '<tr class="' + (o.missing ? 'miss' : '') + '"><td class="n">' + (i + 1) + '</td><td><b>' + esc(o.lastName) + '</b> ' + esc(o.firstName) +
+        return '<tr class="' + (o.missing ? 'miss' : '') + '"><td class="n">' + (i + 1) + '</td><td><b>' + esc(o.lastName) + '</b> ' + esc(o.firstName) + (o.wifeName ? ' <span class="small">(' + esc(o.wifeName) + ')</span>' : '') +
           (o.statusLabel ? '<div class="tag">' + esc(o.statusLabel) + '</div>' : '') + (o.payLabel && o.payState !== 'PAID' ? '<div class="tag">' + esc(o.payLabel) + '</div>' : '') + (o.missing ? '<div class="tag mk">⚠ חסר משקל ל-' + o.missing + ' קרטונים</div>' : '') + '</td>' +
           '<td class="ph"><span dir="ltr">' + esc(o.phone) + '</span>' + (o.phone2 ? '<br><span dir="ltr">' + esc(o.phone2) + '</span>' : '') + '</td>' +
           (withAddr ? '<td>' + esc([o.street, o.city].filter(Boolean).join(', ')) + '</td>' : '') +
@@ -2419,6 +2453,7 @@
     var html = '<p><a href="#" ' + navAttr('adminSale', { saleId: o.saleId, tab: 'orders' }) + '>→ הזמנות המכירה "' + esc(o.sale.name) + '"</a></p>' +
       '<div class="row space"><h1>הזמנה – ' + esc(o.customer ? o.customer.name : '') + '</h1>' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : '') + '</div>' +
       '<div class="card"><dl class="kv"><dt>לקוח</dt><dd>' + esc(o.customer.name) + ' · <span class="ltr">' + esc(o.customer.email) + '</span> · <span class="ltr">' + esc(o.customer.phone || '') + '</span></dd>' +
+      (o.customer.wifeName || o.customer.phone2 ? '<dt>האישה</dt><dd>' + esc(o.customer.wifeName || '') + (o.customer.phone2 ? ' · <span class="ltr">' + esc(o.customer.phone2) + '</span>' : '') + '</dd>' : '') +
       '<dt>אושרה</dt><dd>' + esc(o.confirmedAtText || '—') + '</dd><dt>מסגרת פעילה</dt><dd>' + money(o.holdTotal) + '</dd>' +
       '<dt>משקלים</dt><dd>' + esc(o.weightsStatusLabel) + '</dd><dt>סכום סופי</dt><dd>' + money(o.finalAmount) + ' (נגבה ' + money(o.chargedAmount) + ')</dd>' +
       '<dt>תשלום</dt><dd>' + esc(o.paymentStatusLabel) + '</dd>' + (o.hasPendingChanges ? '<dt>שינויי לקוח</dt><dd>' + chip('ממתינים לאישור הלקוח', 'warn') + '</dd>' : '') + '</dl></div>';

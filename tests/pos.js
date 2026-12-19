@@ -62,7 +62,7 @@ test('setup: a sale with two stations and orders (one weighed, one not)', () => 
   ok('admin.sales.publish', { saleId }, admin);
   setNow(at(2026, 12, 6, 8, 1)); tick();
   [['z', 'שרה', 'לוי', stA], ['a', 'דוד', 'אברהם', stA], ['b', 'משה', 'כהן', stB]].forEach(([k, first, last, st], i) => {
-    cust[k] = ok('auth.register', { firstName: first, lastName: last, city: 'ביתר', street: 'רחוב ' + i, email: k + '@example.test', password: 'Passw0rd' + i, phone: '050-000000' + i }).token;
+    cust[k] = ok('auth.register', { firstName: first, lastName: last, city: 'ביתר', street: 'רחוב ' + i, email: k + '@example.test', password: 'Passw0rd' + i, phone: '050-000000' + i, stationId: g.Db.get('SaleStations', st).stationId }).token;
     ok('shop.saveDraft', { saleId, items: [{ saleProductId: whole, qty: 2 }, { saleProductId: liver, qty: 3 }], stationId: st }, cust[k]);
     ord[k] = ok('shop.confirm', { saleId }, cust[k]).order;
   });
@@ -233,7 +233,7 @@ test('POS transactions appear in the sale report', () => {
 });
 
 test('prep report filters: order status, payment state and weights (all options)', () => {
-  const k = ok('auth.register', { firstName: 'רות', lastName: 'בן', city: 'ביתר', street: 'רחוב 9', email: 'd@example.test', password: 'Passw0rd9', phone: '050-0000019' }).token;
+  const k = ok('auth.register', { firstName: 'רות', lastName: 'בן', city: 'ביתר', street: 'רחוב 9', email: 'd@example.test', password: 'Passw0rd9', phone: '050-0000019', stationId: g.Db.get('SaleStations', stA).stationId }).token;
   const kid = rows('Customers').find((c) => c.email === 'd@example.test').id;
   g.Db.insert('Orders', { saleId, customerId: kid, customerName: 'רות בן', status: 'DRAFT', items: [], draftItems: [{ saleProductId: whole, qty: 1 }], draftStationId: stA });
   g.Db.reset();

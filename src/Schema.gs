@@ -10,7 +10,9 @@ var SCHEMA = {
   Settings: ['key', 'value:j', 'updatedAt:n', 'updatedBy'],
 
   Customers: ['id', 'email', 'name', 'phone', 'role', 'passwordHash', 'passwordSalt', 'googleSub',
-    'status', 'createdAt:n', 'updatedAt:n', 'lastLoginAt:n', 'firstName', 'lastName', 'city', 'street', 'phone2'],
+    'status', 'createdAt:n', 'updatedAt:n', 'lastLoginAt:n', 'firstName', 'lastName', 'city', 'street', 'phone2',
+    // firstName = שם הבעל, phone = טלפון הבעל, wifeName/phone2 = שם וטלפון האישה (רשות), stationId = תחנת חלוקה מהקטלוג
+    'wifeName', 'stationId'],
   Sessions: ['id', 'tokenHash', 'customerId', 'createdAt:n', 'expiresAt:n', 'revoked:b'],
   PasswordResets: ['id', 'email', 'codeHash', 'createdAt:n', 'expiresAt:n', 'attempts:n', 'used:b'],
 

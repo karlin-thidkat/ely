@@ -69,7 +69,7 @@ test('setup: a sale with two stations, cartons and a unit product', () => {
   setNow(at(2026, 12, 6, 8, 1)); tick();
   const people = [['z', 'שרה', 'לוי', stA], ['a', 'דוד', 'אברהם', stA], ['b', 'משה', 'כהן', stB]];
   people.forEach(([k, first, last, st], i) => {
-    cust[k] = ok('auth.register', { firstName: first, lastName: last, city: 'ביתר', street: 'רחוב ' + i, email: k + '@example.test', password: 'Passw0rd' + i, phone: '050-000000' + i }).token;
+    cust[k] = ok('auth.register', { firstName: first, lastName: last, city: 'ביתר', street: 'רחוב ' + i, email: k + '@example.test', password: 'Passw0rd' + i, phone: '050-000000' + i, stationId: st.stationId }).token;
     ok('shop.saveDraft', { saleId, items: [{ saleProductId: whole, qty: 2 }, { saleProductId: liver, qty: 3 }].concat(k === 'b' ? [{ saleProductId: parts, qty: 1 }] : []), stationId: st.id }, cust[k]);
     ok('shop.confirm', { saleId }, cust[k]);
   });

@@ -123,6 +123,39 @@ var Orders = (function () {
     var s = stationId ? Db.get('SaleStations', stationId) : null;
     return !!(s && s.saleId === saleId && s.active);
   }
+  /** התחנה במכירה שמתאימה לתחנה הקבועה של הלקוח (מהפרטים האישיים). null – אין ללקוח תחנה, או שהיא לא פעילה במכירה. */
+  function saleStationFor(saleId, customer) {
+    var st = Auth.stationOf(customer);
+    return st ? Db.first('SaleStations', function (s) { return s.saleId === saleId && s.stationId === st.id && s.active; }) : null;
+  }
+  /**
+   * תחנה קבועה: ללקוח שיש לו תחנה בפרטים האישיים, ההזמנה תמיד לתחנה הזו (מה שנשלח מהדפדפן לא משנה).
+   * מחזיר את מזהה התחנה במכירה, או '' ללקוח ותיק בלי תחנה (אז נשארת הבחירה בהזמנה).
+   */
+  function fixedStation(sale, customer) {
+    var st = Auth.stationOf(customer);
+    if (!st) return '';
+    var ss = saleStationFor(sale.id, customer);
+    Util.assert(ss, 'STATION_NOT_IN_SALE', 'תחנת החלוקה שלך (' + st.name + ') לא פעילה במכירה הזו. אפשר לבחור תחנה אחרת ב«הפרופיל שלי», או לפנות אלינו.');
+    return ss.id;
+  }
+  /** הלקוח החליף תחנה בפרטים האישיים: ההזמנות שלו במכירות שעדיין פתוחות עוברות לתחנה החדשה. */
+  function applyProfileStation(customer, actor) {
+    Db.where('Orders', function (o) { return o.customerId === customer.id && (o.status === 'CONFIRMED' || o.status === 'DRAFT'); }).forEach(function (o) {
+      var sale = Sales.get(o.saleId);
+      if (!sale || Sales.phase(sale) !== 'open') return;
+      var ss = saleStationFor(sale.id, customer);
+      if (!ss) return;
+      if (o.status === 'CONFIRMED') {
+        if (o.stationId === ss.id && !o.draftStationId) return;
+        Db.update('Orders', o.id, { stationId: ss.id, draftStationId: '' });
+        Audit.log(actor, 'ORDER_STATION_FROM_PROFILE', 'Order', o.id, { saleId: sale.id, before: o.stationId, after: ss.id }, null, sale.id);
+        Sales.markDirty(sale.id);
+      } else if (o.draftStationId !== ss.id) {
+        Db.update('Orders', o.id, { draftStationId: ss.id });
+      }
+    });
+  }
 
   function view(order, sale, cat) {
     cat = cat || catalog(sale.id);
@@ -157,7 +190,7 @@ var Orders = (function () {
     Util.assert(Sales.phase(sale) === 'open', 'SALE_CLOSED', 'המכירה אינה פתוחה לשינויים');
     var cat = catalog(sale.id);
     var items = normalizeItems(p.items);
-    var stationId = Util.str(p.stationId, 64);
+    var stationId = fixedStation(sale, user) || Util.str(p.stationId, 64);
     if (stationId) Util.assert(validStation(sale.id, stationId), 'VALIDATION', 'תחנת חלוקה לא תקינה');
     var order = forCustomerSale(sale.id, user.id);
     validateItems(sale, items, order && order.status === 'CONFIRMED' ? order.items : [], cat, false);
@@ -202,11 +235,12 @@ var Orders = (function () {
       Util.assert(Number(p.priceVersion) === Number(sale.priceVersion), 'PRICES_CHANGED', 'המחירים במכירה עודכנו. אנא בדקו את הסל ואשרו שוב.');
     }
     var cat = catalog(sale.id);
-    if (order.status === 'CONFIRMED' && order.draftItems == null && !order.draftStationId) {
+    var fixed = fixedStation(sale, user);
+    if (order.status === 'CONFIRMED' && order.draftItems == null && !order.draftStationId && (!fixed || fixed === order.stationId)) {
       return { status: 'CONFIRMED', unchanged: true, order: view(order, sale, cat) };
     }
     var items = normalizeItems(order.draftItems != null ? order.draftItems : order.items);
-    var stationId = order.draftStationId || order.stationId;
+    var stationId = fixed || order.draftStationId || order.stationId;
     Util.assert(items.length, 'VALIDATION', order.status === 'CONFIRMED' ? 'להסרת כל הפריטים יש להשתמש בביטול הזמנה' : 'הסל ריק');
     Util.assert(validStation(sale.id, stationId), 'VALIDATION', 'יש לבחור תחנת חלוקה');
     validateItems(sale, items, order.status === 'CONFIRMED' ? order.items : [], cat, false);
@@ -436,7 +470,7 @@ var Orders = (function () {
     var cat = catalog(sale.id);
     var c = Db.get('Customers', o.customerId);
     var v = view(o, sale, cat);
-    v.customer = c ? { id: c.id, name: Auth.displayName(c), firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), email: c.email, phone: c.phone, phone2: c.phone2 || '' } : null;
+    v.customer = c ? { id: c.id, name: Auth.displayName(c), firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), email: c.email, phone: c.phone, phone2: c.phone2 || '', wifeName: c.wifeName || '' } : null;
     v.adminNotes = o.adminNotes || '';
     v.sale = Sales.summary(sale);
     v.products = Sales.products(sale.id).map(function (p) {
@@ -505,6 +539,9 @@ var Orders = (function () {
         };
       }),
       stations: Sales.stations(sale.id).filter(function (s) { return s.active; }).map(function (s) { return { id: s.id, name: s.name, address: s.address }; }),
+      // תחנה קבועה מהפרטים האישיים: fixedStationId – התחנה במכירה; myStationName בלי fixedStationId – התחנה לא פעילה במכירה
+      fixedStationId: (function () { var ss = saleStationFor(sale.id, user); return ss ? ss.id : ''; })(),
+      myStationName: (function () { var st = Auth.stationOf(user); return st ? st.name : ''; })(),
       order: order ? view(order, sale, cat) : null,
       maxCartonsPerProduct: Number(Settings.get('maxCartonsPerProduct')) || 30,
       confirmPause: Settings.confirmPause(),
@@ -516,6 +553,6 @@ var Orders = (function () {
     paymentsSummary: paymentsSummary, catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
     saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
     adminUpdate: adminUpdate, adminCancel: adminCancel, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
-    customerHome: customerHome, customerSale: customerSale, syncCartons: syncCartons
+    customerHome: customerHome, customerSale: customerSale, syncCartons: syncCartons, applyProfileStation: applyProfileStation
   };
 })();

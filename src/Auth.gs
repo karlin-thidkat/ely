@@ -66,16 +66,29 @@ var Auth = (function () {
     return c ? displayName(c) : String((o && o.customerName) || '');
   }
   function orderCustomerPhone(o) { var c = o && o.customerId ? Db.get('Customers', o.customerId) : null; return c ? String(c.phone || '') : ''; }
-  /** פרטים חובה לפני הזמנה: שם פרטי, שם משפחה, טלפון, עיר ורחוב. */
+  // ---------- תחנת חלוקה קבועה ללקוח (מקטלוג התחנות) ----------
+  function activeStations() {
+    return Db.where('Stations', function (s) { return s.active; })
+      .sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'he'); });
+  }
+  /** התחנה של הלקוח: שנבחרה בפרטים האישיים (אם עדיין פעילה). כשיש רק תחנה פעילה אחת – היא, בלי צורך לבחור. */
+  function stationOf(c) {
+    var all = activeStations();
+    var mine = c && c.stationId ? all.filter(function (s) { return s.id === c.stationId; })[0] : null;
+    return mine || (all.length === 1 ? all[0] : null);
+  }
+  /** אין תחנות בקטלוג – אין מה לבחור; אחרת חייבת להיות ללקוח תחנה פעילה. */
+  function hasStation(c) { return !activeStations().length || !!stationOf(c); }
+  /** פרטים חובה לפני הזמנה: שם הבעל, שם משפחה, טלפון הבעל, כתובת, עיר ותחנת חלוקה. */
   function profileComplete(c) {
     return !!c && hasPhone(c) && !!firstNameOf(c) && !!lastNameOf(c) && String(c.name || '').indexOf('@') < 0 &&
-      !!String(c.city || '').trim() && !!String(c.street || '').trim();
+      !!String(c.city || '').trim() && !!String(c.street || '').trim() && hasStation(c);
   }
-  /** טלפון נוסף – רשות; אם הוזן, בבדיקה כמו הטלפון הראשי. */
+  /** טלפון האישה – רשות; אם הוזן, בבדיקה כמו הטלפון הראשי. */
   function optionalPhone(v) {
     var s = Util.str(v, 20);
     if (!s) return '';
-    Util.assert(/^\+?[0-9]{9,15}$/.test(s.replace(/[\s\-]/g, '')), 'VALIDATION', 'מספר הטלפון הנוסף לא תקין');
+    Util.assert(/^\+?[0-9]{9,15}$/.test(s.replace(/[\s\-]/g, '')), 'VALIDATION', 'מספר הטלפון של האישה לא תקין');
     return s;
   }
   /**
@@ -85,24 +98,37 @@ var Auth = (function () {
   function readName(p) {
     var first = Util.str(p.firstName, 40), last = Util.str(p.lastName, 60);
     if (!first && !last && p.name != null) { var sp = splitName(requireFullName(p.name)); first = sp.first; last = sp.last; }
-    Util.assert(first && first.indexOf('@') < 0, 'VALIDATION', 'יש להזין שם פרטי');
+    Util.assert(first && first.indexOf('@') < 0, 'VALIDATION', 'יש להזין את שם הבעל');
     Util.assert(last && last.indexOf('@') < 0, 'VALIDATION', 'יש להזין שם משפחה');
     return { firstName: first, lastName: last, name: first + ' ' + last };
   }
-  /** עיר, רחוב וטלפון נוסף – רק השדות שנשלחו (שדה שלא נשלח נשאר כמו שהוא). */
+  /** עיר, כתובת, שם וטלפון האישה ותחנה – רק השדות שנשלחו (שדה שלא נשלח נשאר כמו שהוא). */
   function readAddress(p, out) {
     if (p.city !== undefined) out.city = Util.str(p.city, 60);
     if (p.street !== undefined) out.street = Util.str(p.street, 100);
     if (p.phone2 !== undefined) out.phone2 = optionalPhone(p.phone2);
+    if (p.wifeName !== undefined) out.wifeName = Util.str(p.wifeName, 40);
+    if (p.stationId !== undefined) {
+      var sid = Util.str(p.stationId, 64);
+      Util.assert(!sid || activeStations().some(function (s) { return s.id === sid; }), 'VALIDATION', 'יש לבחור תחנת חלוקה מהרשימה');
+      out.stationId = sid;
+    }
     return out;
+  }
+  /** כשיש כמה תחנות פעילות – חובה לבחור אחת (כשיש אחת בלבד היא נקבעת אוטומטית). */
+  function requireStation(c) {
+    Util.assert(activeStations().length < 2 || (c.stationId && stationOf(c)), 'VALIDATION', 'יש לבחור תחנת חלוקה');
   }
 
   function publicUser(c) {
-    return c ? {
+    if (!c) return null;
+    var st = stationOf(c);
+    return {
       id: c.id, name: c.name, email: c.email, phone: c.phone, role: c.role, hasPassword: !!c.passwordHash, hasGoogle: !!c.googleSub,
       firstName: firstNameOf(c), lastName: lastNameOf(c), displayName: displayName(c), city: c.city || '', street: c.street || '', phone2: c.phone2 || '',
+      wifeName: c.wifeName || '', stationId: st ? st.id : '', stationName: st ? st.name : '',
       profileComplete: profileComplete(c)
-    } : null;
+    };
   }
 
   function createSession(c) {
@@ -143,10 +169,12 @@ var Auth = (function () {
     var pw = checkPasswordPolicy(p.password);
     Util.assert(!byEmail(email), 'EMAIL_EXISTS', 'לא ניתן להירשם עם כתובת זו. אם כבר יש לך חשבון – התחבר/י או שחזר/י סיסמה.');
     var salt = Util.uuid();
-    var c = Db.insert('Customers', readAddress(p, {
+    var rec = readAddress(p, {
       email: email, name: nm.name, firstName: nm.firstName, lastName: nm.lastName, phone: phone, role: roleFor(email), status: 'ACTIVE',
       passwordSalt: salt, passwordHash: hashPassword(pw, salt)
-    }));
+    });
+    if (rec.role !== 'admin') requireStation(rec);
+    var c = Db.insert('Customers', rec);
     Audit.log({ id: c.id, role: c.role }, 'CUSTOMER_REGISTERED', 'Customer', c.id, { method: 'password' });
     return { token: createSession(c), user: publicUser(Db.get('Customers', c.id)) };
   }
@@ -226,7 +254,13 @@ var Auth = (function () {
   function updateProfile(user, p) {
     var nm = readName(p);
     var phone = requirePhone(p.phone);
-    var c = Db.update('Customers', user.id, readAddress(p, { name: nm.name, firstName: nm.firstName, lastName: nm.lastName, phone: phone }));
+    var before = Db.get('Customers', user.id);
+    var patch = readAddress(p, { name: nm.name, firstName: nm.firstName, lastName: nm.lastName, phone: phone });
+    if (before.role !== 'admin') requireStation(Object.assign({}, before, patch));
+    var c = Db.update('Customers', user.id, patch);
+    // החלפת תחנה: ההזמנות במכירות שעדיין פתוחות עוברות לתחנה החדשה
+    var oldSt = stationOf(before), newSt = stationOf(c);
+    if (newSt && (!oldSt || oldSt.id !== newSt.id)) Orders.applyProfileStation(c, { id: c.id, role: c.role });
     return publicUser(c);
   }
 
@@ -316,7 +350,7 @@ var Auth = (function () {
     register: register, login: login, logout: logout, resolve: resolve, requestReset: requestReset,
     resetPassword: resetPassword, updateProfile: updateProfile, publicUser: publicUser,
     googleEnabled: googleEnabled, googleClientId: googleClientId, verifyGoogleIdToken: verifyGoogleIdToken,
-    hasPhone: hasPhone, profileComplete: profileComplete, firstNameOf: firstNameOf, lastNameOf: lastNameOf, displayName: displayName, orderCustomerName: orderCustomerName, orderCustomerPhone: orderCustomerPhone, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
+    hasPhone: hasPhone, profileComplete: profileComplete, activeStations: activeStations, stationOf: stationOf, firstNameOf: firstNameOf, lastNameOf: lastNameOf, displayName: displayName, orderCustomerName: orderCustomerName, orderCustomerPhone: orderCustomerPhone, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
     _hashPassword: hashPassword
   };
 })();
