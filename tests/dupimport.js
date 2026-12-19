@@ -17,7 +17,18 @@ function test(name, fn) {
 }
 const J = (x) => JSON.parse(JSON.stringify(x));
 const ADMIN = 'admin@example.test';
-const g = load({ props: { ENV: 'prod', CARDCOM_MODE: 'off', ADMIN_EMAILS: ADMIN, WEBAPP_URL: 'https://app.test/exec', FRONTEND_URL: 'https://shop.example.test/' } });
+const SECRET = 'test-webhook-secret';
+const crypto = require('crypto');
+const g = load({ props: { ENV: 'prod', CARDCOM_MODE: 'off', ADMIN_EMAILS: ADMIN, WEBAPP_URL: 'https://app.test/exec', FRONTEND_URL: 'https://shop.example.test/', NEDARIM_WEBHOOK_SECRET: SECRET } });
+/** עדכון עסקה חתום, כמו שנדרים פלוס שולחת (ראו tests/nedarim.js). */
+function hook(fields) {
+  const body = JSON.stringify(Object.assign({ Currency: '1', LastNum: '1234', ClientName: 'לקוח', MosadNumber: '7000000' }, fields));
+  const ts = String(Math.floor(g.Time.now() / 1000));
+  const sig = 'v1=' + crypto.createHmac('sha256', SECRET).update(ts + '.' + body).digest('hex');
+  const out = g.Web.post({ parameter: { hook: 'nedarim', nts: ts, nsig: sig, nip: '18.196.146.117', nhdr: 'content-type' }, postData: { contents: body } });
+  g.Db.reset();
+  return JSON.parse(out.getContent());
+}
 if (!CF) g.setup();
 const at = (y, m, d, h, mi) => g.Time.fromLocal(y, m, d, h, mi || 0);
 const setNow = (ms) => g.Time.setNow(ms);
@@ -51,7 +62,7 @@ console.log('Running duplicate-import tests (' + (CF ? 'Cloudflare' : 'Apps Scri
 
 test('setup: orders paid in advance, marked «paid» by hand (a, b without confirmation, c with one), then weighed', () => {
   admin = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' }).token;
-  ['a', 'b', 'c', 'd'].forEach((k, i) => {
+  ['a', 'b', 'c', 'd', 'e'].forEach((k, i) => {
     cust[k] = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח ' + k, email: k + '@example.test', password: 'Passw0rd' + i, phone: '050-000000' + i }).token;
   });
   ok('admin.settings.save', { settings: { paymentLinkUrl: 'https://nedar.im/TEST1' } }, admin);
@@ -170,6 +181,33 @@ test('after the cleanup: nothing left to void, a new import skips the row, and a
   g.Payments.afterFinalChange(ord.a.id, { id: 'admin', role: 'admin' }, { silent: true });
   assert.strictEqual(balance('a'), 40);
   assert.strictEqual(order('a').creditEarned, 40);
+});
+
+test('webhook: a payment already marked «paid» by hand (same amount, no confirmation) is not recorded twice', () => {
+  ok('admin.payments.markPaid', { orderId: ord.d.id, amount: 415 }, admin);
+  const r = hook({ TransactionId: 'T900', Confirmation: '7001', Amount: '415', Comments: 'הזמנה ' + ref('d') });
+  assert.ok(r.ok, JSON.stringify(r));
+  const p = pays('d');
+  assert.strictEqual(p.length, 1, 'still one payment');
+  assert.strictEqual(p[0].payload.confirmation, '7001', 'the confirmation number moved onto the manual payment');
+  assert.strictEqual(order('d').chargedAmount, 415);
+  assert.strictEqual(rows('Alerts').filter((a) => a.kind === 'NEDARIM_LINKED_MANUAL').length, 1);
+  hook({ TransactionId: 'T900', Confirmation: '7001', Amount: '415', Comments: 'הזמנה ' + ref('d') });
+  assert.strictEqual(pays('d').length, 1, 'a repeated update changes nothing');
+  assert.strictEqual(imp([{ ref: ref('d'), confirmation: '7001', amount: '415' }]).duplicates, 1, 'the import recognises it too');
+});
+
+test('webhook: a payment that was already imported from the file is not recorded again', () => {
+  imp([{ ref: ref('e'), confirmation: '8001', amount: '200' }]);
+  hook({ TransactionId: 'T901', Confirmation: '8001', Amount: '200', Comments: 'הזמנה ' + ref('e') });
+  assert.strictEqual(pays('e').filter((x) => x.status === 'SUCCESS').length, 1);
+  assert.strictEqual(order('e').chargedAmount, 200);
+});
+
+test('mark paid without a confirmation number is refused when the same amount already came from Nedarim', () => {
+  fails('admin.payments.markPaid', { orderId: ord.e.id, amount: 200 }, admin, 'DUPLICATE');
+  ok('admin.payments.markPaid', { orderId: ord.e.id, amount: 200, reference: '8002' }, admin);
+  assert.strictEqual(order('e').chargedAmount, 400, 'a real second payment with its own confirmation number is recorded');
 });
 
 console.log(results.join('\n'));

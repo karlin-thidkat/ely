@@ -186,6 +186,30 @@ var Payments = (function () {
       return { ok: true, matched: false };
     }
     var sys = { id: 'nedarim', role: 'system' };
+    var conf = normConf(info.confirmation);
+    // אותו תשלום כבר רשום בהזמנה (ייבוא מהקובץ או סימון ידני עם מספר האישור) – לא רושמים שוב.
+    // הבדיקה מוגבלת להזמנה ולסכום, כי מספר אישור של חברת האשראי יכול לחזור בעסקאות שונות.
+    // עדכון אוטומטי קודם לא נבדק כאן: הוא מזוהה לפי מספר העסקה בנדרים (opId), ועסקה אחרת היא תשלום נוסף אמיתי.
+    var known = conf ? Db.first('Payments', function (x) {
+      return x.orderId === order.id && CHARGE_TYPES.indexOf(x.type) >= 0 && (x.status === 'SUCCESS' || x.status === 'CREDITED') &&
+        !(x.payload && x.payload.auto) &&
+        Math.abs(x.amount - amount) < 0.005 && (String(x.transactionId || '') === conf || String((x.payload && x.payload.confirmation) || '') === conf);
+    }) : null;
+    if (known) {
+      Audit.log(sys, 'PAYMENT_AUTO_ALREADY_RECORDED', 'Order', order.id, { paymentId: known.id, amount: amount, transactionId: txId, confirmation: conf, saleId: order.saleId }, known.id, order.saleId);
+      return { ok: true, duplicate: true, orderId: order.id };
+    }
+    // התשלום כבר סומן «שולם» ידנית באותו סכום בלי מספר אישור – כנראה אותו תשלום. לא רושמים שוב:
+    // מספר האישור נשמר על הסימון הידני (כך גם ייבוא עתידי יזהה אותו), והמנהל מקבל התראה לבדיקה.
+    var man = unidentifiedManual(order.id).filter(function (m) { return Math.abs(m.amount - amount) < 0.005; })[0];
+    if (man) {
+      Db.update('Payments', man.id, { payload: Object.assign({}, man.payload, { confirmation: conf, nedarimTransactionId: txId, linkedAuto: true }) });
+      Audit.log(sys, 'PAYMENT_AUTO_LINKED_TO_MANUAL', 'Order', order.id, { paymentId: man.id, amount: amount, transactionId: txId, confirmation: conf, saleId: order.saleId }, man.id, order.saleId);
+      Alerts.raise('NEDARIM_LINKED_MANUAL', 'התקבל מנדרים פלוס אישור על תשלום של ' + Util.fmtMoney(amount) + ' מ' + Auth.orderCustomerName(order) + ' (הזמנה ' + orderRef(order) +
+        '), שכבר סומן «שולם» ידנית באותו סכום. התשלום לא נרשם פעם שנייה, ומספר האישור ' + conf + ' נשמר על הסימון הידני. ' +
+        'אם הלקוח באמת שילם פעמיים – יש לבדוק בנדרים פלוס ולסמן את התשלום הנוסף ידנית עם מספר האישור שלו.', 'Order', order.id, info, order.saleId);
+      return { ok: true, matched: true, orderId: order.id, linkedToManual: man.id };
+    }
     var dueBefore = order.status === 'CONFIRMED' ? dueOf(order) : 0;
     Db.insert('Payments', {
       id: opId, orderId: order.id, customerId: order.customerId, saleId: order.saleId, type: 'CHARGE', amount: amount, status: 'SUCCESS',
@@ -629,6 +653,16 @@ var Payments = (function () {
     var ref = normConf(Util.str(p.reference, 60));
     Util.assert(!ref || /^[0-9A-Za-z\-]{1,40}$/.test(ref), 'VALIDATION', 'מספר האישור יכול להכיל רק ספרות ואותיות');
     Util.assert(!ref || !paymentByConfirmation(ref), 'DUPLICATE', 'תשלום עם מספר האישור ' + ref + ' כבר רשום במערכת');
+    // הכיוון ההפוך של אותה תקלה: התשלום כבר נקלט מנדרים (עדכון אוטומטי או ייבוא) באותו סכום, והמנהל מסמן אותו שוב בלי מספר אישור
+    if (!ref) {
+      var same = Db.first('Payments', function (x) {
+        return x.orderId === order.id && x.status === 'SUCCESS' && CHARGE_TYPES.indexOf(x.type) >= 0 && Math.abs(x.amount - amt) < 0.005 &&
+          x.payload && (x.payload.auto || x.payload.imported);
+      });
+      Util.assert(!same, 'DUPLICATE', 'כבר נקלט מנדרים פלוס תשלום של ' + Util.fmtMoney(amt) + ' על ההזמנה הזו' +
+        (same && same.payload.confirmation ? ' (מספר אישור ' + same.payload.confirmation + ')' : '') +
+        '. אם זה תשלום נוסף – יש להזין את מספר האישור שלו בנדרים.');
+    }
     var id = Util.id('man');
     var payload = { manual: true, note: Util.str(p.note, 300) };
     if (ref) payload.confirmation = ref;
