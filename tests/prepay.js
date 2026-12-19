@@ -74,7 +74,8 @@ test('confirmation: payment due now = max total, pay link with that amount, emai
   assert.strictEqual(amountOf(r.order.payUrl), '815');
   const m = queued('ORDER_CONFIRMED', C1);
   assert.strictEqual(m.length, 1);
-  assert.ok(m[0].html.includes('התשלום מתבצע כבר עכשיו') && m[0].html.includes('ההפרש יישמר לזכותכם'), 'approved wording');
+  assert.ok(m[0].html.includes('אופן התשלום במכירה זו') && m[0].html.includes('ההפרש יירשם לזכותכם') &&
+    m[0].html.includes('בלי להמתין למכירה הבאה') && m[0].html.includes('תתווסף לתשלום בהזמנה הבאה'), 'approved wording');
   assert.ok(m[0].html.includes('Amount=815') && m[0].html.includes('AmountLock=1'), 'pay button with the locked amount');
 });
 

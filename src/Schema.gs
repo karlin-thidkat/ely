@@ -35,7 +35,8 @@ var SCHEMA = {
     'weightsStatus', 'weightsFinishedAt:n', 'finalAmount:n', 'chargedAmount:n', 'refundedAmount:n', 'paymentStatus',
     'chargeRound:n', 'retryAllowance:n', 'adminNotes', 'createdAt:n', 'updatedAt:n', 'updatedBy',
     'creditApplied:n', 'creditEarned:n', 'payStartedAt:n', 'payStartedDue:n', 'payBeforeWeights', 'weightsFixUntil:n',
-    'weightFixAt:n', 'weightFixExtra:n', 'weightFixLocked:b','weightFixPaidBefore:n'],
+    'weightFixAt:n', 'weightFixExtra:n', 'weightFixLocked:b','weightFixPaidBefore:n',
+    'debtCarriedTo'],   // יתרה שלא שולמה הועברה לתשלום בהזמנה זו (מזהה ההזמנה החדשה)
   OrderCartons: ['id', 'orderId', 'saleId', 'customerId', 'saleProductId', 'productName', 'cartonTypeName', 'seq:n',
     'maxWeightKg:n', 'status', 'weightKg:n', 'weightEnteredAt:n', 'finalWeightKg:n', 'weightSource', 'pricePerKg:n',
     'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n', 'unit:b', 'unitPrice:n', 'weightBy'],

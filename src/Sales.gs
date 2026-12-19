@@ -346,7 +346,7 @@ var Sales = (function () {
   function complete(actor, saleId) {
     var s = getOrThrow(saleId);
     Util.assert(s.status === 'WEIGHTS_OPEN', 'STATE', 'ניתן להשלים רק מכירה בשלב עדכון משקלים');
-    var open = Db.where('Orders', function (o) { return o.saleId === s.id && o.status === 'CONFIRMED' && (o.weightsStatus === 'OPEN' || o.paymentStatus !== 'CHARGED'); });
+    var open = Db.where('Orders', function (o) { return o.saleId === s.id && o.status === 'CONFIRMED' && (o.weightsStatus === 'OPEN' || (o.paymentStatus !== 'CHARGED' && o.paymentStatus !== 'CARRIED')); });
     Util.assert(!open.length, 'STATE', 'יש ' + open.length + ' הזמנות שטרם חויבו במלואן');
     var out = Db.update('Sales', s.id, { status: 'COMPLETED', reportDirty: true });
     Audit.log(actor, 'SALE_COMPLETED', 'Sale', s.id, null, null, s.id);

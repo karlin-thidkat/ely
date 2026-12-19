@@ -24,6 +24,7 @@ var Prep = (function () {
   function payState(o, linkMode) {
     if (o.status !== 'CONFIRMED') return { state: 'NONE', due: 0, label: '' };
     if (!linkMode) return { state: 'PAID', due: 0, label: '' };
+    if (o.paymentStatus === 'CARRIED') return { state: 'CARRIED', due: 0, label: 'היתרה הועברה להזמנה הבאה' };
     var due = Payments.dueOf(o), charged = Payments.chargedTotal(o.id) > 0 || (o.creditApplied || 0) > 0;
     if (due <= 0) return { state: 'PAID', due: 0, label: 'שולם' };
     return charged ? { state: 'PARTIAL', due: due, label: 'יתרה ' + Util.fmtMoney(due) } : { state: 'UNPAID', due: due, label: 'לא שולם' };

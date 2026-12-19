@@ -127,6 +127,10 @@ test('the customer\'s station is closed in this sale: clear message, nothing con
   fails('shop.saveDraft', { saleId, items: [{ saleProductId: whole, qty: 1 }], stationId: stB.id }, t, 'STATION_NOT_IN_SALE');
 });
 
+test('the admin is not asked to choose a station', () => {
+  assert.strictEqual(ok('app.boot', {}, admin).user.profileComplete, true);
+});
+
 test('admin customer list shows wife name, phones and station', () => {
   const list = ok('admin.customers.list', {}, admin);
   const c = list.find((x) => x.email === 'full@example.test');

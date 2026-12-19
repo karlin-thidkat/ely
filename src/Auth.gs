@@ -78,7 +78,7 @@ var Auth = (function () {
     return mine || (all.length === 1 ? all[0] : null);
   }
   /** אין תחנות בקטלוג – אין מה לבחור; אחרת חייבת להיות ללקוח תחנה פעילה. */
-  function hasStation(c) { return !activeStations().length || !!stationOf(c); }
+  function hasStation(c) { return c.role === 'admin' || !activeStations().length || !!stationOf(c); }
   /** פרטים חובה לפני הזמנה: שם הבעל, שם משפחה, טלפון הבעל, כתובת, עיר ותחנת חלוקה. */
   function profileComplete(c) {
     return !!c && hasPhone(c) && !!firstNameOf(c) && !!lastNameOf(c) && String(c.name || '').indexOf('@') < 0 &&

@@ -11,6 +11,7 @@ var PAYMENT_STATUS_LABELS = {
   CHARGE_FAILED: 'החיוב נכשל – נדרש עדכון אמצעי תשלום', CHARGE_PENDING: 'ממתין לאימות חיוב',
   PAY_LATER: 'ייגבה לאחר עדכון המשקלים', AWAITING_PAYMENT: 'ממתין לתשלום', PREPAID: 'שולם מראש (לפי משקל מרבי)',
   PAYMENT_CHECK: 'בבדיקת התשלום מראש',
+  CARRIED: 'היתרה הועברה לתשלום בהזמנה הבאה',
   CREDITED: 'הסכום הועבר לזיכוי'
 };
 
@@ -545,7 +546,9 @@ var Orders = (function () {
       order: order ? view(order, sale, cat) : null,
       maxCartonsPerProduct: Number(Settings.get('maxCartonsPerProduct')) || 30,
       confirmPause: Settings.confirmPause(),
-      creditBalance: Payments.creditBalance(user.id)
+      creditBalance: Payments.creditBalance(user.id),
+      // יתרות שלא שולמו ממכירות קודמות: אפשר לשלם עכשיו בקישור; אחרת הן נוספות לתשלום באישור ההזמנה
+      debts: Payments.prepayMode() ? Payments.openDebts(user.id, sale.id).map(Payments.debtView) : []
     };
   }
 
