@@ -216,6 +216,71 @@ await test('mail via Google: Cloudflare → signed request → the real Apps Scr
   assert.strictEqual(off.error, 'disabled');
 });
 
+await test('two Gmail accounts: the second sends when the first reaches its daily quota; the standalone relay script verifies signatures', async () => {
+  const vm = require('node:vm');
+  const crypto = require('node:crypto');
+  const fs = require('node:fs');
+  // חשבון 1: השליח של האתר הישן (harness), עם מכסה קטנה
+  const { load } = require('./harness.js');
+  const S1 = 'relay1-' + Date.now(), S2 = 'relay2-' + Date.now();
+  const gas = load({ props: { ENV: 'dev', MAIL_RELAY_SECRET: S1 } });
+  gas.setup();
+  let quota1 = 2;
+  // חשבון 2: הקובץ העצמאי tools/mail-relay.gs, בסביבת Apps Script מדומה
+  const sent2 = [];
+  const props2 = { MAIL_RELAY_SECRET: S2 };
+  const cache2 = {};
+  const ctx = vm.createContext({
+    ContentService: { createTextOutput: (t) => ({ setMimeType() { return this; }, getContent: () => t }), MimeType: { JSON: 'json' } },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props2[k] || null, setProperty: (k, v) => { props2[k] = v; } }) },
+    Utilities: { Charset: { UTF_8: 'utf8' }, getUuid: () => crypto.randomUUID(),
+      computeHmacSha256Signature: (v, k) => Array.from(crypto.createHmac('sha256', k).update(v, 'utf8').digest()).map((b) => (b > 127 ? b - 256 : b)) },
+    CacheService: { getScriptCache: () => ({ get: (k) => cache2[k] || null, put: (k, v) => { cache2[k] = v; } }) },
+    MailApp: { getRemainingDailyQuota: () => 100, sendEmail: (o) => sent2.push(o) },
+    Logger: { log() {} }, Date, JSON, String, Math, Number
+  });
+  vm.runInContext(fs.readFileSync(new URL('../tools/mail-relay.gs', import.meta.url), 'utf8'), ctx);
+  const R1 = 'https://script.example.test/one/exec', R2 = 'https://script.example.test/two/exec';
+  const fetch2 = async (url, init) => {
+    const params = Object.fromEntries(new URL(url).searchParams.entries());
+    if (url.startsWith(R1)) {
+      if (quota1 <= 0) return new Response(JSON.stringify({ ok: false, error: 'quota' }), { status: 200 });
+      quota1--;
+      return new Response(gas.Web.post({ parameter: params, postData: { contents: init.body } }).getContent(), { status: 200 });
+    }
+    if (url.startsWith(R2)) return new Response(ctx.doPost({ parameter: params, postData: { contents: init.body } }).getContent(), { status: 200 });
+    return fakeFetch(url, init);
+  };
+  const db3 = createSql(':memory:');
+  const env3 = Object.assign({}, env, { MAIL_PROVIDER: 'google', GAS_RELAY_URL: R1, GAS_RELAY_SECRET: S1, GAS_RELAY_URL_2: R2, GAS_RELAY_SECRET_2: S2 });
+  const c3 = new AppCore({ sql: db3.sql, transactionSync: db3.transactionSync, env: env3, fetchImpl: fetch2, log: () => {} });
+  const r3 = async (a, p) => JSON.parse((await c3.post({}, JSON.stringify({ a, p }))).body);
+  for (let i = 1; i <= 5; i++) {
+    await r3('auth.register', { city: 'עיר', street: 'רחוב ' + i, name: 'לקוח ' + i, email: 'two' + i + '@example.test', password: 'Passw0rd' + i, phone: '050-000000' + i });
+    await r3('auth.requestReset', { email: 'two' + i + '@example.test' });
+  }
+  await c3.tick();
+  await c3.flushOutbox();
+  const rows = db3.sql.exec('SELECT status, via FROM _outbox ORDER BY id').toArray();
+  assert.ok(rows.length >= 5, 'messages queued');
+  assert.ok(rows.every((x) => x.status === 'SENT'), 'all sent: ' + JSON.stringify(rows));
+  assert.strictEqual(rows.filter((x) => x.via === 1).length, 2, 'first account until its quota');
+  assert.strictEqual(rows.filter((x) => x.via === 2).length, rows.length - 2, 'the rest from the second account');
+  assert.ok(sent2.every((m) => /@example\.test$/.test(m.to)) && sent2.length === rows.length - 2);
+  // שני החשבונות במכסה – ההודעה ממתינה למחר, בלי להיחשב כישלון
+  ctx.MailApp.getRemainingDailyQuota = () => 0;
+  await r3('auth.requestReset', { email: 'two1@example.test' });
+  await c3.tick();
+  await c3.flushOutbox();
+  const last = db3.sql.exec('SELECT status, attempts, next_at FROM _outbox ORDER BY id DESC LIMIT 1').toArray()[0];
+  assert.strictEqual(last.status, 'PENDING');
+  assert.strictEqual(Number(last.attempts), 0, 'quota is not counted as a failed attempt');
+  assert.ok(Number(last.next_at) > Date.now(), 'waits for the quota to renew');
+  // חתימה שגויה – הקובץ העצמאי מסרב
+  const bad = JSON.parse(ctx.doPost({ parameter: { hook: 'mail' }, postData: { contents: JSON.stringify({ ts: Date.now(), to: 'x@example.test', subject: 's', html: 'h', sig: 'abc' }) } }).getContent());
+  assert.strictEqual(bad.error, 'forbidden');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

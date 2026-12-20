@@ -154,7 +154,7 @@ function createEnv(opts) {
   };
   const MailApp = {
     sendEmail: (o) => { if (opts.mailFails) throw new Error('mail down'); store.mails.push(o); },
-    getRemainingDailyQuota: () => 100
+    getRemainingDailyQuota: () => (store.mailQuota != null ? store.mailQuota : 100)
   };
   const UrlFetchApp = {
     fetch: (url, o) => {

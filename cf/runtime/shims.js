@@ -97,6 +97,8 @@ export function createHost(opts) {
   host.sql.exec('CREATE TABLE IF NOT EXISTS _props (k TEXT PRIMARY KEY, v TEXT)');
   host.sql.exec('CREATE TABLE IF NOT EXISTS _outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, to_addr TEXT, subject TEXT, html TEXT, ' +
     'from_name TEXT, reply_to TEXT, status TEXT, attempts INTEGER, last_error TEXT, created_at INTEGER, next_at INTEGER, sent_at INTEGER)');
+  // via – מאיזה חשבון Gmail נשלחה ההודעה (1/2); עמודה שנוספה אחר כך – בטבלה קיימת מוסיפים אותה
+  try { host.sql.exec('ALTER TABLE _outbox ADD COLUMN via INTEGER'); } catch (e) { /* כבר קיימת */ }
   host.sql.exec('CREATE TABLE IF NOT EXISTS _fetchlog (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, method TEXT, url TEXT, status INTEGER, ms INTEGER, error TEXT)');
 
   // ---------- הגדרות ----------
@@ -202,7 +204,10 @@ export function createHost(opts) {
       host.outboxDirty = true;
     },
     getRemainingDailyQuota() {
-      const limit = Number((host.env || {}).MAIL_DAILY_LIMIT) || 100;
+      // המכסה היומית: MAIL_DAILY_LIMIT, או 100 לכל חשבון Gmail מוגדר (MAIL_RELAY_DAILY)
+      const env = host.env || {};
+      const relays = String(env.MAIL_PROVIDER || '') === 'google' ? (env.GAS_RELAY_URL ? 1 : 0) + (env.GAS_RELAY_URL_2 ? 1 : 0) : 1;
+      const limit = Number(env.MAIL_DAILY_LIMIT) || (Number(env.MAIL_RELAY_DAILY) || 100) * Math.max(1, relays);
       const used = host.sql.exec('SELECT COUNT(*) AS n FROM _outbox WHERE created_at >= ?', dayStart()).toArray()[0].n;
       return Math.max(0, limit - Number(used));
     }

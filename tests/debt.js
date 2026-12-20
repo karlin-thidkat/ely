@@ -161,6 +161,22 @@ test('sale opened by hand: emails go out; a customer with credit sees it; switch
   assert.strictEqual(rows('EmailQueue').filter((r) => /מכירה רביעית/.test(r.subject)).length, 0);
 });
 
+if (!CF) test('daily quota reserve: sale-opened emails leave the last 40 of the day for confirmations and payment links', () => {
+  ok('admin.settings.save', { settings: {}, toggles: { SALE_OPENED: true } }, admin);
+  const s5 = ok('admin.sales.create', { name: 'מכירה חמישית', openAt: '2027-01-10T08:00', closeAt: '2027-01-12T20:00', orderFee: 15 }, admin).id;
+  ok('admin.sales.openNow', { saleId: s5 }, admin);
+  const bulk = () => rows('EmailQueue').filter((r) => r.type === 'SALE_OPENED');
+  const sentBefore = bulk().filter((r) => r.status === 'SENT').length, pendingBefore = bulk().filter((r) => r.status === 'PENDING').length;
+  assert.ok(pendingBefore >= 4);
+  g.__store.mailQuota = 42;
+  tick();
+  assert.strictEqual(bulk().filter((r) => r.status === 'SENT').length - sentBefore, 2, 'only down to the reserve');
+  assert.strictEqual(bulk().filter((r) => r.status === 'PENDING').length, pendingBefore - 2, 'the rest wait in the queue');
+  g.__store.mailQuota = 100;
+  for (let i = 0; i < 3; i++) tick();
+  assert.strictEqual(bulk().filter((r) => r.status === 'PENDING').length, 0, 'sent when the quota renews');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

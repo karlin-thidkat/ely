@@ -5,16 +5,27 @@
  *   brevo  – Brevo (BREVO_API_KEY כסוד, MAIL_FROM – כתובת שולח מאומתת)
  *   google – דרך גרסת Apps Script הקיימת (Gmail של בעל המערכת): GAS_RELAY_URL = כתובת ה-/exec,
  *            GAS_RELAY_SECRET כסוד – אותו ערך כמו MAIL_RELAY_SECRET ב-Script Properties.
+ *            חשבון Gmail שני (אופציונלי): GAS_RELAY_URL_2 + GAS_RELAY_SECRET_2 – נשלח ממנו כשהראשון מגיע למכסה היומית
+ *            (MAIL_RELAY_DAILY לכל חשבון, ברירת מחדל 100). ראו tools/mail-relay.gs.
  * מפתחות ה-API נשמרים כסודות של Cloudflare (wrangler secret put) – לעולם לא בקוד.
  */
 import { createHmac } from 'node:crypto';
 
-export async function sendMail(env, row, fetchImpl) {
+/** חשבונות ה-Gmail המוגדרים (שליחים של Apps Script), לפי הסדר. */
+export function googleRelays(env) {
+  const out = [];
+  if (env.GAS_RELAY_URL) out.push({ i: 1, url: env.GAS_RELAY_URL, secret: env.GAS_RELAY_SECRET });
+  if (env.GAS_RELAY_URL_2) out.push({ i: 2, url: env.GAS_RELAY_URL_2, secret: env.GAS_RELAY_SECRET_2 });
+  return out;
+}
+
+/** relay – לספק google: איזה חשבון (מ-googleRelays); בלי – הראשון. */
+export async function sendMail(env, row, fetchImpl, relay) {
   const provider = String(env.MAIL_PROVIDER || 'log');
   const from = String(env.MAIL_FROM || '');
   const name = row.from_name || '';
   if (provider === 'log') return;
-  if (provider === 'google') return sendViaGoogle(env, row, fetchImpl);
+  if (provider === 'google') return sendViaGoogle(env, row, fetchImpl, relay || googleRelays(env)[0]);
   if (!from) throw new Error('MAIL_FROM is not configured');
   let res;
   if (provider === 'resend') {
@@ -37,12 +48,12 @@ export async function sendMail(env, row, fetchImpl) {
   if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + (await res.text()).slice(0, 200));
 }
 
-async function sendViaGoogle(env, row, fetchImpl) {
-  if (!env.GAS_RELAY_URL || !env.GAS_RELAY_SECRET) throw new Error('GAS_RELAY_URL / GAS_RELAY_SECRET are not configured');
+async function sendViaGoogle(env, row, fetchImpl, relay) {
+  if (!relay || !relay.url || !relay.secret) throw new Error('GAS_RELAY_URL / GAS_RELAY_SECRET are not configured' + (relay && relay.i > 1 ? ' (' + relay.i + ')' : ''));
   const ts = Date.now();
-  const sig = createHmac('sha256', String(env.GAS_RELAY_SECRET))
+  const sig = createHmac('sha256', String(relay.secret))
     .update([String(ts), String(row.to_addr), String(row.subject), String(row.html)].join(String.fromCharCode(10)), 'utf8').digest('hex');
-  const url = env.GAS_RELAY_URL + (env.GAS_RELAY_URL.indexOf('?') >= 0 ? '&' : '?') + 'hook=mail';
+  const url = relay.url + (relay.url.indexOf('?') >= 0 ? '&' : '?') + 'hook=mail';
   const res = await fetchImpl(url, {
     method: 'POST', headers: { 'Content-Type': 'text/plain' }, redirect: 'follow',
     body: JSON.stringify({ ts, to: row.to_addr, subject: row.subject, html: row.html, name: row.from_name || '', replyTo: row.reply_to || '', sig })
@@ -50,5 +61,10 @@ async function sendViaGoogle(env, row, fetchImpl) {
   const text = await res.text();
   let j = null;
   try { j = JSON.parse(text); } catch (e) { j = null; }
-  if (!j || !j.ok) throw new Error('Google relay: ' + (j ? j.error : 'HTTP ' + res.status + ' ' + text.slice(0, 120)));
+  if (!j || !j.ok) {
+    const err = new Error('Google relay ' + relay.i + ': ' + (j ? j.error : 'HTTP ' + res.status + ' ' + text.slice(0, 120)));
+    // המכסה היומית של החשבון נגמרה (תשובת השליח, או השגיאה של Google עצמה)
+    if ((j && j.error === 'quota') || /too many times|quota/i.test(text)) err.quota = true;
+    throw err;
+  }
 }

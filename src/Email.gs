@@ -78,6 +78,10 @@ var Email = (function () {
     }
   }
 
+  /** הודעות המוניות (לכל הלקוחות) – נשלחות רק כשנשאר מקום במכסה היומית מעבר לשמורה. */
+  var BULK = { SALE_OPENED: true };
+  var BULK_RESERVE = 40;
+
   /** עיבוד התור – נקרא מהמשימה המתוזמנת. */
   function processQueue(maxCount) {
     var now = Time.now();
@@ -87,8 +91,9 @@ var Email = (function () {
       // הודעות מסוג שכובה – לא יישלחו ולא נשמר להן תיעוד
       Db.removeWhere('EmailQueue', function (r) { return r.status === 'PENDING' && disabled.indexOf(r.type) >= 0; });
     }
+    // הודעות רגילות קודם; הודעות המוניות (פתיחת מכירה) בסוף התור
     var due = Db.where('EmailQueue', function (r) { return r.status === 'PENDING' && r.dueAt <= now; })
-      .sort(function (a, b) { return a.dueAt - b.dueAt; })
+      .sort(function (a, b) { return (BULK[a.type] ? 1 : 0) - (BULK[b.type] ? 1 : 0) || a.dueAt - b.dueAt; })
       .slice(0, maxCount || 40);
     var quota = 100;
     try { quota = MailApp.getRemainingDailyQuota(); } catch (e) { /* ignore */ }
@@ -101,6 +106,9 @@ var Email = (function () {
         }
         break;
       }
+      // שמירת מקום: הודעה המונית לא משתמשת ב-BULK_RESERVE ההודעות האחרונות של היום – הן נשמרות לאישורי הזמנה ולקישורי תשלום.
+      // מה שלא נשלח היום ממתין בתור ויוצא כשהמכסה מתחדשת.
+      if (BULK[due[i].type] && quota - sent <= BULK_RESERVE) continue;
       if (trySend(due[i]) === 'SENT') sent++;
     }
     return { sent: sent, quiet: false };

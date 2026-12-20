@@ -11,7 +11,10 @@
  */
 import { createHost } from './shims.js';
 import { createApp } from '../dist/app.mjs';
-import { sendMail } from './mail.js';
+import { sendMail, googleRelays } from './mail.js';
+
+/** תחילת היום (UTC) – המכסה היומית נספרת ממנה. */
+function dayStartUtc(ms) { const d = new Date(ms); d.setUTCHours(0, 0, 0, 0); return d.getTime(); }
 
 const ROLLBACK = { rollback: true };
 const MAX_EXTERNAL_CALLS = 25;
@@ -104,11 +107,42 @@ export class AppCore {
     const env = this.host.env || {};
     const now = Date.now();
     const rows = sql.exec("SELECT * FROM _outbox WHERE status = 'PENDING' AND next_at <= ? ORDER BY id LIMIT 25", now).toArray();
+    // כמה חשבונות Gmail: שולחים מהראשון שעוד לא הגיע היום למכסה; כשהשליח עונה «מכסה» – עוברים לבא בתור באותה הודעה
+    const google = String(env.MAIL_PROVIDER || '') === 'google';
+    const relays = google ? googleRelays(env) : [];
+    const perRelay = Number(env.MAIL_RELAY_DAILY) || 100;
+    const day0 = dayStartUtc(now);
+    const full = {};
+    const sentBy = (i) => Number(sql.exec("SELECT COUNT(*) AS n FROM _outbox WHERE status = 'SENT' AND sent_at >= ? AND IFNULL(via, 1) = ?", day0, i).toArray()[0].n);
+    const relayFullToday = (i) => { const row = sql.exec('SELECT v FROM _props WHERE k = ?', 'relayfull:' + i).toArray()[0]; return !!row && row.v === String(day0); };
+    const pick = () => relays.find((x) => !full[x.i] && !relayFullToday(x.i) && sentBy(x.i) < perRelay);
     for (const r of rows) {
+      let relay = null;
+      if (google && relays.length > 1) {
+        relay = pick();
+        if (!relay) { sql.exec('UPDATE _outbox SET next_at = ? WHERE id = ?', Math.min(day0 + 86400000, now + 30 * 60000), r.id); continue; }
+      }
       sql.exec("UPDATE _outbox SET status = 'SENDING' WHERE id = ?", r.id);
-      let err = null;
-      try { await sendMail(env, r, this.fetchImpl); } catch (e) { err = String((e && e.message) || e).slice(0, 300); }
+      let err = null, quotaHit = false;
+      for (;;) {
+        try { await sendMail(env, r, this.fetchImpl, relay || undefined); err = null; } catch (e) {
+          err = String((e && e.message) || e).slice(0, 300);
+          quotaHit = !!(e && e.quota);
+          if (e && e.quota && relay) {
+            full[relay.i] = true; sql.exec('INSERT OR REPLACE INTO _props (k, v) VALUES (?, ?)', 'relayfull:' + relay.i, String(day0));
+            const next = pick();
+            if (next) { relay = next; continue; }
+          }
+        }
+        break;
+      }
+      if (!err && relay) sql.exec('UPDATE _outbox SET via = ? WHERE id = ?', relay.i, r.id);
       if (err) this.log('outbox #' + r.id + ' attempt ' + (Number(r.attempts || 0) + 1) + ' failed: ' + err);
+      if (err && quotaHit) {
+        // כל החשבונות הגיעו למכסה היומית: לא נחשב ניסיון כושל – ההודעה ממתינה עד שהמכסה מתחדשת
+        sql.exec("UPDATE _outbox SET status = 'PENDING', last_error = ?, next_at = ? WHERE id = ?", err, day0 + 86400000, r.id);
+        continue;
+      }
       const attempts = Number(r.attempts || 0) + 1;
       if (!err) {
         sql.exec("UPDATE _outbox SET status = 'SENT', attempts = ?, sent_at = ?, last_error = NULL WHERE id = ?", attempts, Date.now(), r.id);
