@@ -1258,6 +1258,24 @@
     return 'הייבוא האחרון של קובץ התשלומים מנדרים פלוס: <b>' + esc(d.lastImportText) + '</b> (' + ago + ').' +
       (d.lastImportDays > 0 ? ' מי ששילם אחרי כן עדיין מופיע כחייב – כדאי להעלות קובץ עדכני לפני שליחת תזכורות.' : '');
   }
+  /** וואטסאפ: מספר ישראלי (05X…) → 9725X…; מספר לא מזוהה – וואטסאפ נפתח עם ההודעה ובוחרים איש קשר. */
+  function waPhone(p) {
+    var d = String(p || '').replace(/\D/g, '');
+    if (/^0\d{8,9}$/.test(d)) return '972' + d.slice(1);
+    if (/^972\d{8,9}$/.test(d)) return d;
+    return '';
+  }
+  function payWaText(name, due, ref, saleName, url) {
+    var biz = appInfo().businessName || '';
+    return 'שלום ' + (name || '') + ',\n' +
+      'נותרה יתרה לתשלום של ' + money(due) + ' עבור ההזמנה' + (saleName ? ' ב' + saleName : '') + (ref ? ' (מספר ' + ref + ')' : '') + '.\n' +
+      'לתשלום מאובטח בנדרים פלוס (הסכום כבר ממולא):\n' + url + '\n' +
+      'אם כבר שילמת – תודה, ואפשר להתעלם מההודעה.' + (biz ? '\n' + biz : '');
+  }
+  /** כפתור/קישור שפותח וואטסאפ עם הודעת התשלום. */
+  function waBtn(phone, text, label, cls) {
+    return '<a class="' + (cls || 'btn small') + '" href="https://wa.me/' + waPhone(phone) + '?text=' + encodeURIComponent(text) + '" target="_blank" rel="noopener">' + esc(label) + '</a>';
+  }
   function debtRows() { var d = S.ctx.debts, f = S.ctx.debtSale; return d.rows.filter(function (r) { return !f || r.saleId === f; }); }
   function debtsHtml() {
     var d = S.ctx.debts, rows = debtRows(), t = d.totals;
@@ -1279,7 +1297,8 @@
           '<td>' + chip(r.stageLabel, r.stage === 'CHECK' ? 'warn' : (r.stage === 'AFTER' ? 'bad' : '')) + '</td>' +
           '<td>' + (r.days == null ? '' : r.days) + '</td><td><b>' + money(r.due) + '</b></td>' +
           '<td class="small">' + (r.remindedAtText ? esc(r.remindedAtText) : '<span class="muted">—</span>') + '</td>' +
-          '<td>' + (r.payUrl ? '<a href="' + esc(r.payUrl) + '" target="_blank" rel="noopener">קישור</a>' : '') + '</td></tr>';
+          '<td class="ltr">' + (r.payUrl ? '<a href="' + esc(r.payUrl) + '" target="_blank" rel="noopener">קישור</a> · ' +
+            waBtn(r.phone, payWaText(r.customerName, r.due, r.orderRef, r.saleName, r.payUrl), 'וואטסאפ', 'wa') : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="muted">אין הזמנות עם יתרה במכירה זו.</p>';
     if (d.balances.length) {
       html += '<h2>חוב בחשבון (לא משויך להזמנה)</h2><p class="small muted">למשל אחרי ביטול הזמנה שהחוב נוסף אליה. החוב יתווסף אוטומטית לתשלום בהזמנה הבאה של הלקוח.</p>' +
@@ -2812,6 +2831,12 @@
         (o.creditApplied > 0 ? ' · זיכוי שנוצל: <b>' + money(o.creditApplied) + '</b>' : '') +
         (o.creditApplied < 0 ? ' · חוב ממכירה קודמת שנוסף: <b>' + money(-o.creditApplied) + '</b>' : '') + ' · מספר הזמנה בשדה «עבור»: <b class="ltr">' + esc(o.orderRef) + '</b></p>' +
         (o.payUrl ? '<p class="small"><a href="' + esc(o.payUrl) + '" target="_blank" rel="noopener">קישור התשלום של הלקוח</a> – ניתן להעתיק ולשלוח ללקוח.</p>' : '') +
+        (o.payUrl && o.due > 0 && o.customer ? (function () {
+          var txt = payWaText(o.customer.firstName || o.customer.name, o.due, o.orderRef, o.sale && o.sale.name, o.payUrl);
+          return '<p class="row" style="gap:8px;flex-wrap:wrap">' + waBtn(o.customer.phone, txt, 'שליחת הקישור בוואטסאפ' + (o.customer.phone2 ? ' (לבעל)' : '')) +
+            (o.customer.phone2 ? waBtn(o.customer.phone2, txt, 'בוואטסאפ לאישה') : '') +
+            '<button class="btn small" type="button" data-a="copyPayLink">העתקת הקישור</button></p>';
+        })() : '') +
         '<p class="small muted">לאחר שהתשלום מופיע בממשק נדרים פלוס – סמנו כאן «שולם». בתשלום מלא יישלח ללקוח אישור.</p>' +
         (o.paymentStatus === 'PAYMENT_CHECK' ? '<div class="note bad"><p><b>לא נשלחה ללקוח בקשת תשלום.</b> המשקלים אושרו, אבל במערכת לא רשום שום תשלום מראש על ההזמנה. בדקו בנדרים פלוס (מספר הזמנה ' + esc(o.orderRef) + ' או שם הלקוח):</p>' +
           '<p>• <b>שולם</b> – «סימון כשולם» בסכום ששולם. הלקוח יקבל אישור או זיכוי, או בקשה להפרש בלבד.<br>• <b>לא שולם</b> – «שליחת בקשת תשלום ללקוח» על כל הסכום.</p></div>' : '') +
@@ -2852,6 +2877,12 @@
         toast(v.paymentStatus === 'CHARGED' ? 'ההזמנה סומנה כשולמה' : 'התשלום נרשם – נותרה יתרה של ' + money(v.due));
       });
     });
+  };
+  A.copyPayLink = function () {
+    var u = S.ctx.o && S.ctx.o.payUrl; if (!u) return;
+    var done = function () { toast('הקישור הועתק'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u).then(done, function () { window.prompt('העתיקו את הקישור:', u); });
+    else window.prompt('העתיקו את הקישור:', u);
   };
   A.requestPayment = function () {
     var o = S.ctx.o;
