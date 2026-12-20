@@ -86,6 +86,22 @@ test('the rule can be changed for one sale only', () => {
   assert.strictEqual(J(g.Db.get('Stations', stTib)).distDelayDays, 2, 'catalog unchanged');
 });
 
+test('weights report: who entered weights and who did not', () => {
+  ok('shop.saveDraft', { saleId, items: [{ saleProductId: prodId, qty: 2 }] }, cust.j);
+  ok('shop.confirm', { saleId }, cust.j);
+  g.Time.setNow(at(2026, 12, 8, 20, 5)); tick(); g.Time.setNow(at(2026, 12, 9, 9, 0)); tick();
+  const o = ok('shop.sale', { saleId }, cust.j).order;
+  const w = ok('weights.get', { orderId: o.id }, cust.j);
+  ok('weights.save', { cartonId: w.cartons[0].id, weightKg: 9.5 }, cust.j);
+  const r = ok('admin.weights.report', { saleId }, admin);
+  assert.strictEqual(r.totals.orders, 2);
+  const j = r.rows.find((x) => x.customerName.indexOf('לוי') >= 0), t = r.rows.find((x) => x.customerName.indexOf('כהן') >= 0);
+  assert.deepStrictEqual([j.state, j.cartons, j.byCustomer, j.missing], ['PARTIAL', 2, 1, 1]);
+  assert.deepStrictEqual([t.state, t.cartons, t.missing], ['NONE', 1, 1]);
+  assert.deepStrictEqual([r.totals.all, r.totals.partial, r.totals.none, r.totals.missingCartons], [0, 1, 1, 2]);
+  assert.strictEqual(call('admin.weights.report', { saleId }, cust.j).ok, false, 'customers cannot read it');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

@@ -115,6 +115,7 @@ var Api = (function () {
   route('admin.payments.list', 'admin', false, function (ctx, p) { return Payments.listForSale(p.saleId); });
   route('admin.payments.refund', 'admin', true, function (ctx, p) { return Payments.refund(ctx.actor, p); });
   route('admin.weights.save', 'admin', true, function (ctx, p) { return Weights.adminSave(ctx.actor, p); });
+  route('admin.weights.report', 'admin', false, function (ctx, p) { return Weights.adminReport(p.saleId); });
   route('admin.weights.remindPreview', 'admin', false, function (ctx, p) { return Weights.remindPreview(p.saleId); });
   route('admin.weights.remindSend', 'admin', true, function (ctx, p) { return Weights.remindSend(ctx.actor, p); });
   route('admin.weightFix.preview', 'admin', false, function (ctx, p) { return WeightFix.preview(ctx.actor, p); });

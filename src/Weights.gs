@@ -334,6 +334,43 @@ var Weights = (function () {
     return res;
   }
 
-  return { adminSave: adminSave, isMissing: isMissing, missingBySale: missingBySale, missingCount: missingCount, defaultChargeAt: defaultChargeAt, cartons: cartons, view: view, get: get, save: save, finish: finish, finalize: finalize, runDefault: runDefault,
+  /**
+   * דוח משקלים למנהל (להדפסה / PDF): לכל הזמנה מאושרת עם קרטונים לשקילה – כמה קרטונים, כמה הוזן להם משקל
+   * (ע"י הלקוח / ע"י המנהל), כמה חסרים, האם הלקוח אישר, הסכום הסופי והיתרה.
+   * state: NONE – לא הוזן אף משקל, PARTIAL – הוזן חלק, ALL – הוזנו כולם.
+   */
+  function adminReport(saleId) {
+    var sale = Sales.getOrThrow(saleId);
+    var stations = {};
+    Sales.stations(saleId).forEach(function (s) { stations[s.id] = s.name; });
+    var byOrder = {};
+    Db.where('OrderCartons', function (c) { return c.saleId === saleId && c.status !== 'REMOVED' && !c.unit; }).forEach(function (c) {
+      var r = byOrder[c.orderId] = byOrder[c.orderId] || { cartons: 0, byCustomer: 0, byAdmin: 0, missing: 0 };
+      r.cartons++;
+      if (c.weightKg == null) r.missing++;
+      else if (c.weightSource === 'ADMIN') r.byAdmin++;
+      else r.byCustomer++;
+    });
+    var he = function (a, b) { return String(a || '').localeCompare(String(b || ''), 'he'); };
+    var rows = Db.where('Orders', function (o) { return o.saleId === saleId && o.status === 'CONFIRMED' && byOrder[o.id]; }).map(function (o) {
+      var r = byOrder[o.id], entered = r.byCustomer + r.byAdmin;
+      return {
+        orderId: o.id, orderRef: Payments.orderRef(o), customerName: Auth.orderCustomerName(o), customerPhone: Auth.orderCustomerPhone(o),
+        stationName: stations[o.stationId] || '', cartons: r.cartons, byCustomer: r.byCustomer, byAdmin: r.byAdmin, missing: r.missing,
+        state: !entered ? 'NONE' : r.missing ? 'PARTIAL' : 'ALL',
+        weightsStatus: o.weightsStatus || '', weightsStatusLabel: WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
+        finalAmount: o.finalAmount, due: o.finalAmount != null ? Payments.dueOf(o) : null,
+        paymentStatusLabel: PAYMENT_STATUS_LABELS[o.paymentStatus || ''] || ''
+      };
+    }).sort(function (a, b) { return he(a.stationName, b.stationName) || he(a.customerName, b.customerName); });
+    var count = function (st) { return rows.filter(function (x) { return x.state === st; }).length; };
+    return {
+      sale: Sales.summary(sale), generatedAtText: Time.fmt(Time.now()), rows: rows,
+      totals: { orders: rows.length, all: count('ALL'), partial: count('PARTIAL'), none: count('NONE'),
+        cartons: rows.reduce(function (t, x) { return t + x.cartons; }, 0), missingCartons: rows.reduce(function (t, x) { return t + x.missing; }, 0) }
+    };
+  }
+
+  return { adminReport: adminReport, adminSave: adminSave, isMissing: isMissing, missingBySale: missingBySale, missingCount: missingCount, defaultChargeAt: defaultChargeAt, cartons: cartons, view: view, get: get, save: save, finish: finish, finalize: finalize, runDefault: runDefault,
     remindPreview: remindPreview, remindSend: remindSend };
 })();

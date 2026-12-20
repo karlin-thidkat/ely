@@ -48,8 +48,11 @@
       if (prev && prev.classList.contains('lq-bar')) return;
       var bar = document.createElement('div');
       bar.className = 'row lq-bar';
-      bar.innerHTML = '<input type="search" class="list-q" placeholder="חיפוש ברשימה (שם, טלפון, מספר…)" aria-label="חיפוש ברשימה"><span class="small muted lq-n"></span>';
+      bar.innerHTML = '<input type="search" class="list-q" placeholder="חיפוש ברשימה (שם, טלפון, מספר…)" aria-label="חיפוש ברשימה"><span class="small muted lq-n"></span>' +
+        (S.user && S.user.role === 'admin' ? '<button type="button" class="btn small right lq-pdf" title="השורות שמוצגות כעת (אחרי החיפוש והסינון)">PDF</button>' : '');
       wrap.parentNode.insertBefore(bar, wrap);
+      var pdfBtn = bar.querySelector('.lq-pdf');
+      if (pdfBtn) pdfBtn.onclick = function () { previewDoc(tableDoc(wrap)); };
       var inp = bar.querySelector('input'), k = lqKey(wrap);
       S.lq = S.lq || {};
       inp.oninput = function () { S.lq[k] = inp.value; lqApply(inp, wrap); };
@@ -1569,6 +1572,7 @@
       (s.status === 'WEIGHTS_OPEN' ? '<button class="btn" data-a="remindWeights">תזכורת משקלים חוזרת…</button>' : '') +
       acts.map(function (a) { return '<button class="btn ' + a[2] + '" data-a="saleAction" data-op="' + a[0] + '">' + esc(a[1]) + '</button>'; }).join('') +
       '<button class="btn" data-a="rebuildReport">עדכון הדוח</button><button class="btn" data-a="downloadXlsx">הורדת Excel</button>' +
+      (['CLOSED', 'WEIGHTS_OPEN', 'COMPLETED'].indexOf(s.status) >= 0 ? '<button class="btn" data-a="weightsPdf">דוח משקלים (PDF)</button>' : '') +
       (payByLink() ? '<button class="btn" data-a="importPayments">ייבוא תשלומים מנדרים…</button><button class="btn" data-a="voidDupImports">ביטול תשלומים כפולים מייבוא…</button>' : '') + '</div></div>' +
       tabs(SALE_TABS, S.ctx.tab, 'saleTab') + '<div id="sale-body"></div>';
     setMain(html);
@@ -2381,6 +2385,71 @@
       '.meta{font-size:8.5pt;margin-bottom:6px}';
     var meta = '<div class="meta">הופק ' + esc(d.generatedAtText) + (d.sale.distributionAtText ? ' · חלוקה ' + esc(d.sale.distributionAtText) : '') + esc(prepFilterText(d)) + '</div>';
     return { title: title + ' – ' + d.sale.name, html: '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title + ' – ' + d.sale.name) + '</title><style>' + css + '</style></head><body>' + meta + sections + summary + '</body></html>' };
+  }
+  /** סגנון משותף למסמכי PDF מטבלאות: A4, מימין לשמאל, שחור-לבן ברור. */
+  function pdfCss(landscape) {
+    return '@page{size:A4' + (landscape ? ' landscape' : '') + ';margin:11mm 9mm}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#000}' +
+      'body{font-family:Arial,"Segoe UI",sans-serif;direction:rtl;font-size:9.5pt;line-height:1.35}' +
+      '@media screen{html{background:#d1d5db}body{max-width:' + (landscape ? '277' : '190') + 'mm;margin:12px auto;padding:10mm;background:#fff}}' +
+      'h1{font-size:15pt;margin:0 0 2px}h2{font-size:11.5pt;margin:12px 0 4px;padding:3px 6px;background:#eee;border-right:3pt solid #000}.meta{font-size:8.5pt;margin-bottom:8px;color:#333}' +
+      'table{width:100%;border-collapse:collapse;margin:0 0 6px}th,td{border:.6pt solid #777;padding:3px 5px;text-align:right;vertical-align:top}th{background:#f0f0f0;font-size:8.5pt}' +
+      'tr{page-break-inside:avoid}thead{display:table-header-group}.n{width:7mm;text-align:center}.ltr{direction:ltr;unicode-bidi:embed;white-space:nowrap}' +
+      '.box{display:flex;gap:6mm;flex-wrap:wrap;border:.8pt solid #000;padding:5px 8px;margin:6px 0 4px;font-size:10pt}.box b{font-size:12pt}.ok{width:10mm}';
+  }
+  /** כל טבלת רשימה במסך – כ-PDF: השורות שמוצגות (אחרי חיפוש וסינון), בלי כפתורים ושדות עריכה. */
+  function tableDoc(wrap) {
+    var t = wrap.querySelector('table').cloneNode(true);
+    var heads = t.querySelectorAll('thead th');
+    var drop = [];
+    Array.prototype.forEach.call(heads, function (th, i) { if (!th.textContent.trim()) drop.push(i); });
+    Array.prototype.forEach.call(t.querySelectorAll('tbody tr'), function (tr, i) {
+      var orig = wrap.querySelectorAll('tbody tr')[i];
+      if (orig && orig.style.display === 'none') tr.remove();
+    });
+    Array.prototype.forEach.call(t.querySelectorAll('tr'), function (tr) {
+      drop.slice().reverse().forEach(function (i) { if (tr.children[i]) tr.children[i].remove(); });
+    });
+    Array.prototype.forEach.call(t.querySelectorAll('input,select,textarea'), function (el) {
+      var v = el.tagName === 'SELECT' ? (el.options[el.selectedIndex] || {}).text : (el.type === 'checkbox' ? (el.checked ? '✓' : '') : el.value);
+      el.replaceWith(document.createTextNode(v || ''));
+    });
+    Array.prototype.forEach.call(t.querySelectorAll('button,svg'), function (el) { el.remove(); });
+    Array.prototype.forEach.call(t.querySelectorAll('[style]'), function (el) { el.removeAttribute('style'); });
+    var h1 = document.querySelector('main h1'), h2 = null, el = wrap;
+    while (el && !h2) { el = el.previousElementSibling || (el.parentNode && el.parentNode !== document.body ? el.parentNode : null); if (el && /^H[23]$/.test(el.tagName)) h2 = el; }
+    var tabsOn = Array.prototype.map.call(document.querySelectorAll('main .tabs button.on'), function (b) { return b.textContent.trim(); });
+    var title = [h1 && h1.textContent.trim()].concat(tabsOn, [h2 && h2.textContent.trim()]).filter(Boolean).join(' – ') || 'רשימה';
+    var cols = t.querySelectorAll('thead th').length, n = t.querySelectorAll('tbody tr').length;
+    var now = new Date(), pad = function (x) { return (x < 10 ? '0' : '') + x; };
+    var when = pad(now.getDate()) + '/' + pad(now.getMonth() + 1) + '/' + now.getFullYear() + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+    return { title: title, html: '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + pdfCss(cols > 7) + '</style></head><body>' +
+      '<h1>' + esc(title) + '</h1><div class="meta">הופק ' + when + ' · ' + n + ' שורות</div>' + t.outerHTML + '</body></html>' };
+  }
+  /** דוח משקלים: מי הזין משקל ומי לא – לפי תחנה, מוכן להדפסה או לשמירה כ-PDF. */
+  A.weightsPdf = function (el) {
+    busy(el, call('admin.weights.report', { saleId: S.ctx.v.sale.id })).then(function (d) { previewDoc(weightsDoc(d)); });
+  };
+  function weightsDoc(d) {
+    var t = d.totals;
+    var mny = function (v) { return v == null ? '—' : money(v); };
+    var sec = function (state, title) {
+      var rows = d.rows.filter(function (x) { return x.state === state; });
+      if (!rows.length) return '';
+      return '<h2>' + esc(title) + ' (' + rows.length + ')</h2><table><thead><tr><th class="n">#</th><th>לקוח</th><th>טלפון</th><th>תחנה</th><th>הזמנה</th><th>קרטונים</th>' +
+        '<th>הזין הלקוח</th><th>הזין המנהל</th><th>חסרים</th><th>מצב המשקלים</th><th>סכום סופי</th><th>יתרה</th><th class="ok">✓</th></tr></thead><tbody>' +
+        rows.map(function (x, i) {
+          return '<tr><td class="n">' + (i + 1) + '</td><td>' + esc(x.customerName) + '</td><td class="ltr">' + esc(x.customerPhone) + '</td><td>' + esc(x.stationName) + '</td>' +
+            '<td class="ltr">' + esc(x.orderRef) + '</td><td>' + x.cartons + '</td><td>' + x.byCustomer + '</td><td>' + (x.byAdmin || '') + '</td><td><b>' + (x.missing || '') + '</b></td>' +
+            '<td>' + esc(x.weightsStatusLabel) + '</td><td>' + mny(x.finalAmount) + '</td><td>' + (x.due ? '<b>' + mny(x.due) + '</b>' : mny(x.due)) + '</td><td class="ok"></td></tr>';
+        }).join('') + '</tbody></table>';
+    };
+    var title = 'דוח משקלים – ' + d.sale.name;
+    return { title: title, html: '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + pdfCss(true) + '</style></head><body>' +
+      '<h1>' + esc(title) + '</h1><div class="meta">הופק ' + esc(d.generatedAtText) + (d.sale.distributionAtText ? ' · חלוקה ' + esc(d.sale.distributionAtText) : '') + ' · ' + esc(d.sale.phaseLabel || '') + '</div>' +
+      '<div class="box"><span>הזמנות: <b>' + t.orders + '</b></span><span>הזינו הכל: <b>' + t.all + '</b></span><span>הזינו חלקית: <b>' + t.partial + '</b></span>' +
+      '<span>לא הזינו בכלל: <b>' + t.none + '</b></span><span>קרטונים בלי משקל: <b>' + t.missingCartons + '</b> מתוך ' + t.cartons + '</span></div>' +
+      (t.orders ? sec('NONE', 'לא הזינו אף משקל') + sec('PARTIAL', 'הזינו חלק מהמשקלים') + sec('ALL', 'הזינו את כל המשקלים') : '<p>אין הזמנות מאושרות עם קרטונים לשקילה.</p>') +
+      '</body></html>' };
   }
   /** תצוגה מקדימה במסך מלא; משם הדפסה או «שמירה כ-PDF». */
   function previewDoc(doc, onPrint) {
