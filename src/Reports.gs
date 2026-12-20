@@ -28,12 +28,44 @@ var Reports = (function () {
     if (typeof v === 'string' && v.charAt(0) === '=') return "'" + v;
     return v;
   }
-  function writeSheet(ss, name, header, rows) {
+  /**
+   * סיכום מפורט בסוף גיליון: מספר שורות, סכומים של עמודות מספריות וספירה לפי ערכים (סטטוס, תחנה...).
+   * spec: { only: פונקציה – אילו שורות נכללות, onlyLabel, sums: [עמודות], counts: [עמודות], extra: [[תווית, ערך]...] }
+   */
+  function summaryRows(header, rows, spec) {
+    var w = header.length;
+    var line = function (a, b, c) { var r = [a, b === undefined ? '' : b, c === undefined ? '' : c]; while (r.length < w) r.push(''); return r.slice(0, Math.max(w, 3)); };
+    var inc = rows.filter(function (r) { return r && r.some(function (v) { return v !== '' && v != null; }); });
+    var only = spec.only ? inc.filter(spec.only) : inc;
+    var out = [line(''), line('סיכום')];
+    out.push(line('מספר שורות', inc.length));
+    if (spec.only) out.push(line(spec.onlyLabel, only.length));
+    (spec.sums || []).forEach(function (i) {
+      var s = 0, n = 0;
+      only.forEach(function (r) { var v = Number(r[i]); if (r[i] !== '' && r[i] != null && isFinite(v)) { s += v; n++; } });
+      out.push(line('סה"כ ' + header[i] + (spec.only ? ' (' + spec.onlyLabel + ')' : ''), Math.round(s * 100) / 100, n ? 'ממוצע: ' + Math.round(s / n * 100) / 100 : ''));
+    });
+    (spec.counts || []).forEach(function (i) {
+      var m = {}, order = [];
+      inc.forEach(function (r) { var k = r[i] == null ? '' : String(r[i]); if (k === '') return; if (!(k in m)) { m[k] = 0; order.push(k); } m[k]++; });
+      if (!order.length) return;
+      out.push(line('לפי ' + header[i] + ':'));
+      order.sort(function (a, b) { return m[b] - m[a] || a.localeCompare(b, 'he'); }).forEach(function (k) { out.push(line('   ' + k, m[k])); });
+    });
+    (spec.extra || []).forEach(function (x) { out.push(line(x[0], x[1], x[2])); });
+    return out;
+  }
+
+  function writeSheet(ss, name, header, rows, spec) {
     var sh = ss.getSheetByName(name) || ss.insertSheet(name);
     sh.clear();
-    var data = [header].concat(rows).map(function (r) { return r.map(cell); });
-    sh.getRange(1, 1, data.length, header.length).setValues(data);
+    var sum = spec ? summaryRows(header, rows, spec) : [];
+    var width = Math.max(header.length, sum.length ? sum[0].length : 0);
+    var pad = function (r) { r = r.slice(); while (r.length < width) r.push(''); return r; };
+    var data = [header].concat(rows, sum).map(function (r) { return pad(r).map(cell); });
+    sh.getRange(1, 1, data.length, width).setValues(data);
     sh.getRange(1, 1, 1, header.length).setFontWeight('bold').setBackground('#f3e8d8');
+    if (sum.length) sh.getRange(rows.length + 3, 1, 1, width).setFontWeight('bold').setBackground('#f3e8d8');
     sh.setFrozenRows(1);
     try { sh.setRightToLeft(true); } catch (e) { /* ignore */ }
   }
@@ -58,7 +90,8 @@ var Reports = (function () {
         return [o.id, o.customerId, nm(o.id), ph(o.id), stations[o.stationId] || '', ORDER_STATUS_LABELS[o.status] || o.status, cartons,
           o.estimatedTotal, o.maxTotal, o.holdTotal, o.orderFee, Time.fmt(o.confirmedAt), WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
           o.finalAmount, o.chargedAmount, o.refundedAmount, PAYMENT_STATUS_LABELS[o.paymentStatus || ''] || o.paymentStatus];
-      }));
+      }),
+      { only: function (r) { return r[5] === ORDER_STATUS_LABELS.CONFIRMED; }, onlyLabel: 'הזמנות מאושרות', sums: [6, 7, 8, 9, 10, 13, 14, 15], counts: [5, 4, 12, 16] });
 
     var detail = [];
     var byProduct = {};
@@ -78,7 +111,8 @@ var Reports = (function () {
         byProduct[p.id].qty += i.qty; byProduct[p.id].orders[o.id] = 1;
       });
     });
-    writeSheet(ss, SHEETS[1], ['הזמנה', 'לקוח', 'טלפון', 'תחנה', 'מוצר', 'סוג קרטון / יחידות', 'כמות', 'מחיר (לק"ג / ליחידה)', 'משקל מרבי לקרטון', 'סכום מרבי'], detail);
+    writeSheet(ss, SHEETS[1], ['הזמנה', 'לקוח', 'טלפון', 'תחנה', 'מוצר', 'סוג קרטון / יחידות', 'כמות', 'מחיר (לק"ג / ליחידה)', 'משקל מרבי לקרטון', 'סכום מרבי'], detail,
+      { sums: [6, 9], counts: [4, 3] });
     // ריכוז לפי תחנות: לכל תחנה – שורה לכל לקוח ומוצר (לחלוקה), ואחריהן סה"כ לתחנה לפי מוצר
     var stationRows = [];
     var byStationCust = {};
@@ -102,13 +136,20 @@ var Reports = (function () {
       stationRows.push([st, 'סה"כ פריטים בתחנה (' + (stOrders.length === 1 ? 'הזמנה אחת' : stOrders.length + ' הזמנות') + ')', '', '', stCartons]);
       stationRows.push(['', '', '', '', '']);
     });
-    writeSheet(ss, SHEETS[2], ['תחנה', 'לקוח', 'טלפון', 'מוצר', 'כמות'], stationRows);
+    var stExtra = [['סה"כ תחנות', Object.keys(byStationCust).length]];
+    Object.keys(byStationCust).sort(function (a, b) { return a.localeCompare(b, 'he'); }).forEach(function (st) {
+      var q = 0; byStationCust[st].forEach(function (o) { (o.items || []).forEach(function (i) { q += i.qty; }); });
+      stExtra.push(['   ' + (st || 'ללא תחנה'), byStationCust[st].length + ' הזמנות', q + ' פריטים']);
+    });
+    writeSheet(ss, SHEETS[2], ['תחנה', 'לקוח', 'טלפון', 'מוצר', 'כמות'], stationRows,
+      { only: function (r) { return r[1] && String(r[1]).indexOf('סה"כ') !== 0; }, onlyLabel: 'שורות לקוח', sums: [4], counts: [3], extra: stExtra });
 
     var cartonsAll = Db.where('OrderCartons', function (c) { return c.saleId === saleId && c.status !== 'REMOVED'; });
     var weightByProduct = {};
     cartonsAll.forEach(function (c) { if (c.finalWeightKg != null) weightByProduct[c.saleProductId] = (weightByProduct[c.saleProductId] || 0) + c.finalWeightKg; });
     writeSheet(ss, SHEETS[3], ['מוצר', 'סוג קרטון / יחידות', 'מחיר', 'סה"כ כמות', 'מספר הזמנות', 'סה"כ משקל סופי (ק"ג)'],
-      Object.keys(byProduct).map(function (k) { var x = byProduct[k]; return [x.name, x.ct, x.price, x.qty, Object.keys(x.orders).length, Util.kg(weightByProduct[k] || 0)]; }));
+      Object.keys(byProduct).map(function (k) { var x = byProduct[k]; return [x.name, x.ct, x.price, x.qty, Object.keys(x.orders).length, Util.kg(weightByProduct[k] || 0)]; }),
+      { sums: [3, 5], extra: [['מספר מוצרים', Object.keys(byProduct).length], ['הזמנות מאושרות', orders.filter(function (o) { return o.status === 'CONFIRMED'; }).length]] });
 
     var pays = Payments.listForSale(saleId);
     var holds = Db.where('Holds', function (h) { return h.saleId === saleId; });
@@ -127,16 +168,22 @@ var Reports = (function () {
       payRows.push(['', h.id, h.orderId, nm(h.orderId), ph(h.orderId), h.amount, h.used, h.released,
         Util.money(h.amount - h.used - h.released), h.status, h.approvalNumber, '']);
     });
-    writeSheet(ss, SHEETS[4], ['מועד', 'מזהה פעולה', 'הזמנה', 'לקוח', 'טלפון', 'סוג', 'סכום', 'סטטוס', 'מספר עסקה', 'מספר אישור', 'קוד תשובה', 'תיאור'], payRows);
+    var payExtra = [['מספר פעולות תשלום', pays.length]], pg = {}, pgo = [];
+    pays.forEach(function (p) { var k = p.typeLabel + ' – ' + p.statusLabel; if (!pg[k]) { pg[k] = { n: 0, s: 0 }; pgo.push(k); } pg[k].n++; pg[k].s += Number(p.amount) || 0; });
+    pgo.forEach(function (k) { payExtra.push(['   ' + k, pg[k].n + ' פעולות', 'סכום: ' + Util.money(pg[k].s)]); });
+    if (posReceipts.length) payExtra.push(['תקבולי קופה', posReceipts.length, 'סכום: ' + Util.money(posReceipts.reduce(function (t, r) { return t + (Number(r[6]) || 0); }, 0))]);
+    if (holds.length) payExtra.push(['תפיסות מסגרת', holds.length, 'סכום: ' + Util.money(holds.reduce(function (t, h) { return t + (Number(h.amount) || 0); }, 0)) + ' · נוצל: ' + Util.money(holds.reduce(function (t, h) { return t + (Number(h.used) || 0); }, 0))]);
+    writeSheet(ss, SHEETS[4], ['מועד', 'מזהה פעולה', 'הזמנה', 'לקוח', 'טלפון', 'סוג', 'סכום', 'סטטוס', 'מספר עסקה', 'מספר אישור', 'קוד תשובה', 'תיאור'], payRows, { extra: payExtra });
 
     writeSheet(ss, SHEETS[5], ['הזמנה', 'לקוח', 'טלפון', 'מוצר', 'קרטון #', 'משקל מרבי', 'משקל שהוזן', 'משקל סופי', 'מקור המשקל', 'מחיר לק"ג', 'סכום', 'סטטוס', 'מועד נעילה'],
       cartonsAll.sort(function (a, b) { return String(a.orderId).localeCompare(b.orderId) || a.seq - b.seq; }).map(function (c) {
         return [c.orderId, nm(c.orderId), ph(c.orderId), c.productName, c.seq, c.maxWeightKg, c.weightKg, c.finalWeightKg,
           WEIGHT_SOURCE_LABELS[c.weightSource] || '', c.unit ? (c.unitPrice != null ? c.unitPrice + ' ליחידה' : '') : c.pricePerKg, c.finalAmount, c.status, Time.fmt(c.lockedAt)];
-      }));
+      }),
+      { sums: [5, 6, 7, 10], counts: [3, 8, 11], extra: [['קרטונים בלי משקל סופי', cartonsAll.filter(function (c) { return !c.unit && c.finalWeightKg == null; }).length], ['הזמנות עם קרטונים', Object.keys(cartonsAll.reduce(function (m, c) { m[c.orderId] = 1; return m; }, {})).length]] });
 
     writeSheet(ss, SHEETS[7], ['מועד', 'מספר עסקה', 'סטטוס', 'בוצע ע"י', 'לקוח', 'טלפון', 'מוצר', 'כמות / משקל', 'מחיר', 'סכום שורה', 'סה"כ עסקה', 'שולם', 'מספר אישור', 'מועד תשלום', 'סיבת ביטול'],
-      Pos.reportRows(saleId));
+      Pos.reportRows(saleId), { sums: [9], counts: [2, 3, 6] });
 
     var logRows = [];
     Db.where('Alerts', function (a) { return a.saleId === saleId || orderIds[a.entityId]; }).forEach(function (a) {
@@ -147,7 +194,7 @@ var Reports = (function () {
     });
     logRows.sort(function (a, b) { return b[0] - a[0]; });
     writeSheet(ss, SHEETS[6], ['מועד', 'סוג רשומה', 'פעולה/תקלה', 'ישות', 'מזהה', 'מבצע', 'פרטים', 'מזהה פעולה/סטטוס'],
-      logRows.map(function (r) { return r.slice(1); }));
+      logRows.map(function (r) { return r.slice(1); }), { counts: [1, 2] });
 
     ['Sheet1', 'גיליון1'].forEach(function (n) { var s = ss.getSheetByName(n); if (s && ss.getSheets().length > 1) ss.deleteSheet(s); });
     Db.update('Sales', saleId, { reportDirty: false, reportBuiltAt: Time.now() });

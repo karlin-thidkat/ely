@@ -2381,14 +2381,15 @@
           '<td class="ph"><span dir="ltr">' + esc(o.phone) + '</span>' + (o.phone2 ? '<br><span dir="ltr">' + esc(o.phone2) + '</span>' : '') + '</td>' +
           (withAddr ? '<td>' + esc([o.street, o.city].filter(Boolean).join(', ')) + '</td>' : '') +
           '<td>' + o.items.map(prepItem).join('') + '</td><td class="ref" dir="ltr">' + esc(o.orderRef) + '</td>' + (rep ? '<td class="ok">☐</td>' : '') + '</tr>';
-      }).join('') + '</tbody></table><h3>סיכום כמויות – ' + esc(s.name) + '</h3>' + prepTotalsTable(s.totals) + '</section>';
+      }).join('') + '</tbody></table><h3>סיכום כמויות – ' + esc(s.name) + '</h3>' + prepTotalsTable(s.totals) + prepStats(s.orders, s.totals) + '</section>';
     }).join('');
     var summary = '';
     if (!rep && sts.length) {
       summary = '<section class="st"><div class="hd"><div><div class="t">סיכום המכירה – כמויות להכנה</div><div class="sub">' + esc(d.sale.name) + ' · ' + d.orderCount + ' הזמנות</div></div></div>' +
         '<table class="sum mx"><thead><tr><th>תחנה</th>' + d.totals.map(function (t) { return '<th>' + esc(t.productName) + (t.unit ? '<div class="w">' + esc(t.unitLabel) + '</div>' : '<div class="w">קרטונים</div>') + '</th>'; }).join('') + '</tr></thead><tbody>' +
         sts.map(function (s, si) { return '<tr><td>' + esc(s.name) + '</td>' + d.totals.map(function (t) { return '<td>' + (t.byStation[si] || '') + '</td>'; }).join('') + '</tr>'; }).join('') +
-        '<tr class="tot"><td>סה"כ</td>' + d.totals.map(function (t) { return '<td>' + t.qty + '</td>'; }).join('') + '</tr></tbody></table></section>';
+        '<tr class="tot"><td>סה"כ</td>' + d.totals.map(function (t) { return '<td>' + t.qty + '</td>'; }).join('') + '</tr></tbody></table>' +
+        prepStats([].concat.apply([], sts.map(function (s) { return s.orders; })), d.totals, sts.length) + '</section>';
     }
     var css = '@page{size:A4;margin:11mm 9mm}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#000}' +
       'body{font-family:Arial,"Segoe UI",sans-serif;direction:rtl;font-size:10pt;line-height:1.35}' +
@@ -2405,6 +2406,24 @@
     var meta = '<div class="meta">הופק ' + esc(d.generatedAtText) + (d.sale.distributionAtText ? ' · חלוקה ' + esc(d.sale.distributionAtText) : '') + esc(prepFilterText(d)) + '</div>';
     return { title: title + ' – ' + d.sale.name, html: '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title + ' – ' + d.sale.name) + '</title><style>' + css + '</style></head><body>' + meta + sections + summary + '</body></html>' };
   }
+  /** שורת סיכום מפורט לדוחות ההכנה והנציג: הזמנות, פריטים, תשלום, משקלים חסרים, סטטוסים. */
+  function prepStats(orders, totals, stCount) {
+    var items = (totals || []).reduce(function (a, t) { return a + (Number(t.qty) || 0); }, 0);
+    var paid = orders.filter(function (o) { return o.payState === 'PAID'; }).length;
+    var miss = orders.filter(function (o) { return o.missing; });
+    var st = {}; orders.forEach(function (o) { if (o.statusLabel) st[o.statusLabel] = (st[o.statusLabel] || 0) + 1; });
+    var pay = {}; orders.forEach(function (o) { if (o.payLabel && o.payState !== 'PAID') pay[o.payLabel] = (pay[o.payLabel] || 0) + 1; });
+    var list = function (m) { return Object.keys(m).map(function (k) { return esc(k) + ': ' + m[k]; }).join(' · '); };
+    return '<h3>סיכום מפורט</h3><table class="sum"><tbody>' +
+      (stCount ? '<tr><td>תחנות</td><td><b>' + stCount + '</b></td></tr>' : '') +
+      '<tr><td>הזמנות</td><td><b>' + orders.length + '</b></td></tr>' +
+      '<tr><td>סה"כ פריטים (קרטונים ויחידות)</td><td><b>' + items + '</b></td></tr>' +
+      '<tr><td>שולמו במלואן</td><td><b>' + paid + '</b> מתוך ' + orders.length + '</td></tr>' +
+      (Object.keys(pay).length ? '<tr><td>לא שולמו במלואן</td><td>' + list(pay) + '</td></tr>' : '') +
+      (Object.keys(st).length ? '<tr><td>סטטוס מיוחד</td><td>' + list(st) + '</td></tr>' : '') +
+      '<tr><td>הזמנות עם משקל חסר</td><td><b>' + miss.length + '</b>' + (miss.length ? ' (' + miss.reduce(function (a, o) { return a + o.missing; }, 0) + ' קרטונים)' : '') + '</td></tr>' +
+      '</tbody></table>';
+  }
   /** סגנון משותף למסמכי PDF מטבלאות: A4, מימין לשמאל, שחור-לבן ברור. */
   function pdfCss(landscape) {
     return '@page{size:A4' + (landscape ? ' landscape' : '') + ';margin:11mm 9mm}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#000}' +
@@ -2413,7 +2432,8 @@
       'h1{font-size:15pt;margin:0 0 2px}h2{font-size:11.5pt;margin:12px 0 4px;padding:3px 6px;background:#eee;border-right:3pt solid #000}.meta{font-size:8.5pt;margin-bottom:8px;color:#333}' +
       'table{width:100%;border-collapse:collapse;margin:0 0 6px}th,td{border:.6pt solid #777;padding:3px 5px;text-align:right;vertical-align:top}th{background:#f0f0f0;font-size:8.5pt}' +
       'tr{page-break-inside:avoid}thead{display:table-header-group}.n{width:7mm;text-align:center}.ltr{direction:ltr;unicode-bidi:embed;white-space:nowrap}' +
-      '.box{display:flex;gap:6mm;flex-wrap:wrap;border:.8pt solid #000;padding:5px 8px;margin:6px 0 4px;font-size:10pt}.box b{font-size:12pt}.ok{width:10mm}';
+      '.box{display:flex;gap:6mm;flex-wrap:wrap;border:.8pt solid #000;padding:5px 8px;margin:6px 0 4px;font-size:10pt}.box b{font-size:12pt}.ok{width:10mm}' +
+      '.summ{page-break-inside:avoid;margin-top:8mm}.scs{display:flex;flex-wrap:wrap;gap:5mm}.sc{min-width:55mm}.sc table{width:auto;min-width:55mm}.sc b{display:block;margin:4px 0 2px}.tot td{font-weight:800;border-top:1.4pt solid #000}';
   }
   /** כל טבלת רשימה במסך – כ-PDF: השורות שמוצגות (אחרי חיפוש וסינון), בלי כפתורים ושדות עריכה. */
   function tableDoc(wrap) {
@@ -2442,7 +2462,51 @@
     var now = new Date(), pad = function (x) { return (x < 10 ? '0' : '') + x; };
     var when = pad(now.getDate()) + '/' + pad(now.getMonth() + 1) + '/' + now.getFullYear() + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
     return { title: title, html: '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>' + pdfCss(cols > 7) + '</style></head><body>' +
-      '<h1>' + esc(title) + '</h1><div class="meta">הופק ' + when + ' · ' + n + ' שורות</div>' + t.outerHTML + '</body></html>' };
+      '<h1>' + esc(title) + '</h1><div class="meta">הופק ' + when + ' · ' + n + ' שורות</div>' + t.outerHTML + tableSummary(t) + '</body></html>' };
+  }
+  /**
+   * סיכום מפורט לסוף טבלה: מספר שורות; לעמודות מספריות (סכומים, משקלים, כמויות) – סה"כ, ממוצע, מינימום ומקסימום;
+   * לעמודות עם ערכים חוזרים (סטטוס, תחנה, סוג) – כמה שורות מכל ערך.
+   */
+  function tableSummary(t) {
+    var heads = Array.prototype.map.call(t.querySelectorAll('thead th'), function (th) { return th.textContent.trim(); });
+    var rows = Array.prototype.map.call(t.querySelectorAll('tbody tr'), function (tr) {
+      return Array.prototype.map.call(tr.children, function (td) { return (td.textContent || '').replace(/\s+/g, ' ').trim(); });
+    }).filter(function (r) { return r.length >= heads.length - 1; });
+    var n = rows.length;
+    if (!n) return '';
+    var fmt = function (v) { return (Math.round(v * 100) / 100).toLocaleString('he-IL'); };
+    var skip = /^(#|טלפון|מזהה|הזמנה|מספר|נייד|אסמכתא|קוד)/;
+    var nums = [], cats = [];
+    heads.forEach(function (h, i) {
+      if (!h || skip.test(h)) return;
+      var vals = rows.map(function (r) { return r[i] || ''; }).filter(Boolean);
+      if (!vals.length) return;
+      var money = false, kg = false;
+      var parsed = vals.map(function (v) {
+        if (/₪/.test(v)) money = true;
+        if (/ק"ג|קג/.test(v)) kg = true;
+        var c = v.replace(/₪|ק"ג|קג|\u200e|\u200f/g, '').replace(/,/g, '').trim();
+        return /^-?\d+(\.\d+)?$/.test(c) ? Number(c) : null;
+      });
+      var ok = parsed.filter(function (x) { return x !== null; });
+      if (ok.length && ok.length >= vals.length * 0.8) {
+        var s = ok.reduce(function (a, b) { return a + b; }, 0);
+        var u = money ? ' ₪' : (kg ? ' ק"ג' : '');
+        nums.push('<tr><td>' + esc(h) + '</td><td><b>' + fmt(s) + u + '</b></td><td>' + fmt(s / ok.length) + u + '</td><td>' + fmt(Math.min.apply(null, ok)) + u + '</td><td>' + fmt(Math.max.apply(null, ok)) + u + '</td><td>' + ok.length + '</td></tr>');
+        return;
+      }
+      var m = {}, order = [];
+      vals.forEach(function (v) { if (v.length > 40) return; if (!(v in m)) { m[v] = 0; order.push(v); } m[v]++; });
+      if (order.length >= 1 && order.length <= 15 && order.length < vals.length) {
+        order.sort(function (a, b) { return m[b] - m[a]; });
+        cats.push('<div class="sc"><b>' + esc(h) + '</b><table>' + order.map(function (v) { return '<tr><td>' + esc(v) + '</td><td>' + m[v] + '</td><td>' + Math.round(m[v] / n * 100) + '%</td></tr>'; }).join('') +
+          (vals.length < n ? '<tr><td>(ריק)</td><td>' + (n - vals.length) + '</td><td>' + Math.round((n - vals.length) / n * 100) + '%</td></tr>' : '') + '</table></div>');
+      }
+    });
+    return '<section class="summ"><h2>סיכום מפורט</h2><div class="box"><span>מספר שורות: <b>' + n + '</b></span></div>' +
+      (nums.length ? '<table><thead><tr><th>עמודה</th><th>סה"כ</th><th>ממוצע</th><th>מינימום</th><th>מקסימום</th><th>שורות עם ערך</th></tr></thead><tbody>' + nums.join('') + '</tbody></table>' : '') +
+      (cats.length ? '<div class="scs">' + cats.join('') + '</div>' : '') + '</section>';
   }
   /** דוח משקלים: מי הזין משקל ומי לא – לפי תחנה, מוכן להדפסה או לשמירה כ-PDF. */
   A.weightsPdf = function (el) {
@@ -2467,8 +2531,27 @@
       '<h1>' + esc(title) + '</h1><div class="meta">הופק ' + esc(d.generatedAtText) + (d.sale.distributionAtText ? ' · חלוקה ' + esc(d.sale.distributionAtText) : '') + ' · ' + esc(d.sale.phaseLabel || '') + '</div>' +
       '<div class="box"><span>הזמנות: <b>' + t.orders + '</b></span><span>הזינו הכל: <b>' + t.all + '</b></span><span>הזינו חלקית: <b>' + t.partial + '</b></span>' +
       '<span>לא הזינו בכלל: <b>' + t.none + '</b></span><span>קרטונים בלי משקל: <b>' + t.missingCartons + '</b> מתוך ' + t.cartons + '</span></div>' +
-      (t.orders ? sec('NONE', 'לא הזינו אף משקל') + sec('PARTIAL', 'הזינו חלק מהמשקלים') + sec('ALL', 'הזינו את כל המשקלים') : '<p>אין הזמנות מאושרות עם קרטונים לשקילה.</p>') +
+      (t.orders ? sec('NONE', 'לא הזינו אף משקל') + sec('PARTIAL', 'הזינו חלק מהמשקלים') + sec('ALL', 'הזינו את כל המשקלים') + weightsSummary(d) : '<p>אין הזמנות מאושרות עם קרטונים לשקילה.</p>') +
       '</body></html>' };
+  }
+  /** סיכום מפורט לסוף דוח המשקלים: לפי תחנה ובסה"כ – הזמנות, מצב ההזנה, קרטונים, סכומים ויתרות. */
+  function weightsSummary(d) {
+    var by = {}, order = [];
+    var add = function (k, x) {
+      var s = by[k] || (by[k] = { orders: 0, all: 0, partial: 0, none: 0, cartons: 0, byCustomer: 0, byAdmin: 0, missing: 0, final: 0, due: 0, dueN: 0 });
+      s.orders++; s[x.state === 'ALL' ? 'all' : (x.state === 'PARTIAL' ? 'partial' : 'none')]++;
+      s.cartons += x.cartons || 0; s.byCustomer += x.byCustomer || 0; s.byAdmin += x.byAdmin || 0; s.missing += x.missing || 0;
+      s.final += Number(x.finalAmount) || 0; if (Number(x.due) > 0) { s.due += Number(x.due); s.dueN++; }
+    };
+    d.rows.forEach(function (x) { var k = x.stationName || 'ללא תחנה'; if (!by[k]) order.push(k); add(k, x); add('\u0000', x); });
+    var pct = function (a, b) { return b ? Math.round(a / b * 100) + '%' : '—'; };
+    var row = function (name, s, tot) {
+      return '<tr' + (tot ? ' class="tot"' : '') + '><td>' + esc(name) + '</td><td>' + s.orders + '</td><td>' + s.all + '</td><td>' + s.partial + '</td><td>' + s.none + '</td><td>' + pct(s.all, s.orders) + '</td>' +
+        '<td>' + s.cartons + '</td><td>' + s.byCustomer + '</td><td>' + s.byAdmin + '</td><td>' + s.missing + '</td><td>' + money(s.final) + '</td><td>' + s.dueN + '</td><td>' + money(s.due) + '</td></tr>';
+    };
+    return '<section class="summ"><h2>סיכום מפורט</h2><table><thead><tr><th>תחנה</th><th>הזמנות</th><th>הזינו הכל</th><th>חלקית</th><th>לא הזינו</th><th>% השלמה</th>' +
+      '<th>קרטונים</th><th>הזין הלקוח</th><th>הזין המנהל</th><th>בלי משקל</th><th>סכום סופי</th><th>עם יתרה</th><th>סה"כ יתרות</th></tr></thead><tbody>' +
+      order.map(function (k) { return row(k, by[k]); }).join('') + row('סה"כ', by['\u0000'], true) + '</tbody></table></section>';
   }
   /** תצוגה מקדימה במסך מלא; משם הדפסה או «שמירה כ-PDF». */
   function previewDoc(doc, onPrint) {

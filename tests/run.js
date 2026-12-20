@@ -424,6 +424,18 @@ gasOnly('sale report spreadsheet has all 7 required sheets and no card tokens', 
   const dump = JSON.stringify(ss.sheets.map((s) => s.data));
   assert.ok(dump.indexOf('mtok_') < 0, 'tokens are not in the sale file');
   assert.ok(dump.indexOf('c1@example.test') < 0, 'customer contact details are not in the sale file');
+  // סיכום מפורט בסוף כל גיליון
+  g.Reports.SHEETS.forEach((n) => {
+    const d = ss.getSheetByName(n).data;
+    assert.ok(d.some((r) => r[0] === 'סיכום'), 'summary in ' + n);
+    assert.ok(d.some((r) => r[0] === 'מספר שורות'), 'row count in ' + n);
+  });
+  const od = ss.getSheetByName(g.Reports.SHEETS[0]).data;
+  const confirmedRows = od.filter((r) => r[5] === 'מאושרת').length;
+  const lbl = od.find((r) => r[0] === 'הזמנות מאושרות');
+  assert.ok(lbl && lbl[1] === confirmedRows, 'confirmed count ' + JSON.stringify(lbl) + ' vs ' + confirmedRows);
+  assert.ok(od.some((r) => /^סה"כ סכום סופי/.test(r[0])), 'final amount total');
+  assert.ok(od.some((r) => r[0] === 'לפי תחנה:'), 'count by station');
 });
 
 test('sale can be completed once everything is charged', () => {
