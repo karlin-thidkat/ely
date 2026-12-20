@@ -290,6 +290,13 @@ await test('two Gmail accounts: the second sends when the first reaches its dail
   assert.strictEqual(last.status, 'PENDING');
   assert.strictEqual(Number(last.attempts), 0, 'quota is not counted as a failed attempt');
   assert.ok(Number(last.next_at) > Date.now(), 'waits for the quota to renew');
+  assert.ok(Number(last.next_at) <= Date.now() + 3600000 + 5000, 'retried within an hour, not tomorrow');
+  // המכסה התפנתה: חשבון שסומן «מלא» מושהה רק לשעה. סימון ישן (תחילת היום) לא חוסם, וגם 100 מיילים מקומיים לא חוסמים
+  ctx.MailApp.getRemainingDailyQuota = () => 100; quota1 = 100;
+  db3.sql.exec("UPDATE _props SET v = ? WHERE k LIKE 'relayfull:%'", String(Date.now() - 2 * 3600000));
+  db3.sql.exec("UPDATE _outbox SET next_at = 0 WHERE status = 'PENDING'");
+  await c3.flushOutbox();
+  assert.strictEqual(db3.sql.exec("SELECT COUNT(*) AS n FROM _outbox WHERE status = 'PENDING'").toArray()[0].n, 0, 'sent once the pause is over');
   // חתימה שגויה – הקובץ העצמאי מסרב
   const bad = JSON.parse(ctx.doPost({ parameter: { hook: 'mail' }, postData: { contents: JSON.stringify({ ts: Date.now(), to: 'x@example.test', subject: 's', html: 'h', sig: 'abc' }) } }).getContent());
   assert.strictEqual(bad.error, 'forbidden');
