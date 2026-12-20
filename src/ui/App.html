@@ -2726,10 +2726,12 @@
         (o.missingWeights ? '<div class="note bad"><p><b>חסר משקל בפועל ל-' + o.missingWeights + ' קרטונים.</b> ' +
           (o.weightsStatus === 'OPEN' ? 'הלקוח עוד לא הזין להם משקל.' : 'ההזמנה ננעלה לפי המשקל המרבי לקרטונים האלה.') + ' אפשר להזין את המשקל בפועל במקום הלקוח.</p>' +
           (canAdminW ? '<button class="btn primary" data-a="adminWeights">הזנת משקלים חסרים…</button>' : '<p class="small muted">עדכון אחרי נעילה אפשרי רק בתשלום בקישור.</p>') + '</div>' : '') +
-        '<div class="card table-wrap"><table><thead><tr><th>#</th><th>מוצר</th><th>מרבי</th><th>הוזן</th><th>סופי</th><th>מקור</th><th>סכום</th></tr></thead><tbody>' +
+        '<div class="card table-wrap"><table><thead><tr><th>#</th><th>מוצר</th><th>מרבי</th><th>הוזן</th><th>סופי</th><th>מקור</th><th>סכום</th><th></th></tr></thead><tbody>' +
         o.cartons.map(function (c) {
           return '<tr' + (c.missing ? ' class="hl"' : '') + '><td>' + c.seq + '</td><td>' + esc(c.productName) + '</td><td>' + kg(c.maxWeightKg) + '</td><td>' + (c.missing ? chip('חסר משקל', 'bad') : kg(c.weightKg)) + '</td><td>' + kg(c.finalWeightKg) + '</td>' +
-            '<td class="small">' + esc(c.weightSourceLabel || '') + (c.weightByName ? '<div class="muted">' + esc(c.weightByName) + ' · ' + esc(c.weightEnteredAtText || '') + '</div>' : '') + '</td><td>' + money(c.finalAmount) + '</td></tr>';
+            '<td class="small">' + esc(c.weightSourceLabel || '') + (c.weightByName ? '<div class="muted">' + esc(c.weightByName) + ' · ' + esc(c.weightEnteredAtText || '') + '</div>' : '') +
+            (c.addedAfterLock ? '<div>' + chip('נוסף אחרי הסגירה', 'warn') + '</div>' : '') + '</td><td>' + money(c.finalAmount) + '</td>' +
+            '<td>' + (c.addedAfterLock && o.canAddLocked ? '<button class="btn small danger" data-a="adminRemoveAdded" data-id="' + esc(c.id) + '">הסרה</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
     var prepaying = prepay() && o.status === 'CONFIRMED' && o.finalAmount == null && o.due > 0;
@@ -2814,6 +2816,15 @@
         S.ctx.o = v; renderAdminOrder();
         toast(v.due > 0 ? 'הפריטים נוספו – לתשלום ' + money(v.due) : 'הפריטים נוספו');
       });
+    });
+  };
+  A.adminRemoveAdded = function (el) {
+    var o = S.ctx.o, id = el.getAttribute('data-id');
+    var c = o.cartons.filter(function (x) { return x.id === id; })[0] || {};
+    confirmDialog('הסרת פריט שנוסף', '<p>להסיר מההזמנה את <b>' + esc(c.productName || '') + ' #' + (c.seq || '') + '</b> (' + money(c.finalAmount) + ')?</p>' +
+      '<p>הסכום הסופי יחושב מחדש, וללקוח תישלח בקשת תשלום מתוקנת. אם כבר שילם יותר – ההפרש יירשם לו כזיכוי. הפעולה נרשמת ביומן.</p>', 'הסרה', true).then(function (y) {
+      if (!y) return;
+      busy(el, call('admin.orders.removeAdded', { orderId: o.id, cartonIds: [id] })).then(function (v) { S.ctx.o = v; renderAdminOrder(); toast('הפריט הוסר – לתשלום ' + money(v.due)); });
     });
   };
   A.adminCancelOrder = function (el) {

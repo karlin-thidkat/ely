@@ -363,7 +363,7 @@ var Payments = (function () {
       Db.update('Orders', order.id, { paymentStatus: 'AWAITING_PAYMENT', chargedAmount: charged });
       var o = Db.get('Orders', order.id);
       Audit.log(actor, 'PAYMENT_REQUESTED', 'Order', order.id, { finalAmount: o.finalAmount, due: dueOf(o), saleId: o.saleId }, null, o.saleId);
-      if (!(opts && opts.silent)) Notify.paymentRequest(o, Sales.get(o.saleId), dueOf(o), payUrl(o), !!(opts && opts.resend));
+      if (!(opts && opts.silent)) Notify.paymentRequest(o, Sales.get(o.saleId), dueOf(o), payUrl(o), !!(opts && opts.resend), opts && opts.tag);
       Sales.markDirty(o.saleId);
     }
     return Db.get('Orders', order.id);
@@ -383,7 +383,7 @@ var Payments = (function () {
       o = Db.get('Orders', o.id);
     }
     Db.update('Orders', o.id, { payStartedAt: 0 });
-    return requestPayment(Db.get('Orders', o.id), actor, { resend: true, silent: !!(opts && opts.silent), force: !!(opts && opts.force) || o.paymentStatus === 'AWAITING_PAYMENT' });   // כבר נשלחה בקשה – לא חוזרים לבדיקה
+    return requestPayment(Db.get('Orders', o.id), actor, { resend: true, silent: !!(opts && opts.silent), force: !!(opts && opts.force) || o.paymentStatus === 'AWAITING_PAYMENT', tag: opts && opts.tag });   // כבר נשלחה בקשה – לא חוזרים לבדיקה
   }
   /** המנהל בדק ולא נמצא תשלום מראש: שליחת בקשת התשלום (עם קישור) ללקוח. */
   function adminRequestPayment(actor, p) {

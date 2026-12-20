@@ -222,6 +222,17 @@ test('admin adds items to an order whose weights are locked: only the addition i
   assert.strictEqual(v.finalAmount, final0 + 360 + 20);
   assert.strictEqual(v.due, due0 + 380);
   fails('admin.orders.addLocked', { orderId: o2, weighed: [{ saleProductId: p1, weightKg: -1 }] }, admin, 'VALIDATION');
+  // added by mistake → removed; the customer gets a corrected request, even when the amount equals an earlier one
+  const m1 = queued('PAYMENT_REQUEST', 'c2@example.test').length;
+  const orig = v.cartons.find((c) => !c.addedAfterLock);
+  fails('admin.orders.removeAdded', { orderId: o2, cartonIds: [orig.id] }, admin, 'LOCKED');
+  v = ok('admin.orders.removeAdded', { orderId: o2, cartonIds: v.cartons.filter((c) => c.addedAfterLock).map((c) => c.id) }, admin);
+  assert.strictEqual(v.cartons.length, n0); assert.strictEqual(v.finalAmount, final0); assert.strictEqual(v.due, due0);
+  assert.strictEqual(v.paymentStatus, 'AWAITING_PAYMENT'); assert.strictEqual(amountOf(v.payUrl), String(due0));
+  const mm = queued('PAYMENT_REQUEST', 'c2@example.test');
+  assert.strictEqual(mm.length, m1 + 1, 'corrected request sent');
+  assert.ok(!mm[mm.length - 1].html.includes('נוספו פריטים'));
+  assert.ok(rows('AuditLog').some((x) => x.action === 'ADMIN_REMOVE_ADDED' && x.entityId === o2));
   // an order whose weights are still open is edited in the regular card
   const open = rows('Orders').find((o) => o.status === 'CONFIRMED' && o.weightsStatus === 'OPEN');
   if (open) fails('admin.orders.addLocked', { orderId: open.id, items: items(open.items[0].saleProductId, 1) }, admin, 'STATE');

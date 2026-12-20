@@ -388,10 +388,10 @@ var Notify = (function () {
       Email.enqueue('CHARGE_RECEIPT', c.email, Templates.chargeReceipt(c, sale, order, cartons), { dedupeKey: 'receipt:' + order.id, sendNow: true });
     },
     /** resend – בקשה חדשה כשהיתרה השתנתה (למשל אחרי שנרשם תשלום מראש): מזהה נפרד לפי הסכום. */
-    paymentRequest: function (order, sale, due, url, resend) {
+    paymentRequest: function (order, sale, due, url, resend, tag) {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue('PAYMENT_REQUEST', c.email, Templates.paymentRequest(c, sale, order, Weights.cartons(order.id), due, url),
-        { dedupeKey: 'payreq:' + order.id + (resend ? ':' + Math.round(due * 100) : ''), sendNow: true });
+        { dedupeKey: 'payreq:' + order.id + (resend ? ':' + Math.round(due * 100) : '') + (tag ? ':' + tag : ''), sendNow: true });
     },
     weightFix: function (order, sale, lines, deadline, url, key) {
       var c = customer(order.customerId); if (!c) return;

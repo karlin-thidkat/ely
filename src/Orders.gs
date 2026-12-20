@@ -499,6 +499,39 @@ var Orders = (function () {
     return adminView(order.id);
   }
 
+  /**
+   * הסרת קרטון/יחידה שנוספו אחרי הנעילה (adminAddLocked) – למשל הוספה בטעות. רק שורות שנוספו כך; שאר ההזמנה לא משתנה.
+   * הסכום הסופי מחושב מחדש; ללקוח נשלחת בקשת תשלום מתוקנת (או, אם כבר שילם יותר – ההפרש נרשם כזיכוי).
+   */
+  function adminRemoveAdded(actor, p) {
+    var order = Db.getOrThrow('Orders', Util.str(p.orderId, 64), 'ההזמנה לא נמצאה');
+    Util.assert(Payments.linkMode() && order.status === 'CONFIRMED' && order.finalAmount != null, 'STATE', 'אפשר להסיר רק מהזמנה שנסגרה, בתשלום בקישור');
+    Util.assert(order.paymentStatus !== 'CHARGING', 'STATE', 'החיוב של ההזמנה עדיין בתהליך – נסו שוב בעוד רגע');
+    var ids = (Array.isArray(p.cartonIds) ? p.cartonIds : []).map(function (x) { return Util.str(x, 64); });
+    Util.assert(ids.length > 0 && ids.length <= 100, 'VALIDATION', 'לא נבחר קרטון להסרה');
+    var cur = {}, seen = {}, removed = [];
+    (order.items || []).forEach(function (i) { cur[i.saleProductId] = i.qty; });
+    ids.forEach(function (id) {
+      var c = Db.get('OrderCartons', id);
+      Util.assert(c && c.orderId === order.id && c.status !== 'REMOVED' && !seen[id], 'NOT_FOUND', 'הקרטון לא נמצא בהזמנה');
+      Util.assert(c.addedAfterLock, 'LOCKED', 'אפשר להסיר כאן רק פריט שנוסף אחרי סגירת ההזמנה. לשאר ההזמנה – זיכוי.');
+      seen[id] = 1;
+      cur[c.saleProductId] = Math.max(0, (cur[c.saleProductId] || 0) - 1);
+      removed.push({ cartonId: c.id, productName: c.productName, seq: c.seq, amount: c.finalAmount });
+    });
+    Db.updateMany('OrderCartons', ids.map(function (id) { return { id: id, patch: { status: 'REMOVED' } }; }));
+    var sale = Sales.getOrThrow(order.saleId), cat = catalog(sale.id);
+    var items = Object.keys(cur).filter(function (k) { return cur[k] > 0; }).map(function (k) { return { saleProductId: k, qty: cur[k] }; });
+    var c2 = calc(sale, items, cat);
+    var sum = Util.sum(Db.where('OrderCartons', function (x) { return x.orderId === order.id && x.status !== 'REMOVED'; }), function (x) { return Number(x.finalAmount) || 0; });
+    var finalAmount = Util.money(sum + (Number(order.orderFee) || 0));
+    Db.update('Orders', order.id, { items: items, maxTotal: c2.maxTotal, estimatedTotal: c2.estTotal, finalAmount: finalAmount, updatedBy: actor.id });
+    Audit.log(actor, 'ADMIN_REMOVE_ADDED', 'Order', order.id, { saleId: sale.id, removed: removed, finalBefore: order.finalAmount, finalAfter: finalAmount }, null, sale.id);
+    Sales.markDirty(sale.id);
+    Payments.afterFinalChange(order.id, actor, { force: order.paymentStatus !== 'PAYMENT_CHECK', tag: 'rm' + Time.now() });
+    return adminView(order.id);
+  }
+
   function adminCancel(actor, p) {
     var order = Db.getOrThrow('Orders', p.orderId, 'ההזמנה לא נמצאה');
     var sale = Sales.getOrThrow(order.saleId);
@@ -646,7 +679,7 @@ var Orders = (function () {
   return {
     paymentsSummary: paymentsSummary, catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
     saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
-    adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminCancel: adminCancel, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
+    adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminRemoveAdded: adminRemoveAdded, adminCancel: adminCancel, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
     customerHome: customerHome, customerSale: customerSale, saleStationFor: saleStationFor, myStation: myStation, syncCartons: syncCartons, applyProfileStation: applyProfileStation
   };
 })();
