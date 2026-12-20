@@ -1068,7 +1068,7 @@
   };
 
   // ================= ממשק ניהול =================
-  var ADMIN_TABS = [['dashboard', 'לוח בקרה'], ['sales', 'מכירות'], ['catalog', 'קטלוג'], ['customers', 'לקוחות'], ['pos', 'קופה'], ['settings', 'הגדרות ודוא"ל'], ['emails', 'מיילים'], ['audit', 'יומן פעולות']];
+  var ADMIN_TABS = [['dashboard', 'לוח בקרה'], ['sales', 'מכירות'], ['catalog', 'קטלוג'], ['customers', 'לקוחות'], ['settings', 'הגדרות ודוא"ל'], ['emails', 'מיילים'], ['audit', 'יומן פעולות']];
   function tabs(list, current, action) {
     return '<div class="tabs">' + list.map(function (t) {
       return '<button class="' + (t[0] === current ? 'on' : '') + '" data-a="' + action + '" data-t="' + t[0] + '">' + esc(t[1]) + '</button>';
@@ -1249,21 +1249,32 @@
 
   // ---------------- קופה – מכירות מזדמנות ----------------
   function posChipCls(s) { return s === 'PAID' ? 'ok' : (s === 'PENDING' ? 'warn' : (s === 'FAILED' ? 'bad' : '')); }
-  ADMIN.pos = function () {
-    return call('admin.pos.list', {}).then(function (list) {
+  /** קופה של מכירה אחת (לשונית בתוך המכירה). */
+  var SALE_TAB_POS = function () {
+    sb('<div class="loading">טוען…</div>');
+    var saleId = S.ctx.v.sale.id;
+    posListHtml(saleId).then(function (html) { sb(html); });
+  };
+  ADMIN.pos = function () { return posListHtml(''); };
+  function posListHtml(saleId) {
+    return call('admin.pos.list', saleId ? { saleId: saleId } : {}).then(function (list) {
       return '<div class="note small">עסקת קופה היא מכירה נפרדת מההזמנות (סחורה שנותרה וכד׳). התשלום מתבצע בדף המאובטח של נדרים פלוס, בקישור עם סכום נעול. ' +
         'העסקה מסומנת «שולמה» רק אחרי אישור מנדרים: עדכון אוטומטי, או רישום מספר האישור מנדרים. פרטי אשראי לא נשמרים במערכת.</div>' +
-        '<p><button class="btn primary" ' + navAttr('posnew', {}) + '>עסקה חדשה</button></p>' +
+        '<p><button class="btn primary" ' + navAttr('posnew', saleId ? { saleId: saleId } : {}) + '>עסקה חדשה</button></p>' +
         (list.length ? '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th>עסקה</th><th>לקוח</th><th>טלפון</th><th>מכירה</th><th>סכום</th><th>סטטוס</th><th>בוצע ע"י</th></tr></thead><tbody>' +
           list.map(function (x) {
             return '<tr><td class="small">' + esc(x.createdAtText) + '</td><td><a href="#" ' + navAttr('postx', { id: x.id }) + ' class="ltr">' + esc(x.ref) + '</a></td><td>' + esc(x.customerName || '—') + '</td><td class="ltr">' + esc(x.customerPhone || '') + '</td>' +
               '<td class="small">' + esc(x.saleName) + '</td><td>' + money(x.total) + '</td><td>' + chip(x.statusLabel, posChipCls(x.status)) + (x.extraPayments.length ? ' ' + chip('תשלום נוסף', 'bad') : '') + '</td><td class="small">' + esc(x.createdByName) + '</td></tr>';
-          }).join('') + '</tbody></table></div>' : '<p class="muted">אין עדיין עסקאות קופה.</p>');
+          }).join('') + '</tbody></table></div>' : '<p class="muted">אין עדיין עסקאות קופה' + (saleId ? ' במכירה הזו' : '') + '.</p>');
     });
-  };
-  VIEWS.posnew = function () {
+  }
+  /** חזרה לקופה: ללשונית הקופה של המכירה. */
+  function posBack(saleId) { return saleId ? '<p><a href="#" ' + navAttr('adminSale', { saleId: saleId, tab: 'pos' }) + '>→ הקופה של המכירה</a></p>' : '<p><a href="#" ' + navAttr('admin', { tab: 'sales' }) + '>→ המכירות</a></p>'; }
+  VIEWS.posnew = function (p) {
     return Promise.all([call('admin.pos.setup'), call('admin.customers.list')]).then(function (r) {
       var st = r[0];
+      // מתוך מכירה – העסקה משויכת אליה בלבד
+      if (p && p.saleId) { var only = st.sales.filter(function (s) { return s.id === p.saleId; }); if (only.length) st.sales = only; }
       S.ctx.pos = { setup: st, customers: r[1].filter(function (c) { return c.role !== 'admin'; }).sort(function (a, b) { return String(a.displayName || a.name).localeCompare(String(b.displayName || b.name), 'he'); }),
         fee: true, lines: [{ productId: '', val: '' }], opKey: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12) };
       renderPosNew();
@@ -1273,10 +1284,10 @@
   function posLineAmount(l) { var p = posProduct(l.productId), v = Number(l.val); return p && v > 0 ? r2(v * p.price) : 0; }
   function renderPosNew() {
     var P = S.ctx.pos, st = P.setup;
-    if (!st.payByLink) { setMain('<h1>עסקת קופה חדשה</h1><div class="note bad">הקופה עובדת עם קישור התשלום של נדרים פלוס. יש להגדיר אותו בניהול ← הגדרות.</div>'); return; }
+    if (!st.payByLink) { setMain(posBack(st.sales.length === 1 ? st.sales[0].id : '') + '<h1>עסקת קופה חדשה</h1><div class="note bad">הקופה עובדת עם קישור התשלום של נדרים פלוס. יש להגדיר אותו בניהול ← הגדרות.</div>'); return; }
     var opts = '<option value="">בחירת מוצר…</option>' + st.products.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' – ' + money(p.price) + (p.unit ? ' ליחידה (' + esc(p.unitLabel) + ')' : ' לק"ג') + '</option>'; }).join('');
-    setMain('<p><a href="#" ' + navAttr('admin', { tab: 'pos' }) + '>→ הקופה</a></p><h1>עסקת קופה חדשה</h1>' +
-      '<div class="card"><label>שיוך למכירה (לדוח המכירה)</label><select id="pos-sale">' + st.sales.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('') + '</select>' +
+    setMain(posBack(st.sales.length === 1 ? st.sales[0].id : '') + '<h1>עסקת קופה חדשה' + (st.sales.length === 1 ? ' – ' + esc(st.sales[0].name) : '') + '</h1>' +
+      '<div class="card"><label' + (st.sales.length === 1 ? ' hidden' : '') + '>שיוך למכירה (לדוח המכירה)</label><select id="pos-sale"' + (st.sales.length === 1 ? ' hidden' : '') + '>' + st.sales.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('') + '</select>' +
       '<h2>מוצרים</h2><div class="table-wrap"><table><thead><tr><th>מוצר</th><th>כמות / משקל</th><th>סכום</th><th></th></tr></thead><tbody id="pos-lines">' +
       P.lines.map(function (l, i) {
         var p = posProduct(l.productId);
@@ -1354,7 +1365,7 @@
   }
   function renderPosTx() {
     var x = S.ctx.tx;
-    var html = '<p><a href="#" ' + navAttr('admin', { tab: 'pos' }) + '>→ הקופה</a></p><div class="row space"><h1>עסקת קופה <span class="ltr">' + esc(x.ref) + '</span></h1>' + chip(x.statusLabel, posChipCls(x.status)) + '</div>' +
+    var html = posBack(x.saleId) + '<div class="row space"><h1>עסקת קופה <span class="ltr">' + esc(x.ref) + '</span></h1>' + chip(x.statusLabel, posChipCls(x.status)) + '</div>' +
       '<div class="card"><dl class="kv"><dt>נוצרה</dt><dd>' + esc(x.createdAtText) + ' · ' + esc(x.createdByName) + '</dd><dt>מכירה</dt><dd>' + esc(x.saleName) + '</dd>' +
       (x.customerName ? '<dt>לקוח</dt><dd>' + esc(x.customerName) + (x.customerPhone ? ' · <span class="ltr">' + esc(x.customerPhone) + '</span>' : '') + '</dd>' : '') +
       (x.note ? '<dt>הערה</dt><dd>' + esc(x.note) + '</dd>' : '') +
@@ -1559,7 +1570,7 @@
   }
 
   // ---------------- ניהול מכירה ----------------
-  var SALE_TABS = [['details', 'פרטים'], ['products', 'מוצרים ומחירים'], ['cartons', 'קרטונים'], ['stations', 'תחנות'], ['orders', 'הזמנות'], ['payments', 'תשלומים'], ['reports', 'דוחות הכנה וחלוקה'], ['labels', 'מדבקות']];
+  var SALE_TABS = [['details', 'פרטים'], ['products', 'מוצרים ומחירים'], ['cartons', 'קרטונים'], ['stations', 'תחנות'], ['orders', 'הזמנות'], ['payments', 'תשלומים'], ['reports', 'דוחות הכנה וחלוקה'], ['labels', 'מדבקות'], ['pos', 'קופה']];
   VIEWS.adminSale = function (p) {
     return swr('asale:' + p.saleId, 'admin.sales.get', { saleId: p.saleId }, function (v) { S.ctx.v = v; S.ctx.tab = S.ctx.tab || p.tab || 'details'; renderAdminSale(); });
   };
@@ -1836,6 +1847,7 @@
   };
 
   var SALE_TAB = {};
+  SALE_TAB.pos = function () { SALE_TAB_POS(); };
   function sb(html) { $('sale-body').innerHTML = html; }
   function afterSaleSave(v) { S.ctx.v = v; toast('נשמר'); renderAdminSale(); }
   SALE_TAB.details = function () {
