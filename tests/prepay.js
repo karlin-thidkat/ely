@@ -215,6 +215,13 @@ test('admin adds items to an order whose weights are locked: only the addition i
   assert.strictEqual(v.finalAmount, final0 + 360);
   assert.strictEqual(v.due, due0 + 360);
   assert.strictEqual(v.paymentStatus, 'AWAITING_PAYMENT', 'a payment request that was already sent is not put back on hold');
+  // a known weight (e.g. half a kilo) – one carton at that weight, no weighing needed
+  v = ok('admin.orders.addLocked', { orderId: o2, weighed: [{ saleProductId: p1, weightKg: 0.5 }] }, admin);
+  const half = v.cartons[v.cartons.length - 1];
+  assert.strictEqual(half.finalWeightKg, 0.5); assert.ok(!half.missing);
+  assert.strictEqual(v.finalAmount, final0 + 360 + 20);
+  assert.strictEqual(v.due, due0 + 380);
+  fails('admin.orders.addLocked', { orderId: o2, weighed: [{ saleProductId: p1, weightKg: -1 }] }, admin, 'VALIDATION');
   // an order whose weights are still open is edited in the regular card
   const open = rows('Orders').find((o) => o.status === 'CONFIRMED' && o.weightsStatus === 'OPEN');
   if (open) fails('admin.orders.addLocked', { orderId: open.id, items: items(open.items[0].saleProductId, 1) }, admin, 'STATE');

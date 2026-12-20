@@ -437,7 +437,10 @@ var Orders = (function () {
     var sale = Sales.getOrThrow(order.saleId);
     var cat = catalog(sale.id);
     var add = normalizeItems(p.items);
-    Util.assert(add.length > 0, 'VALIDATION', 'לא נבחר אף פריט להוספה');
+    // weighed: [{saleProductId, weightKg}] – מוצר במשקל, לפי משקל ידוע (גם 0.25 / 0.5 ק"ג): קרטון אחד במשקל הזה
+    var weighed = (Array.isArray(p.weighed) ? p.weighed : []).filter(function (w) { return w && String(w.weightKg == null ? '' : w.weightKg).trim() !== ''; });
+    Util.assert(add.length + weighed.length > 0, 'VALIDATION', 'לא נבחר אף פריט להוספה');
+    Util.assert(weighed.length <= 50, 'VALIDATION', 'יותר מדי שורות');
     var maxQ = Number(Settings.get('maxCartonsPerProduct')) || 30;
     var cur = {};
     (order.items || []).forEach(function (i) { cur[i.saleProductId] = i.qty; });
@@ -463,6 +466,26 @@ var Orders = (function () {
       }
       cur[pr.id] = (cur[pr.id] || 0) + it.qty;
       lines.push({ productName: pr.name, qty: it.qty });
+    });
+    weighed.forEach(function (it) {
+      var pr = cat.prods[Util.str(it.saleProductId, 64)];
+      Util.assert(pr && pr.saleId === sale.id, 'VALIDATION', 'מוצר לא קיים במכירה');
+      Util.assert(!Catalog.isUnit(pr), 'VALIDATION', '«' + pr.name + '» נמכר ביחידות – יש להזין כמות, לא משקל');
+      var ct = cat.cts[pr.saleCartonTypeId];
+      Util.assert(ct && ct.maxWeightKg > 0, 'VALIDATION', 'חסרה הגדרת קרטון למוצר ' + pr.name);
+      var w = Number(it.weightKg);
+      Util.assert(isFinite(w) && w > 0, 'VALIDATION', 'יש להזין משקל חיובי בק"ג ל' + pr.name);
+      Util.assert(w <= Math.max(ct.maxWeightKg * 3, 100), 'VALIDATION', 'המשקל של ' + pr.name + ' חריג מאוד – נא לבדוק');
+      Util.assert((cur[pr.id] || 0) + 1 <= maxQ, 'VALIDATION', 'כמות מרבית למוצר היא ' + maxQ);
+      w = Util.kg(w);
+      inserts.push({
+        orderId: order.id, saleId: sale.id, customerId: order.customerId, saleProductId: pr.id, productName: pr.name,
+        cartonTypeName: ct.name || '', seq: ++maxSeq, maxWeightKg: ct.maxWeightKg, unit: false, status: 'LOCKED', lockedAt: now, addedAfterLock: true,
+        pricePerKg: pr.pricePerKg, weightKg: w, finalWeightKg: w, finalAmount: Util.money(w * pr.pricePerKg),
+        weightSource: 'ADMIN', weightBy: actor.id, weightEnteredAt: now
+      });
+      cur[pr.id] = (cur[pr.id] || 0) + 1;
+      lines.push({ productName: pr.name, qty: 1, weightKg: w });
     });
     Db.insertMany('OrderCartons', inserts);
     var items = Object.keys(cur).map(function (k) { return { saleProductId: k, qty: cur[k] }; });
