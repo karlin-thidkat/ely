@@ -2403,11 +2403,12 @@
         '<tr class="tot"><td>סה"כ</td>' + d.totals.map(function (t) { return '<td>' + t.qty + '</td>'; }).join('') + '</tr></tbody></table>' +
         prepStats([].concat.apply([], sts.map(function (s) { return s.orders; })), d.totals, sts.length) + '</section>';
     }
-    var css = '@page{size:A4;margin:11mm 9mm}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#000}' +
-      'body{font-family:Arial,"Segoe UI",sans-serif;direction:rtl;font-size:10pt;line-height:1.35}' +
+    var css = '@page{size:A4;margin:11mm 9mm 14mm;@bottom-center{content:"עמוד " counter(page) " מתוך " counter(pages);font:8pt Arial,sans-serif;color:#666}}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#000}' +
+      'body{font-family:"Segoe UI",Arial,sans-serif;direction:rtl;font-size:10.5pt;line-height:1.45;font-variant-numeric:tabular-nums}' +
       '@media screen{html{background:#d1d5db}body{max-width:210mm;margin:12px auto;padding:10mm 9mm;box-shadow:0 1px 6px rgba(0,0,0,.25)}.st+.st{margin-top:14mm;border-top:2px dashed #9ca3af;padding-top:8mm}}' +
       '.st+.st{break-before:page;page-break-before:always}' +
-      'table{width:100%;border-collapse:collapse}th,td{border:.6pt solid #555;padding:3px 5px;vertical-align:top;text-align:right}th{background:#eee;font-size:9pt}' +
+      '*{-webkit-print-color-adjust:exact;print-color-adjust:exact}table{width:100%;border-collapse:collapse}th,td{border:.6pt solid #666;padding:4px 6px;vertical-align:top;text-align:right}th{background:#e4e4e4;font-size:9pt;font-weight:700;border-bottom:1.4pt solid #000}' +
+      '.ord tbody tr:nth-child(even) td{background:#f5f5f5}.sum tbody tr:nth-child(even) td{background:#f5f5f5}' +
       'thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}' +
       'tr.h td{border:0;padding:0 0 6px;background:none}.hd{display:flex;align-items:center;gap:10px;margin-bottom:4px}.shp{width:13mm;height:13mm;flex:none}.shp svg{width:100%;height:100%;display:block}' +
       '.t{font-size:15pt;font-weight:800}.sub{font-size:9pt}h3{font-size:11pt;margin:10px 0 4px}' +
@@ -2438,14 +2439,21 @@
   }
   /** סגנון משותף למסמכי PDF מטבלאות: A4, מימין לשמאל, שחור-לבן ברור. */
   function pdfCss(landscape) {
-    return '@page{size:A4' + (landscape ? ' landscape' : '') + ';margin:11mm 9mm}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#000}' +
-      'body{font-family:Arial,"Segoe UI",sans-serif;direction:rtl;font-size:9.5pt;line-height:1.35}' +
-      '@media screen{html{background:#d1d5db}body{max-width:' + (landscape ? '277' : '190') + 'mm;margin:12px auto;padding:10mm;background:#fff}}' +
-      'h1{font-size:15pt;margin:0 0 2px}h2{font-size:11.5pt;margin:12px 0 4px;padding:3px 6px;background:#eee;border-right:3pt solid #000}.meta{font-size:8.5pt;margin-bottom:8px;color:#333}' +
-      'table{width:100%;border-collapse:collapse;margin:0 0 6px}th,td{border:.6pt solid #777;padding:3px 5px;text-align:right;vertical-align:top}th{background:#f0f0f0;font-size:8.5pt}' +
-      'tr{page-break-inside:avoid}thead{display:table-header-group}.n{width:7mm;text-align:center}.ltr{direction:ltr;unicode-bidi:embed;white-space:nowrap}' +
-      '.box{display:flex;gap:6mm;flex-wrap:wrap;border:.8pt solid #000;padding:5px 8px;margin:6px 0 4px;font-size:10pt}.box b{font-size:12pt}.ok{width:10mm}' +
-      '.summ{page-break-inside:avoid;margin-top:8mm}.scs{display:flex;flex-wrap:wrap;gap:5mm}.sc{min-width:55mm}.sc table{width:auto;min-width:55mm}.sc b{display:block;margin:4px 0 2px}.tot td{font-weight:800;border-top:1.4pt solid #000}';
+    return '@page{size:A4' + (landscape ? ' landscape' : '') + ';margin:12mm 10mm 14mm;@bottom-center{content:"עמוד " counter(page) " מתוך " counter(pages);font:8pt Arial,sans-serif;color:#666}}' +
+      '*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}html,body{margin:0;background:#fff;color:#111}' +
+      'body{font-family:"Segoe UI",Arial,sans-serif;direction:rtl;font-size:10pt;line-height:1.45;font-variant-numeric:tabular-nums}' +
+      '@media screen{html{background:#d1d5db}body{max-width:' + (landscape ? '277' : '190') + 'mm;margin:12px auto;padding:10mm;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.2)}}' +
+      'h1{font-size:17pt;font-weight:800;margin:0 0 3px}.meta{font-size:9pt;color:#555;padding-bottom:6px;margin-bottom:10px;border-bottom:1.5pt solid #111}' +
+      'h2{font-size:12pt;font-weight:700;margin:16px 0 6px;padding:4px 9px;background:#f1f1f1;border-right:4pt solid #111;page-break-after:avoid;break-after:avoid}' +
+      'table{width:100%;border-collapse:collapse;margin:0 0 8px;border:1pt solid #555}' +
+      'th,td{padding:5px 7px;text-align:right;vertical-align:middle;border-bottom:.5pt solid #c4c4c4;border-left:.5pt solid #dedede}' +
+      'th{background:#e4e4e4;font-size:9pt;font-weight:700;border-bottom:1.4pt solid #111;vertical-align:bottom}' +
+      'tbody tr:nth-child(even) td{background:#f5f5f5}td b{font-weight:800}a{color:inherit;text-decoration:none}' +
+      'tr{page-break-inside:avoid;break-inside:avoid}thead{display:table-header-group}.n{width:8mm;text-align:center;color:#555}' +
+      '.ltr{direction:ltr;unicode-bidi:embed;white-space:nowrap}.num{white-space:nowrap}tbody td:first-child:not(.n){font-weight:700}.summ tbody td:first-child{font-weight:400}' +
+      '.box{display:flex;gap:8mm;flex-wrap:wrap;border:1pt solid #111;border-radius:3px;background:#f5f5f5;padding:7px 11px;margin:6px 0 10px;font-size:10pt}.box b{font-size:13pt}.ok{width:10mm;text-align:center}' +
+      '.summ{page-break-inside:avoid;break-inside:avoid;margin-top:9mm}.scs{display:flex;flex-wrap:wrap;gap:6mm}.sc{min-width:58mm}.sc table{width:auto;min-width:58mm}.sc b{display:block;margin:6px 0 3px}' +
+      '.tot td{font-weight:800;border-top:1.5pt solid #111;background:#e9e9e9}';
   }
   /** כל טבלת רשימה במסך – כ-PDF: השורות שמוצגות (אחרי חיפוש וסינון), בלי כפתורים ושדות עריכה. */
   function tableDoc(wrap) {
@@ -2466,6 +2474,10 @@
     });
     Array.prototype.forEach.call(t.querySelectorAll('button,svg'), function (el) { el.remove(); });
     Array.prototype.forEach.call(t.querySelectorAll('[style]'), function (el) { el.removeAttribute('style'); });
+    Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function (td) {
+      if (/^[-−]?[\d,.]+\s*(₪|ק"ג)?$|^₪\s*[\d,.]+$/.test((td.textContent || '').trim())) td.classList.add('num');
+      else if (/^\d{1,2}\/\d{1,2}\/\d{4}( \d{1,2}:\d{2})?$/.test((td.textContent || '').trim())) td.classList.add('num', 'ltr');
+    });
     var h1 = document.querySelector('main h1'), h2 = null, el = wrap;
     while (el && !h2) { el = el.previousElementSibling || (el.parentNode && el.parentNode !== document.body ? el.parentNode : null); if (el && /^H[23]$/.test(el.tagName)) h2 = el; }
     var tabsOn = Array.prototype.map.call(document.querySelectorAll('main .tabs button.on'), function (b) { return b.textContent.trim(); });
