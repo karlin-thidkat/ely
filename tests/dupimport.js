@@ -246,6 +246,29 @@ test('payment by check (outside Nedarim): labelled as a check, not matched again
   assert.ok(!scan().items.some((x) => x.orderId === ord.f.id), 'not in the duplicate cleanup');
 });
 
+test('confirmation numbers match without leading zeros (Excel drops the 0): no new duplicate; an old one is found and fixed', () => {
+  imp([{ ref: ref('d'), confirmation: '010723', amount: '415' }]);
+  const again = imp([{ ref: ref('d'), confirmation: '10723', amount: '415' }]);
+  assert.strictEqual(again.recorded, 0); assert.strictEqual(again.rows[0].result, 'כבר רשום');
+  // the old bug: the same payment was imported again as 10723
+  setNow(Date.now() + 60000);
+  g.Db.insert('Payments', { id: 'imp_old10723', orderId: ord.d.id, customerId: order('d').customerId, saleId, type: 'CHARGE', amount: 415, status: 'SUCCESS', transactionId: '10723',
+    responseText: 'שולם בנדרים פלוס – יובא מקובץ', payload: { imported: true, confirmation: '10723' }, actorId: 'x' });
+  weigh('d', 9);
+  assert.strictEqual(balance('d'), 870, 'd also has an earlier hand-marked payment (webhook test)');
+  const cc = ok('admin.payments.creditCheck', {}, admin).rows.find((r) => r.orderId === ord.d.id);
+  assert.strictEqual(cc.kind, 'DUP_FIX'); assert.ok(/אפס/.test(cc.text), cc.text);
+  const pv = scan(), it = pv.items.find((x) => x.orderId === ord.d.id);
+  assert.ok(it && it.pairs.length === 1 && it.pairs[0].twice, 'listed as imported twice');
+  assert.strictEqual(it.pairs[0].imported.id, 'imp_old10723', 'the later one is voided');
+  assert.strictEqual(it.creditToReverse, 415);
+  ok('admin.payments.voidDupImports', { saleId, hash: pv.hash, orderIds: [ord.d.id] }, admin);
+  assert.strictEqual(balance('d'), 455, 'the wrong 415 is reversed');
+  assert.strictEqual(g.Db.get('Payments', 'imp_old10723').status, 'VOIDED');
+  assert.strictEqual(pays('d').find((p) => p.status === 'SUCCESS' && p.payload.imported).payload.confirmation, '010723', 'the kept payment keeps its number');
+  assert.strictEqual(ok('admin.payments.creditCheck', {}, admin).rows.find((r) => r.orderId === ord.d.id).kind, 'TWO_PAID', 'what is left: two different payments');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

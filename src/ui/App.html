@@ -1876,6 +1876,8 @@
    */
   function dupPairsHtml(x) {
     return x.pairs.map(function (pr) {
+      if (pr.twice) return '<div>יובא ראשון (נשאר): ' + money(pr.manual.amount) + ' · ' + esc(pr.manual.createdAtText) + ' · אישור <span class="ltr">' + esc(pr.keptConfirmation) + '</span></div>' +
+        '<div>יובא שוב (יבוטל): ' + money(pr.imported.amount) + ' · ' + esc(pr.imported.createdAtText) + ' · אישור <span class="ltr">' + esc(pr.confirmation) + '</span></div>';
       return '<div>סומן ידנית: ' + money(pr.manual.amount) + ' · ' + esc(pr.manual.createdAtText) + (pr.manual.reference ? ' · אסמכתה <span class="ltr">' + esc(pr.manual.reference) + '</span>' : '') +
         (pr.manual.note ? ' · ' + esc(pr.manual.note) : '') + '</div><div>יובא מקובץ: ' + money(pr.imported.amount) + ' · ' + esc(pr.imported.createdAtText) +
         ' · אישור <span class="ltr">' + esc(pr.confirmation) + '</span></div>';
@@ -1903,7 +1905,7 @@
   A.voidDupImports = function (el) {
     var saleId = el.getAttribute('data-sale') || S.ctx.v.sale.id, fromCheck = !!el.getAttribute('data-sale');
     busy(el, call('admin.payments.voidDupImports', { saleId: saleId, dryRun: true })).then(function (prev) {
-      openModal('<h2>ביטול תשלומים כפולים מייבוא</h2><p class="small">הזמנות שיש בהן תשלום שסומן ידנית <b>וגם</b> תשלום שיובא מקובץ נדרים באותו סכום. ' +
+      openModal('<h2>ביטול תשלומים כפולים מייבוא</h2><p class="small">הזמנות שאותו תשלום נרשם בהן פעמיים: סימון ידני <b>וגם</b> ייבוא מנדרים באותו סכום, או אותו מספר אישור שיובא פעמיים (פעם עם 0 בהתחלה ופעם בלי). ' +
         'באישור: התשלום המיובא יסומן «בוטל», מספר האישור שלו יישמר על התשלום הידני (כדי שייבוא הבא יזהה אותו), והזיכוי השגוי יקוזז מיתרת הלקוח. ' +
         'לקוח שקיבל מייל עם הזיכוי השגוי יכול לקבל מייל תיקון עם הזיכוי הנכון – הנוסח מופיע למטה, והשליחה רק אם מסמנים. כל פעולה נרשמת ביומן.</p><p class="small">לפני האישור כדאי לוודא בנדרים פלוס שבאמת התקבל תשלום אחד בלבד. הזמנה שבה שולמו באמת שני תשלומים – בטלו את הסימון שלה.</p>' +
         '<div id="dup-out">' + dupReport(prev) + '</div><div class="row" style="margin-top:14px"><button class="btn danger" id="dup-go">ביטול התשלומים שנבחרו</button><button class="btn" type="button" id="dup-cancel">סגירה</button></div>');

@@ -230,7 +230,7 @@ var Payments = (function () {
     var known = conf ? Db.first('Payments', function (x) {
       return x.orderId === order.id && CHARGE_TYPES.indexOf(x.type) >= 0 && (x.status === 'SUCCESS' || x.status === 'CREDITED') &&
         !(x.payload && x.payload.auto) &&
-        Math.abs(x.amount - amount) < 0.005 && (String(x.transactionId || '') === conf || String((x.payload && x.payload.confirmation) || '') === conf);
+        Math.abs(x.amount - amount) < 0.005 && (confKey(x.transactionId) === confKey(conf) || confKey(x.payload && x.payload.confirmation) === confKey(conf));
     }) : null;
     if (known) {
       Audit.log(sys, 'PAYMENT_AUTO_ALREADY_RECORDED', 'Order', order.id, { paymentId: known.id, amount: amount, transactionId: txId, confirmation: conf, saleId: order.saleId }, known.id, order.saleId);
@@ -399,11 +399,16 @@ var Payments = (function () {
   function paymentByConfirmation(conf) {
     return Db.first('Payments', function (x) {
       return CHARGE_TYPES.indexOf(x.type) >= 0 && (x.status === 'SUCCESS' || x.status === 'CREDITED') &&
-        (String(x.transactionId || '') === conf || String((x.payload && x.payload.confirmation) || '') === conf);
+        (confKey(x.transactionId) === confKey(conf) || confKey(x.payload && x.payload.confirmation) === confKey(conf));
     });
   }
   /** מספר אישור כפי שמגיע מהאקסל או מהמנהל: בלי רווחים ובלי ".0" שאקסל מוסיף למספרים. */
   function normConf(v) { return String(v == null ? '' : v).trim().replace(/\.0+$/, ''); }
+  /**
+   * מפתח להשוואת מספרי אישור: בלי אפסים בהתחלה. אקסל מוחק אפסים מובילים כשהעמודה נשמרת כמספר,
+   * כך שאותו תשלום יכול להגיע פעם כ-010723 ופעם כ-10723 – זה אותו מספר אישור.
+   */
+  function confKey(v) { var s = normConf(v); return s ? (s.replace(/^0+(?=.)/, '') || '0') : ''; }
   /**
    * תשלומים שסומנו ידנית בלי מספר אישור מזוהה (לפני שהשדה נקרא «מספר אישור בנדרים», או שנשאר ריק).
    * ייבוא לא יכול לדעת אם שורה מהקובץ היא אותו תשלום – לכן הוא לא נרשם בלי אישור מפורש של המנהל.
@@ -428,7 +433,7 @@ var Payments = (function () {
     Util.assert(list.length, 'VALIDATION', 'לא נמצאו שורות לייבוא');
     var dry = p.dryRun === true || p.dryRun === 'true';
     var forced = {};
-    (Array.isArray(p.force) ? p.force : []).slice(0, 2000).forEach(function (c) { c = normConf(c); if (c) forced[c] = true; });
+    (Array.isArray(p.force) ? p.force : []).slice(0, 2000).forEach(function (c) { c = confKey(c); if (c) forced[c] = true; });
     var refs = {};
     Db.all('Orders').forEach(function (o) { refs[orderRef(o)] = o; });
     var out = { dryRun: dry, rows: [], recorded: 0, duplicates: 0, possible: 0, skipped: 0, errors: 0, orders: [] };
@@ -445,8 +450,8 @@ var Payments = (function () {
       if (!order) row.result = 'הזמנה לא נמצאה';
       else if (!(amt > 0)) row.result = 'סכום לא תקין';
       else if (!/^[0-9A-Za-z\-]{1,40}$/.test(conf)) row.result = 'חסר מספר אישור';
-      else if (seen[conf] || paymentByConfirmation(conf)) row.result = 'כבר רשום';
-      else if (!forced[conf]) {
+      else if (seen[confKey(conf)] || paymentByConfirmation(conf)) row.result = 'כבר רשום';
+      else if (!forced[confKey(conf)]) {
         var man = unidentifiedManual(order.id);
         if (man.length) {
           row.result = 'ייתכן שכבר רשום';
@@ -458,7 +463,7 @@ var Payments = (function () {
         if (row.result === 'כבר רשום') out.duplicates++; else if (row.possible) out.possible++; else out.errors++;
         out.rows.push(row); return;
       }
-      seen[conf] = true;
+      seen[confKey(conf)] = true;
       if (!dry) {
         var id = 'imp_' + conf.replace(/[^0-9A-Za-z]/g, '');
         Db.insert('Payments', {
@@ -466,7 +471,7 @@ var Payments = (function () {
           type: 'CHARGE', amount: amt, status: 'SUCCESS', transactionId: conf, responseText: 'שולם בנדרים פלוס – יובא מקובץ',
           payload: { imported: true, confirmation: conf, payer: Util.str(r.payer, 80) }, actorId: actor.id
         });
-        Audit.log(actor, 'PAYMENT_IMPORTED', 'Order', order.id, { amount: amt, confirmation: conf, forced: !!forced[conf] || undefined, saleId: order.saleId }, null, order.saleId);
+        Audit.log(actor, 'PAYMENT_IMPORTED', 'Order', order.id, { amount: amt, confirmation: conf, forced: !!forced[confKey(conf)] || undefined, saleId: order.saleId }, null, order.saleId);
       }
       row.result = dry ? 'יירשם' : 'נרשם';
       out.recorded++;
@@ -528,16 +533,26 @@ var Payments = (function () {
       var list = byOrder[oid];
       var imp = list.filter(function (x) { return x.payload.imported || x.payload.auto; });
       var man = list.filter(function (x) { return x.payload.manual; });
-      if (!imp.length || !man.length) return;
       var used = {}, pairs = [];
       imp.forEach(function (i) {
         var conf = String(i.payload.confirmation || i.transactionId || '');
         var m = man.filter(function (x) {
           var mc = String(x.payload.confirmation || '').trim();
           // ידני עם מספר אישור אחר – תשלום אחר, לא כפילות
-          return !used[x.id] && Math.abs(x.amount - i.amount) < 0.005 && (!mc || mc === conf);
+          return !used[x.id] && Math.abs(x.amount - i.amount) < 0.005 && (!mc || confKey(mc) === confKey(conf));
         })[0];
-        if (m) { used[m.id] = true; pairs.push({ imported: i, manual: m, confirmation: conf }); }
+        if (m) { used[m.id] = true; used[i.id] = true; pairs.push({ imported: i, manual: m, confirmation: conf }); }
+      });
+      // אותו תשלום נרשם פעמיים מנדרים (למשל אותו דוח יובא פעמיים, ופעם אקסל מחק את האפס שבתחילת מספר האישור):
+      // התשלום המאוחר מבוטל, והראשון נשאר.
+      imp.forEach(function (later, n) {
+        if (used[later.id]) return;
+        var lk = confKey(later.payload.confirmation || later.transactionId);
+        if (!lk) return;
+        var first = imp.slice(0, n).filter(function (x) {
+          return !used[x.id] && Math.abs(x.amount - later.amount) < 0.005 && confKey(x.payload.confirmation || x.transactionId) === lk;
+        })[0];
+        if (first) { used[first.id] = true; used[later.id] = true; pairs.push({ imported: later, manual: first, confirmation: normConf(later.payload.confirmation || later.transactionId), twice: true }); }
       });
       if (!pairs.length) return;
       var o = Db.get('Orders', oid);
@@ -545,7 +560,7 @@ var Payments = (function () {
       var item = {
         orderId: o.id, saleId: o.saleId, ref: orderRef(o), customerId: o.customerId,
         customerName: Auth.orderCustomerName(o), customerPhone: Auth.orderCustomerPhone(o),
-        pairs: pairs.map(function (pr) { return { confirmation: pr.confirmation, imported: pub(pr.imported), manual: pub(pr.manual) }; }),
+        pairs: pairs.map(function (pr) { return { confirmation: pr.confirmation, twice: !!pr.twice, keptConfirmation: pr.twice ? normConf(pr.manual.payload.confirmation || pr.manual.transactionId) : '', imported: pub(pr.imported), manual: pub(pr.manual) }; }),
         voidAmount: Util.sum(pairs, function (pr) { return pr.imported.amount; }), finalAmount: o.finalAmount, charged: chargedTotal(o.id)
       };
       item.newCharged = Util.money(item.charged - item.voidAmount);
@@ -645,10 +660,16 @@ var Payments = (function () {
           confirmation: String(pl.confirmation || (s.key === 'IMPORT' ? x.transactionId : '') || '').trim() };
       });
       var confs = {}, sameConf = false;
-      pays.forEach(function (p) { if (p.confirmation) { if (confs[p.confirmation]) sameConf = true; confs[p.confirmation] = true; } });
+      pays.forEach(function (p) { var k = confKey(p.confirmation); if (k) { if (confs[k]) sameConf = true; confs[k] = true; } });
       var ndr = pays.filter(function (p) { return p.source === 'AUTO' || p.source === 'IMPORT' || (p.source === 'MANUAL' && p.confirmation); });
       var kind, text;
-      if (fix[oid]) { kind = 'DUP_FIX'; text = 'אותו תשלום נרשם פעמיים (סימון ידני + נדרים, אותו סכום). אפשר לתקן אוטומטית בכלי «ביטול תשלומים כפולים».'; }
+      if (fix[oid]) {
+        kind = 'DUP_FIX';
+        text = (fix[oid].pairs.some(function (pr) { return pr.twice; }) ?
+          'אותו תשלום יובא פעמיים מנדרים – אותו סכום ואותו מספר אישור (פעם עם 0 בהתחלה ופעם בלי: אקסל מוחק את האפס). ' :
+          'אותו תשלום נרשם פעמיים (סימון ידני + נדרים, אותו סכום). ') + 'אפשר לתקן אוטומטית בכלי «ביטול תשלומים כפולים».' +
+          (Util.money(extra - fix[oid].voidAmount) > 0.009 ? ' גם אחרי התיקון יישאר עודף של ' + Util.fmtMoney(Util.money(extra - fix[oid].voidAmount)) + ' – יש לבדוק אותו.' : '');
+      }
       else if (sameConf) { kind = 'DUP'; text = 'אותו מספר אישור רשום פעמיים – אותו תשלום נרשם פעמיים. יש לתקן ידנית.'; }
       else if (rev[oid]) { kind = 'DUP'; text = 'נראה כמו תשלום כפול, אבל לא ניתן לתקן אוטומטית: ' + rev[oid].reason; }
       else if (ndr.length >= 2 && Object.keys(confs).length >= 2) { kind = 'TWO_PAID'; text = 'שני תשלומים שונים בנדרים פלוס (מספרי אישור שונים) – כנראה הלקוח באמת שילם פעמיים. הזיכוי נכון; אפשר להשאיר אותו להזמנה הבאה או להחזיר כסף בנדרים.'; }
@@ -695,13 +716,13 @@ var Payments = (function () {
           payload: Object.assign({}, imp.payload, { voidedAsDupOf: man.id, voidedAt: now, voidedBy: actor.id })
         });
         Db.update('Payments', man.id, {
-          payload: Object.assign({}, man.payload, { confirmation: pr.confirmation, dupImportVoided: imp.id })
+          payload: Object.assign({}, man.payload, pr.twice ? { dupImportVoided: imp.id } : { confirmation: pr.confirmation, dupImportVoided: imp.id })
         });
         Audit.log(actor, 'PAYMENT_DUP_VOIDED', 'Order', o.id,
           { paymentId: imp.id, manualPaymentId: man.id, amount: imp.amount, confirmation: pr.confirmation, saleId: o.saleId }, imp.id, o.saleId);
       });
       if (item.creditToReverse > 0) {
-        addCredit(o.customerId, -item.creditToReverse, 'ADJUST', o, actor, 'ביטול זיכוי שגוי – תשלום שנרשם פעמיים (סימון ידני + ייבוא)');
+        addCredit(o.customerId, -item.creditToReverse, 'ADJUST', o, actor, 'ביטול זיכוי שגוי – תשלום שנרשם פעמיים' + (item.pairs.some(function (pr) { return pr.twice; }) ? ' (אותו תשלום יובא פעמיים מנדרים)' : ' (סימון ידני + ייבוא)'));
       }
       if (o.finalAmount != null) {
         Db.update('Orders', o.id, { chargedAmount: chargedTotal(o.id), creditEarned: item.newOver });
