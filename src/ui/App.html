@@ -1233,7 +1233,9 @@
   ADMIN.customers = function () {
     return call('admin.customers.list').then(function (list) {
       S.ctx.customers = list;
-      return '<div class="card table-wrap lst"><table><thead><tr><th>שם (משפחה + הבעל)</th><th>שם האישה</th><th>טלפון בעל / אישה</th><th>דוא"ל</th><th>כתובת</th><th>תחנה</th><th>זיכוי</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
+      return (payByLink() ? '<div class="row" style="margin-bottom:12px"><button class="btn" data-a="creditCheck">בדיקת זיכויים חשודים…</button>' +
+        '<span class="small muted">מוצא אוטומטית הזמנות ששולם בהן יותר מפעם אחת, ומסביר למה נוצר הזיכוי</span></div>' : '') +
+        '<div class="card table-wrap lst"><table><thead><tr><th>שם (משפחה + הבעל)</th><th>שם האישה</th><th>טלפון בעל / אישה</th><th>דוא"ל</th><th>כתובת</th><th>תחנה</th><th>זיכוי</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
         list.map(function (c) {
           var isAdm = c.role === 'admin';
           return '<tr><td>' + esc(c.displayName || c.name) + (c.profileComplete || isAdm ? '' : ' ' + chip('פרטים חסרים', 'warn')) + '</td><td>' + esc(c.wifeName || '') + '</td>' +
@@ -1244,6 +1246,38 @@
             '<td>' + (c.role === 'admin' ? chip('מנהל', 'warn') : 'לקוח') + '</td>' +
             '<td class="small">' + (c.hasPassword ? 'סיסמה ' : '') + (c.hasGoogle ? 'Google' : '') + '</td><td class="small">' + esc(c.createdAtText) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
+    });
+  };
+
+  // ---------------- בדיקת זיכויים חשודים ----------------
+  var CC_KIND = {
+    DUP_FIX: ['תשלום כפול – אפשר לתקן אוטומטית', 'bad'], DUP: ['תשלום כפול – תיקון ידני', 'bad'],
+    CHECK: ['לבדוק מול נדרים', 'warn'], TWO_PAID: ['הלקוח שילם פעמיים', 'ok']
+  };
+  A.creditCheck = function (el) {
+    busy(el, call('admin.payments.creditCheck')).then(function (d) {
+      var t = d.totals, sales = {};
+      d.rows.forEach(function (r) { if (r.kind === 'DUP_FIX') sales[r.saleId] = r.saleName; });
+      var html = '<h2>בדיקת זיכויים חשודים</h2>' +
+        '<p class="small">הזמנות שנרשמו בהן שני תשלומים או יותר, ושולם בהן יותר מהסכום לתשלום. לכל הזמנה מוצגים התשלומים ומקורם, והסבר אוטומטי. <b>הבדיקה לא משנה כלום.</b></p>' +
+        (t.all ? '<p>' + [t.dupFix ? chip(t.dupFix + ' כפולים – לתיקון אוטומטי', 'bad') : '', t.dup ? chip(t.dup + ' כפולים – לתיקון ידני', 'bad') : '',
+          t.check ? chip(t.check + ' לבדיקה', 'warn') : '', t.twoPaid ? chip(t.twoPaid + ' שילמו באמת פעמיים', 'ok') : ''].join(' ') + '</p>' : '<p><b>לא נמצאו הזמנות עם תשלום עודף.</b></p>') +
+        (Object.keys(sales).length ? '<div class="note"><p><b>לתיקון התשלומים הכפולים</b> – הכלי מציג קודם תצוגה מקדימה, ומבטל רק מה שמאשרים:</p><p class="row">' +
+          Object.keys(sales).map(function (sid) { return '<button class="btn primary" data-a="voidDupImports" data-sale="' + esc(sid) + '">תיקון במכירה «' + esc(sales[sid]) + '»…</button>'; }).join('') + '</p></div>' : '') +
+        d.rows.map(function (r) {
+          var k = CC_KIND[r.kind];
+          return '<div class="card"><p class="row" style="justify-content:space-between"><span><b>' + esc(r.customerName) + '</b> · ' + esc(r.saleName) +
+            ' · <a href="#" ' + navAttr('adminOrder', { orderId: r.orderId }) + '>הזמנה ' + esc(r.ref) + '</a></span>' + chip(k[0], k[1]) + '</p>' +
+            '<p class="small">לתשלום: <b>' + money(r.target) + '</b> · נרשם ששולם: <b>' + money(r.charged) + '</b>' + (r.creditApplied ? ' · קוזז מזיכוי: ' + money(r.creditApplied) : '') +
+            ' · עודף: <b>' + money(r.extra) + '</b> · יתרת הזיכוי של הלקוח היום: ' + money(r.balance) + '</p>' +
+            '<div class="table-wrap"><table><thead><tr><th>מועד</th><th>מקור התשלום</th><th>סכום</th><th>מספר אישור</th></tr></thead><tbody>' +
+            r.payments.map(function (p) {
+              return '<tr><td class="small">' + esc(p.atText) + '</td><td>' + esc(p.sourceLabel) + (p.status === 'CREDITED' ? ' <span class="small muted">(הועבר לזיכוי)</span>' : '') + '</td>' +
+                '<td>' + money(p.amount) + '</td><td class="ltr">' + (p.confirmation ? esc(p.confirmation) : '<span class="muted">—</span>') + '</td></tr>';
+            }).join('') + '</tbody></table></div><p class="small"><b>הסבר:</b> ' + esc(r.text) + '</p></div>';
+        }).join('') +
+        '<div class="row" style="margin-top:14px"><button class="btn" type="button" id="cc-close">סגירה</button></div>';
+      openModal(html); $('cc-close').onclick = closeModal;
     });
   };
 
@@ -1867,7 +1901,7 @@
         }).join('') + '</ul></div>' : '');
   }
   A.voidDupImports = function (el) {
-    var saleId = S.ctx.v.sale.id;
+    var saleId = el.getAttribute('data-sale') || S.ctx.v.sale.id, fromCheck = !!el.getAttribute('data-sale');
     busy(el, call('admin.payments.voidDupImports', { saleId: saleId, dryRun: true })).then(function (prev) {
       openModal('<h2>ביטול תשלומים כפולים מייבוא</h2><p class="small">הזמנות שיש בהן תשלום שסומן ידנית <b>וגם</b> תשלום שיובא מקובץ נדרים באותו סכום. ' +
         'באישור: התשלום המיובא יסומן «בוטל», מספר האישור שלו יישמר על התשלום הידני (כדי שייבוא הבא יזהה אותו), והזיכוי השגוי יקוזז מיתרת הלקוח. ' +
@@ -1900,7 +1934,7 @@
             $('dup-out').innerHTML = dupReport(r);
             btn.style.display = 'none';
             toast('התשלומים הכפולים בוטלו');
-            $('dup-cancel').onclick = function () { closeModal(); go('adminSale', { saleId: saleId, tab: S.ctx.tab }); };
+            $('dup-cancel').onclick = function () { closeModal(); if (fromCheck) go('admin', { tab: 'customers' }); else go('adminSale', { saleId: saleId, tab: S.ctx.tab }); };
           }, function (e) { if (e && e.code === 'STALE') { closeModal(); toast('הנתונים השתנו – פתחו שוב את הכלי לתצוגה מקדימה חדשה', true); } });
         });
       };

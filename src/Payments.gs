@@ -516,7 +516,7 @@ var Payments = (function () {
     var byOrder = {};
     Db.where('Payments', function (x) {
       return (!saleId || x.saleId === saleId) && CHARGE_TYPES.indexOf(x.type) >= 0 && (x.status === 'SUCCESS' || x.status === 'CREDITED') &&
-        x.payload && (x.payload.imported || (x.payload.manual && !isOutside(x)));
+        x.payload && (x.payload.imported || x.payload.auto || (x.payload.manual && !isOutside(x)));
     }).sort(function (a, b) { return a.createdAt - b.createdAt; })
       .forEach(function (x) { (byOrder[x.orderId] = byOrder[x.orderId] || []).push(x); });
     var items = [], review = [], balances = {};
@@ -526,7 +526,7 @@ var Payments = (function () {
     };
     Object.keys(byOrder).sort().forEach(function (oid) {
       var list = byOrder[oid];
-      var imp = list.filter(function (x) { return x.payload.imported; });
+      var imp = list.filter(function (x) { return x.payload.imported || x.payload.auto; });
       var man = list.filter(function (x) { return x.payload.manual; });
       if (!imp.length || !man.length) return;
       var used = {}, pairs = [];
@@ -607,6 +607,62 @@ var Payments = (function () {
       totals: { orders: items.length, payments: Util.sum(items, function (x) { return x.pairs.length; }), amount: Util.sum(items, function (x) { return x.voidAmount; }),
         credit: Util.sum(items, function (x) { return x.creditToReverse; }), emails: items.filter(function (x) { return x.notify; }).length, review: review.length }
     };
+  }
+  /**
+   * בדיקת זיכויים (קריאה בלבד): כל הזמנה שנרשמו בה שני תשלומים או יותר ושולם בה יותר מהסכום הסופי.
+   * לכל הזמנה – רשימת התשלומים עם המקור, והסבר אוטומטי:
+   * DUP_FIX – אותו תשלום נרשם פעמיים, ואפשר לתקן בכלי «ביטול תשלומים כפולים»; DUP – אותו תשלום פעמיים, תיקון ידני;
+   * TWO_PAID – שני תשלומים שונים בנדרים (מספרי אישור שונים) – כנראה הלקוח באמת שילם פעמיים; CHECK – לא ברור, לבדוק.
+   */
+  function creditCheck() {
+    var scan = dupScan(''), fix = {}, rev = {};
+    scan.items.forEach(function (x) { fix[x.orderId] = x; });
+    scan.review.forEach(function (x) { rev[x.orderId] = x; });
+    var byOrder = {};
+    Db.where('Payments', function (x) { return CHARGE_TYPES.indexOf(x.type) >= 0 && (x.status === 'SUCCESS' || x.status === 'CREDITED'); })
+      .forEach(function (x) { (byOrder[x.orderId] = byOrder[x.orderId] || []).push(x); });
+    var srcOf = function (x) {
+      var pl = x.payload || {};
+      if (pl.auto) return { key: 'AUTO', label: 'נדרים – עדכון אוטומטי' };
+      if (pl.imported) return { key: 'IMPORT', label: 'נדרים – ייבוא מקובץ' };
+      if (isOutside(x)) return { key: 'OUTSIDE', label: 'סומן ידנית – ' + (PAY_METHODS[pl.method] || 'מחוץ לנדרים') };
+      if (pl.manual) return { key: 'MANUAL', label: 'סומן ידנית' };
+      return { key: 'OTHER', label: 'אחר' };
+    };
+    var rows = [];
+    Object.keys(byOrder).forEach(function (oid) {
+      var list = byOrder[oid];
+      if (list.length < 2) return;
+      var o = Db.get('Orders', oid);
+      if (!o) return;
+      var applied = Util.money(o.creditApplied || 0), charged = Util.sum(list, function (x) { return x.amount; });
+      var target = o.status === 'CONFIRMED' ? targetOf(o) : 0;
+      var extra = Util.money(charged + applied - target);
+      if (!(extra > 0.009)) return;
+      var pays = list.sort(function (a, b) { return a.createdAt - b.createdAt; }).map(function (x) {
+        var s = srcOf(x), pl = x.payload || {};
+        return { id: x.id, amount: x.amount, status: x.status, at: x.createdAt, atText: Time.fmt(x.createdAt), source: s.key, sourceLabel: s.label,
+          confirmation: String(pl.confirmation || (s.key === 'IMPORT' ? x.transactionId : '') || '').trim() };
+      });
+      var confs = {}, sameConf = false;
+      pays.forEach(function (p) { if (p.confirmation) { if (confs[p.confirmation]) sameConf = true; confs[p.confirmation] = true; } });
+      var ndr = pays.filter(function (p) { return p.source === 'AUTO' || p.source === 'IMPORT' || (p.source === 'MANUAL' && p.confirmation); });
+      var kind, text;
+      if (fix[oid]) { kind = 'DUP_FIX'; text = 'אותו תשלום נרשם פעמיים (סימון ידני + נדרים, אותו סכום). אפשר לתקן אוטומטית בכלי «ביטול תשלומים כפולים».'; }
+      else if (sameConf) { kind = 'DUP'; text = 'אותו מספר אישור רשום פעמיים – אותו תשלום נרשם פעמיים. יש לתקן ידנית.'; }
+      else if (rev[oid]) { kind = 'DUP'; text = 'נראה כמו תשלום כפול, אבל לא ניתן לתקן אוטומטית: ' + rev[oid].reason; }
+      else if (ndr.length >= 2 && Object.keys(confs).length >= 2) { kind = 'TWO_PAID'; text = 'שני תשלומים שונים בנדרים פלוס (מספרי אישור שונים) – כנראה הלקוח באמת שילם פעמיים. הזיכוי נכון; אפשר להשאיר אותו להזמנה הבאה או להחזיר כסף בנדרים.'; }
+      else { kind = 'CHECK'; text = 'לא ניתן לקבוע אוטומטית – יש לבדוק מול נדרים פלוס.'; }
+      var c = Db.get('Customers', o.customerId) || {}, sale = Sales.get(o.saleId) || {};
+      rows.push({ orderId: o.id, ref: orderRef(o), saleId: o.saleId, saleName: sale.name || '', customerId: o.customerId, customerName: Auth.orderCustomerName(o),
+        orderStatus: o.status, finalAmount: o.finalAmount, target: target, charged: Util.money(charged), creditApplied: applied, extra: extra,
+        balance: creditBalance(o.customerId), payments: pays, kind: kind, text: text, fixAmount: fix[oid] ? fix[oid].creditToReverse : 0, last: Math.max.apply(null, pays.map(function (p) { return p.at; })) });
+    });
+    var order = { DUP_FIX: 0, DUP: 1, CHECK: 2, TWO_PAID: 3 };
+    rows.sort(function (a, b) { return order[a.kind] - order[b.kind] || b.last - a.last; });
+    var count = function (k) { return rows.filter(function (r) { return r.kind === k; }).length; };
+    return { rows: rows, totals: { all: rows.length, dupFix: count('DUP_FIX'), dup: count('DUP'), twoPaid: count('TWO_PAID'), check: count('CHECK'),
+      extra: Util.sum(rows, function (r) { return r.extra; }) } };
   }
   /** על מה התבסס המחיר הסופי: ENTERED – משקל שהוזן; MAX – משקל מרבי (לא הוזן עד הנעילה); MIXED – גם וגם. */
   function weightBasis(orderId) {
@@ -1145,7 +1201,7 @@ var Payments = (function () {
     releaseHold: releaseHold, releaseHolds: releaseHolds, chargeFinal: chargeFinal, retryAfterUpdate: retryAfterUpdate,
     resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
     listForOrder: listForOrder, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
-    linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, needsPaymentCheck: needsPaymentCheck,
+    linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
     prepayMode: prepayMode, creditBalance: creditBalance, openDebts: openDebts, debtView: debtView, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
     creditBackOrder: creditBackOrder, afterFinalChange: afterFinalChange, paymentByConfirmation: paymentByConfirmation, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending
   };

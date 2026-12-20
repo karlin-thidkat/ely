@@ -141,6 +141,25 @@ test('cleanup preview: lists a, sends b (credit already used) to manual review, 
   fails('admin.payments.voidDupImports', { saleId, dryRun: true }, cust.a, 'FORBIDDEN');
 });
 
+test('credit check: finds every order paid more than once and explains why (read only)', () => {
+  const c0 = J(rows('Payments')).filter((p) => p.orderId === ord.c.id).length;
+  imp([{ ref: ref('c'), confirmation: '7001', amount: '415' }]);   // c paid again in Nedarim (another confirmation)
+  assert.strictEqual(pays('c').length, c0 + 1);
+  assert.ok(!ok('admin.payments.creditCheck', {}, admin).rows.some((r) => r.orderId === ord.d.id), 'one payment only – not listed');
+  const before = J(rows('Payments')), credits = rows('Credits').length;
+  fails('admin.payments.creditCheck', {}, cust.a, 'FORBIDDEN');
+  const d = ok('admin.payments.creditCheck', {}, admin);
+  const by = (k) => d.rows.find((r) => r.orderId === ord[k].id);
+  assert.strictEqual(by('a').kind, 'DUP_FIX');
+  assert.strictEqual(by('a').extra, 455, 'the double payment + the weight difference');
+  assert.deepStrictEqual(by('a').payments.map((p) => p.source), ['MANUAL', 'IMPORT']);
+  assert.strictEqual(by('b').kind, 'DUP', 'b: duplicate, but its credit was already used');
+  assert.strictEqual(by('c').kind, 'TWO_PAID', 'two different confirmations = really paid twice');
+  assert.strictEqual(d.rows[0].kind, 'DUP_FIX', 'fixable duplicates first');
+  assert.deepStrictEqual(rows('Payments'), before);
+  assert.strictEqual(rows('Credits').length, credits);
+});
+
 test('cleanup apply: needs the preview hash and a chosen order', () => {
   fails('admin.payments.voidDupImports', { saleId, hash: 'x', orderIds: [ord.a.id] }, admin, 'STALE');
   fails('admin.payments.voidDupImports', { saleId, hash: prev.hash, orderIds: [ord.b.id] }, admin, 'VALIDATION');

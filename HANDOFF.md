@@ -306,6 +306,12 @@ node tests/retired.js
 - מייל `PAYMENT_REQUEST`: נוסח «נוספו פריטים להזמנה» כשיש קרטון `addedAfterLock`, ובלוק «יתרות פתוחות נוספות» (`openDebts` ממכירות אחרות + יתרה שלילית). בדף ההזמנה למנהל: `otherDebts`.
 - בדיקות: `tests/prepay.js`.
 
+### בדיקת זיכויים חשודים (20.12.2026)
+
+- `Payments.creditCheck` (`admin.payments.creditCheck`, קריאה בלבד), כפתור בלשונית «לקוחות»: כל הזמנה עם 2+ תשלומים ששולם בה יותר מהסכום הסופי, עם מקור כל תשלום וסיווג: DUP_FIX / DUP / TWO_PAID / CHECK.
+- DUP_FIX מפנה לכלי «ביטול תשלומים כפולים» של אותה מכירה. `dupScan` מזהה עכשיו גם תשלום מעדכון אוטומטי (Webhook) מול סימון ידני, לא רק ייבוא מקובץ.
+- בדיקה: `tests/dupimport.js`.
+
 ### מלאי ביד (20.12.2026)
 
 - `src/Stock.gs`, לשונית מכירה «מלאי ביד» (`admin.stock.list` / `admin.stock.set`): `SaleProducts.stockQty` – ק"ג למוצר במשקל, יחידות למוצר ביחידות; ריק = לא עוקבים.
