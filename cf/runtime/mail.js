@@ -15,7 +15,8 @@ import { createHmac } from 'node:crypto';
 export function googleRelays(env) {
   const out = [];
   if (env.GAS_RELAY_URL) out.push({ i: 1, url: env.GAS_RELAY_URL, secret: env.GAS_RELAY_SECRET });
-  if (env.GAS_RELAY_URL_2) out.push({ i: 2, url: env.GAS_RELAY_URL_2, secret: env.GAS_RELAY_SECRET_2 });
+  // החשבון השני נכנס לשימוש רק כשגם הכתובת וגם הסוד מוגדרים
+  if (env.GAS_RELAY_URL_2 && env.GAS_RELAY_SECRET_2) out.push({ i: 2, url: env.GAS_RELAY_URL_2, secret: env.GAS_RELAY_SECRET_2 });
   return out;
 }
 

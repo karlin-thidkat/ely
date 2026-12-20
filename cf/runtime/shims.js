@@ -206,7 +206,7 @@ export function createHost(opts) {
     getRemainingDailyQuota() {
       // המכסה היומית: MAIL_DAILY_LIMIT, או 100 לכל חשבון Gmail מוגדר (MAIL_RELAY_DAILY)
       const env = host.env || {};
-      const relays = String(env.MAIL_PROVIDER || '') === 'google' ? (env.GAS_RELAY_URL ? 1 : 0) + (env.GAS_RELAY_URL_2 ? 1 : 0) : 1;
+      const relays = String(env.MAIL_PROVIDER || '') === 'google' ? (env.GAS_RELAY_URL ? 1 : 0) + (env.GAS_RELAY_URL_2 && env.GAS_RELAY_SECRET_2 ? 1 : 0) : 1;
       const limit = Number(env.MAIL_DAILY_LIMIT) || (Number(env.MAIL_RELAY_DAILY) || 100) * Math.max(1, relays);
       const used = host.sql.exec('SELECT COUNT(*) AS n FROM _outbox WHERE created_at >= ?', dayStart()).toArray()[0].n;
       return Math.max(0, limit - Number(used));
