@@ -408,10 +408,12 @@ var Payments = (function () {
    * תשלומים שסומנו ידנית בלי מספר אישור מזוהה (לפני שהשדה נקרא «מספר אישור בנדרים», או שנשאר ריק).
    * ייבוא לא יכול לדעת אם שורה מהקובץ היא אותו תשלום – לכן הוא לא נרשם בלי אישור מפורש של המנהל.
    */
+  /** תשלום שסומן ידנית מחוץ לנדרים פלוס (צ'ק, מזומן, העברה) – לא מושווה לקובץ של נדרים. */
+  function isOutside(x) { return !!(x && x.payload && x.payload.manual && x.payload.method && x.payload.method !== 'NEDARIM'); }
   function unidentifiedManual(orderId) {
     return Db.where('Payments', function (x) {
       return x.orderId === orderId && x.status === 'SUCCESS' && CHARGE_TYPES.indexOf(x.type) >= 0 &&
-        x.payload && x.payload.manual && !String(x.payload.confirmation || '').trim();
+        x.payload && x.payload.manual && !isOutside(x) && !String(x.payload.confirmation || '').trim();
     });
   }
   /**
@@ -514,7 +516,7 @@ var Payments = (function () {
     var byOrder = {};
     Db.where('Payments', function (x) {
       return (!saleId || x.saleId === saleId) && CHARGE_TYPES.indexOf(x.type) >= 0 && (x.status === 'SUCCESS' || x.status === 'CREDITED') &&
-        x.payload && (x.payload.imported || x.payload.manual);
+        x.payload && (x.payload.imported || (x.payload.manual && !isOutside(x)));
     }).sort(function (a, b) { return a.createdAt - b.createdAt; })
       .forEach(function (x) { (byOrder[x.orderId] = byOrder[x.orderId] || []).push(x); });
     var items = [], review = [], balances = {};
@@ -688,14 +690,19 @@ var Payments = (function () {
     if (order.paymentStatus === 'CARRIED') {
       cap = Math.max(cap, Util.money(-Util.sum(Db.where('Credits', function (c) { return c.orderId === order.id && c.kind === 'DEBT'; }), function (c) { return c.amount; })));
     }
+    // אמצעי התשלום: נדרים פלוס (ברירת מחדל) או מחוץ לנדרים – צ'ק, מזומן, העברה בנקאית
+    Util.assert(!p.method || PAY_METHODS.hasOwnProperty(p.method), 'VALIDATION', 'אמצעי תשלום לא מוכר');
+    var method = p.method || 'NEDARIM';
+    var outside = method !== 'NEDARIM';
     var amt = Util.money(p.amount);
     Util.assert(amt > 0 && amt <= cap + 0.009, 'VALIDATION', 'הסכום חייב להיות גדול מ-0 ועד ' + (cap > due ? 'הסכום המרבי של ההזמנה' : 'היתרה לתשלום') + ' (' + Util.fmtMoney(cap) + ')');
     // מספר האישור בנדרים: נשמר כ-confirmation כדי שייבוא מהקובץ יזהה את התשלום ולא ירשום אותו שוב
-    var ref = normConf(Util.str(p.reference, 60));
-    Util.assert(!ref || /^[0-9A-Za-z\-]{1,40}$/.test(ref), 'VALIDATION', 'מספר האישור יכול להכיל רק ספרות ואותיות');
-    Util.assert(!ref || !paymentByConfirmation(ref), 'DUPLICATE', 'תשלום עם מספר האישור ' + ref + ' כבר רשום במערכת');
+    // מחוץ לנדרים: מספר הצ'ק / האסמכתה נשמר כהערה בלבד, ולא משתתף בזיהוי תשלומים מנדרים
+    var ref = outside ? Util.str(p.reference, 40) : normConf(Util.str(p.reference, 60));
+    Util.assert(outside || !ref || /^[0-9A-Za-z\-]{1,40}$/.test(ref), 'VALIDATION', 'מספר האישור יכול להכיל רק ספרות ואותיות');
+    Util.assert(outside || !ref || !paymentByConfirmation(ref), 'DUPLICATE', 'תשלום עם מספר האישור ' + ref + ' כבר רשום במערכת');
     // הכיוון ההפוך של אותה תקלה: התשלום כבר נקלט מנדרים (עדכון אוטומטי או ייבוא) באותו סכום, והמנהל מסמן אותו שוב בלי מספר אישור
-    if (!ref) {
+    if (!ref && !outside) {
       var same = Db.first('Payments', function (x) {
         return x.orderId === order.id && x.status === 'SUCCESS' && CHARGE_TYPES.indexOf(x.type) >= 0 && Math.abs(x.amount - amt) < 0.005 &&
           x.payload && (x.payload.auto || x.payload.imported);
@@ -705,13 +712,14 @@ var Payments = (function () {
         '. אם זה תשלום נוסף – יש להזין את מספר האישור שלו בנדרים.');
     }
     var id = Util.id('man');
-    var payload = { manual: true, note: Util.str(p.note, 300) };
-    if (ref) payload.confirmation = ref;
+    var payload = { manual: true, method: method, note: Util.str(p.note, 300) };
+    if (ref && !outside) payload.confirmation = ref;
+    if (ref && outside) payload.reference = ref;
     Db.insert('Payments', {
       id: id, orderId: order.id, customerId: order.customerId, saleId: order.saleId, type: 'CHARGE', amount: amt, status: 'SUCCESS',
-      transactionId: ref, responseText: 'שולם בנדרים פלוס – סומן ידנית', payload: payload, actorId: actor.id
+      transactionId: ref, responseText: PAY_METHOD_PHRASE[method] + ' – סומן ידנית', payload: payload, actorId: actor.id
     });
-    Audit.log(actor, 'PAYMENT_MARKED_PAID', 'Order', order.id, { amount: amt, reference: ref, saleId: order.saleId }, id, order.saleId);
+    Audit.log(actor, 'PAYMENT_MARKED_PAID', 'Order', order.id, { amount: amt, reference: ref, method: method, saleId: order.saleId }, id, order.saleId);
     afterPayment(order.id, actor);
     return Orders.adminView(order.id);
   }
@@ -1074,7 +1082,7 @@ var Payments = (function () {
     });
     // תשלום שסומן ידנית (נדרים פלוס) – הזיכוי עצמו מתבצע בממשק נדרים פלוס; כאן הוא נרשם בלבד
     var r = (op.payload && op.payload.manual)
-      ? { ok: true, code: 0, message: 'זיכוי ידני – יש לבצע אותו בממשק נדרים פלוס' }
+      ? { ok: true, code: 0, message: isOutside(op) ? 'זיכוי ידני – יש להחזיר את הכסף ללקוח ישירות (' + PAY_METHODS[op.payload.method] + ')' : 'זיכוי ידני – יש לבצע אותו בממשק נדרים פלוס' }
       : Gateway().refund(op, amt, rid);
     if (!r.ok) {
       Db.update('Payments', rid, { status: r.uncertain ? 'PENDING' : 'FAILED', responseCode: String(r.code || ''), responseText: r.message || '' });
@@ -1097,7 +1105,8 @@ var Payments = (function () {
     x.createdAtText = Time.fmt(p.createdAt);
     x.refundable = p.status === 'SUCCESS' && CHARGE_TYPES.indexOf(p.type) >= 0;
     x.manual = !!(p.payload && p.payload.manual);
-    if (x.manual) x.typeLabel = 'תשלום בנדרים פלוס (סומן ידנית)';
+    if (x.manual) x.typeLabel = (PAY_METHOD_PHRASE[p.payload.method] || PAY_METHOD_PHRASE.NEDARIM) + ' (סומן ידנית)';
+    x.method = x.manual ? (p.payload.method || 'NEDARIM') : '';
     return x;
   }
   function listForOrder(orderId) {

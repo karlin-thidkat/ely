@@ -62,7 +62,7 @@ console.log('Running duplicate-import tests (' + (CF ? 'Cloudflare' : 'Apps Scri
 
 test('setup: orders paid in advance, marked «paid» by hand (a, b without confirmation, c with one), then weighed', () => {
   admin = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' }).token;
-  ['a', 'b', 'c', 'd', 'e'].forEach((k, i) => {
+  ['a', 'b', 'c', 'd', 'e', 'f'].forEach((k, i) => {
     cust[k] = ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח ' + k, email: k + '@example.test', password: 'Passw0rd' + i, phone: '050-000000' + i }).token;
   });
   ok('admin.settings.save', { settings: { paymentLinkUrl: 'https://nedar.im/TEST1' } }, admin);
@@ -208,6 +208,23 @@ test('mark paid without a confirmation number is refused when the same amount al
   fails('admin.payments.markPaid', { orderId: ord.e.id, amount: 200 }, admin, 'DUPLICATE');
   ok('admin.payments.markPaid', { orderId: ord.e.id, amount: 200, reference: '8002' }, admin);
   assert.strictEqual(order('e').chargedAmount, 400, 'a real second payment with its own confirmation number is recorded');
+});
+
+test('payment by check (outside Nedarim): labelled as a check, not matched against the Nedarim file', () => {
+  fails('admin.payments.markPaid', { orderId: ord.f.id, amount: 415, method: 'BITCOIN' }, admin, null);
+  ok('admin.payments.markPaid', { orderId: ord.f.id, amount: 415, method: 'CHECK', reference: "צ'ק 1234", note: 'שולם ע"י קרוב משפחה' }, admin);
+  const p = pays('f').filter((x) => x.status === 'SUCCESS');
+  assert.strictEqual(p.length, 1);
+  assert.strictEqual(p[0].payload.method, 'CHECK');
+  assert.strictEqual(p[0].payload.confirmation, undefined, 'a check number is not a Nedarim confirmation');
+  assert.strictEqual(order('f').paymentStatus, 'PREPAID');
+  const list = ok('admin.orders.get', { orderId: ord.f.id }, admin).payments || ok('admin.payments.list', { saleId }, admin).filter((x) => x.orderId === ord.f.id);
+  const man = list.find((x) => x.manual);
+  assert.ok(/צ'ק/.test(man.typeLabel) && !/נדרים/.test(man.typeLabel), man.typeLabel);
+  // the Nedarim file has an unrelated payment with the same amount: not treated as «possibly already recorded»
+  const pr = imp([{ ref: ref('f'), confirmation: '9901', amount: '415' }], true);
+  assert.ok(!(pr.possible > 0), 'not flagged as a possible duplicate: ' + JSON.stringify(pr).slice(0, 300));
+  assert.ok(!scan().items.some((x) => x.orderId === ord.f.id), 'not in the duplicate cleanup');
 });
 
 console.log(results.join('\n'));

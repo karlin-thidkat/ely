@@ -197,7 +197,7 @@ var WeightFix = (function () {
         finalAmount: o.finalAmount, paidTotal: paidTotal, paidAfterFix: Util.sum(pays, function (p) { return p.amount; }),
         payments: pays.map(function (p) {
           var pl = p.payload || {};
-          return { amount: p.amount, atText: Time.fmt(p.createdAt), source: pl.auto ? PAY_SOURCE.auto : pl.imported ? PAY_SOURCE.imported : pl.manual ? PAY_SOURCE.manual : 'תשלום', reference: p.transactionId || '' };
+          return { amount: p.amount, atText: Time.fmt(p.createdAt), source: pl.auto ? PAY_SOURCE.auto : pl.imported ? PAY_SOURCE.imported : pl.manual ? (pl.method && pl.method !== 'NEDARIM' ? 'סומן ידנית – ' + PAY_METHODS[pl.method] : PAY_SOURCE.manual) : 'תשלום', reference: p.transactionId || '' };
         }),
         lastPaidAtText: last ? Time.fmt(last.createdAt) : '',
         creditApplied: Util.money(o.creditApplied || 0), creditEarned: Util.money(o.creditEarned || 0), due: due, state: state
