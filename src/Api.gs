@@ -112,6 +112,8 @@ var Api = (function () {
   route('admin.orders.update', 'admin', true, function (ctx, p) { return Orders.adminUpdate(ctx.actor, p); });
   route('admin.orders.addLocked', 'admin', true, function (ctx, p) { return Orders.adminAddLocked(ctx.actor, p); });
   route('admin.orders.removeAdded', 'admin', true, function (ctx, p) { return Orders.adminRemoveAdded(ctx.actor, p); });
+  route('admin.debts.list', 'admin', false, function (ctx, p) { return Debts.list(); });
+  route('admin.debts.remind', 'admin', true, function (ctx, p) { return Debts.remind(ctx.actor, p); });
   route('admin.orders.cancel', 'admin', true, function (ctx, p) { return Orders.adminCancel(ctx.actor, p); });
   route('admin.orders.delete', 'admin', true, function (ctx, p) { return Orders.adminDelete(ctx.actor, p); });
   route('admin.payments.list', 'admin', false, function (ctx, p) { return Payments.listForSale(p.saleId); });

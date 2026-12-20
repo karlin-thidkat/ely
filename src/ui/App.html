@@ -1068,7 +1068,7 @@
   };
 
   // ================= ממשק ניהול =================
-  var ADMIN_TABS = [['dashboard', 'לוח בקרה'], ['sales', 'מכירות'], ['catalog', 'קטלוג'], ['customers', 'לקוחות'], ['settings', 'הגדרות ודוא"ל'], ['emails', 'מיילים'], ['audit', 'יומן פעולות']];
+  var ADMIN_TABS = [['dashboard', 'לוח בקרה'], ['sales', 'מכירות'], ['catalog', 'קטלוג'], ['customers', 'לקוחות'], ['debts', 'חובות פתוחים'], ['settings', 'הגדרות ודוא"ל'], ['emails', 'מיילים'], ['audit', 'יומן פעולות']];
   function tabs(list, current, action) {
     return '<div class="tabs">' + list.map(function (t) {
       return '<button class="' + (t[0] === current ? 'on' : '') + '" data-a="' + action + '" data-t="' + t[0] + '">' + esc(t[1]) + '</button>';
@@ -1245,6 +1245,71 @@
             '<td class="small">' + (c.hasPassword ? 'סיסמה ' : '') + (c.hasGoogle ? 'Google' : '') + '</td><td class="small">' + esc(c.createdAtText) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     });
+  };
+
+  // ---------------- חובות פתוחים ----------------
+  ADMIN.debts = function () {
+    if (!payByLink()) return Promise.resolve('<p class="note">מסך החובות פועל רק בתשלום בקישור (נדרים פלוס).</p>');
+    return call('admin.debts.list').then(function (d) { S.ctx.debts = d; S.ctx.debtSale = ''; return '<div id="debts">' + debtsHtml() + '</div>'; });
+  };
+  function debtRows() { var d = S.ctx.debts, f = S.ctx.debtSale; return d.rows.filter(function (r) { return !f || r.saleId === f; }); }
+  function debtsHtml() {
+    var d = S.ctx.debts, rows = debtRows(), t = d.totals;
+    var sum = Math.round(rows.reduce(function (a, r) { return a + r.due; }, 0) * 100) / 100;
+    var html = '<div class="card"><p><b>' + t.orders + '</b> הזמנות עם יתרה · <b>' + t.customers + '</b> לקוחות · סה"כ לתשלום <b>' + money(t.due) + '</b>' +
+      (t.balances ? ' · חוב בחשבונות (בלי הזמנה): <b>' + money(t.balances) + '</b>' : '') + '</p>' +
+      '<p class="small muted">מכל המכירות. הזמנה «לפני שקילה» – הלקוח עוד לא שילם את התשלום מראש. «בבדיקת התשלום מראש» – יש לבדוק בנדרים פלוס לפני שמבקשים תשלום (אין שליחת תזכורת).</p></div>';
+    if (!d.rows.length && !d.balances.length) return html + '<p class="muted">אין חובות פתוחים 🎉</p>';
+    html += '<div class="row" style="gap:8px;flex-wrap:wrap"><label style="margin:0">מכירה:</label><select data-ch="debtSale" style="max-width:260px"><option value="">כל המכירות</option>' +
+      d.sales.map(function (s) { return '<option value="' + esc(s.id) + '"' + (S.ctx.debtSale === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
+      '<button class="btn primary" data-a="debtRemind">שליחת תזכורת לנבחרים…</button><button class="btn" data-a="debtCsv">הורדה לאקסל</button>' +
+      (S.ctx.debtSale ? '<span class="small">במכירה זו: ' + rows.length + ' הזמנות · ' + money(sum) + '</span>' : '') + '</div>';
+    html += rows.length ? '<div class="card table-wrap lst"><table><thead><tr><th><input type="checkbox" data-ch="debtAll" aria-label="בחירת הכל"></th><th>לקוח</th><th>טלפון</th><th>מכירה</th><th>הזמנה</th><th>שלב</th><th>ימים</th><th>לתשלום</th><th>תזכורת אחרונה</th><th>קישור</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return '<tr><td>' + (r.canRemind ? '<input type="checkbox" class="dsel" value="' + esc(r.orderId) + '" aria-label="בחירה">' : '') + '</td>' +
+          '<td><a href="#" ' + navAttr('adminOrder', { orderId: r.orderId }) + '>' + esc(r.customerName) + '</a></td><td class="ltr">' + esc(r.phone) + '</td>' +
+          '<td>' + esc(r.saleName) + '</td><td class="ltr">' + esc(r.orderRef) + '</td>' +
+          '<td>' + chip(r.stageLabel, r.stage === 'CHECK' ? 'warn' : (r.stage === 'AFTER' ? 'bad' : '')) + '</td>' +
+          '<td>' + (r.days == null ? '' : r.days) + '</td><td><b>' + money(r.due) + '</b></td>' +
+          '<td class="small">' + (r.remindedAtText ? esc(r.remindedAtText) : '<span class="muted">—</span>') + '</td>' +
+          '<td>' + (r.payUrl ? '<a href="' + esc(r.payUrl) + '" target="_blank" rel="noopener">קישור</a>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="muted">אין הזמנות עם יתרה במכירה זו.</p>';
+    if (d.balances.length) {
+      html += '<h2>חוב בחשבון (לא משויך להזמנה)</h2><p class="small muted">למשל אחרי ביטול הזמנה שהחוב נוסף אליה. החוב יתווסף אוטומטית לתשלום בהזמנה הבאה של הלקוח.</p>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>דוא"ל</th><th>חוב</th></tr></thead><tbody>' +
+        d.balances.map(function (b) { return '<tr><td>' + esc(b.customerName) + '</td><td class="ltr">' + esc(b.phone) + '</td><td class="ltr">' + esc(b.email) + '</td><td><b>' + money(b.amount) + '</b></td></tr>'; }).join('') +
+        '</tbody></table></div>';
+    }
+    return html;
+  }
+  CH.debtSale = function (el) { S.ctx.debtSale = el.value; $('debts').innerHTML = debtsHtml(); };
+  CH.debtAll = function (el) {
+    Array.prototype.forEach.call(document.querySelectorAll('#debts .dsel'), function (c) { if (c.closest('tr').style.display !== 'none') c.checked = el.checked; });
+  };
+  A.debtRemind = function (el) {
+    var ids = Array.prototype.filter.call(document.querySelectorAll('#debts .dsel'), function (c) { return c.checked && c.closest('tr').style.display !== 'none'; }).map(function (c) { return c.value; });
+    if (!ids.length) { toast('לא נבחרו הזמנות'); return; }
+    var rows = S.ctx.debts.rows.filter(function (r) { return ids.indexOf(r.orderId) >= 0; });
+    var custs = {}; rows.forEach(function (r) { custs[r.customerId] = 1; });
+    var total = Math.round(rows.reduce(function (a, r) { return a + r.due; }, 0) * 100) / 100;
+    confirmDialog('שליחת תזכורת תשלום', '<p>יישלח מייל תזכורת ל-<b>' + Object.keys(custs).length + '</b> לקוחות (' + ids.length + ' הזמנות, סה"כ ' + money(total) + ').</p>' +
+      '<p>כל לקוח מקבל מייל אחד עם כל ההזמנות שנבחרו לו וכפתור תשלום לכל אחת. ללקוח שכבר קיבל היום תזכורת – לא יישלח שוב. המיילים יוצאים מהתור בהדרגה.</p>', 'שליחה').then(function (y) {
+      if (!y) return;
+      busy(el, call('admin.debts.remind', { orderIds: ids })).then(function (r) {
+        S.ctx.debts = r.list; $('debts').innerHTML = debtsHtml();
+        toast('נכנסו לתור ' + r.emails + ' מיילים' + (r.skipped.length ? ' · דולגו ' + r.skipped.length : ''));
+      });
+    });
+  };
+  A.debtCsv = function () {
+    var q = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var lines = [['לקוח', 'טלפון', 'דוא"ל', 'מכירה', 'הזמנה', 'שלב', 'מאז', 'ימים', 'סכום סופי', 'שולם', 'לתשלום', 'תזכורת אחרונה', 'קישור לתשלום']]
+      .concat(debtRows().map(function (r) { return [r.customerName, r.phone, r.email, r.saleName, r.orderRef, r.stageLabel, r.sinceText, r.days, r.finalAmount, r.paid, r.due, r.remindedAtText, r.payUrl]; }))
+      .concat(S.ctx.debts.balances.length ? [[]].concat([['חוב בחשבון (לא משויך להזמנה)']], S.ctx.debts.balances.map(function (b) { return [b.customerName, b.phone, b.email, '', '', '', '', '', '', '', b.amount]; })) : []);
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(function (l) { return l.map(q).join(','); }).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'חובות-פתוחים.csv';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
 
   // ---------------- קופה – מכירות מזדמנות ----------------

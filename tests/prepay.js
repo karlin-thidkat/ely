@@ -259,6 +259,27 @@ test('open balances from earlier orders: shown on the admin order page and in th
   assert.ok(html.includes('יתרות פתוחות נוספות') && html.includes('לתשלום היתרה'));
 });
 
+test('open debts screen: lists unpaid orders from all sales; reminder = one email per customer per day', () => {
+  fails('admin.debts.list', {}, c2, 'FORBIDDEN');
+  const d = ok('admin.debts.list', {}, admin);
+  const r = d.rows.find((x) => x.orderId === o2);
+  assert.ok(r && r.due > 0 && r.stage === 'AFTER' && r.canRemind && r.payUrl, 'unpaid weighed order listed');
+  assert.strictEqual(d.totals.due, Math.round(d.rows.reduce((a, x) => a + x.due, 0) * 100) / 100);
+  assert.ok(d.rows.every((x) => x.due > 0));
+  const n0 = queued('DEBT_REMINDER', 'c2@example.test').length;
+  const res = ok('admin.debts.remind', { orderIds: [o2] }, admin);
+  assert.strictEqual(res.emails, 1);
+  const m = queued('DEBT_REMINDER', 'c2@example.test');
+  assert.strictEqual(m.length, n0 + 1);
+  assert.ok(m[m.length - 1].html.includes('לתשלום מאובטח') && m[m.length - 1].subject.includes('תזכורת'));
+  assert.ok(res.list.rows.find((x) => x.orderId === o2).remindedAt > 0);
+  ok('admin.debts.remind', { orderIds: [o2] }, admin);
+  assert.strictEqual(queued('DEBT_REMINDER', 'c2@example.test').length, n0 + 1, 'not twice on the same day');
+  assert.ok(rows('AuditLog').some((a) => a.action === 'DEBT_REMINDER_SENT' && a.entityId === o2));
+  const paid = rows('Orders').find((o) => o.paymentStatus === 'CHARGED');
+  if (paid) assert.strictEqual(ok('admin.debts.remind', { orderIds: [paid.id] }, admin).skipped.length, 1);
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

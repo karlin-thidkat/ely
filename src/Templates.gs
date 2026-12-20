@@ -262,6 +262,25 @@ var Templates = (function () {
           '<p class="small">אפשר לשלם גם מהאזור האישי באתר.</p>' + button(link('home', {}), 'לאזור האישי'))
       };
     },
+    /** תזכורת על יתרות לתשלום (ממסך «חובות פתוחים»): items – [{saleName, orderRef, due, payUrl, beforeWeighing}]. */
+    debtReminder: function (c, items, balance) {
+      var total = Util.money(items.reduce(function (a, x) { return a + x.due; }, 0));
+      return {
+        subject: 'תזכורת: יתרה לתשלום ' + Util.fmtMoney(total),
+        html: layout('תזכורת – יתרה לתשלום', '<p>שלום ' + e(c.name) + ',</p>' +
+          '<p>' + (items.length > 1 ? 'רצינו להזכיר שנותרו יתרות לתשלום בהזמנות שלך:' : 'רצינו להזכיר שנותרה יתרה לתשלום בהזמנה שלך:') + '</p>' +
+          items.map(function (x) {
+            return '<div style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;margin:8px 0">' +
+              '<div>' + e(x.saleName) + ' (הזמנה ' + e(x.orderRef) + ')' + (x.beforeWeighing ? ' – תשלום מראש לפי משקל מרבי' : '') + '</div>' +
+              '<div style="font-size:17px"><b>לתשלום: ' + Util.fmtMoney(x.due) + '</b></div>' +
+              (x.payUrl ? button(x.payUrl, 'לתשלום מאובטח') : '') + '</div>';
+          }).join('') +
+          (items.length > 1 ? '<p><b>סה"כ: ' + Util.fmtMoney(total) + '</b></p>' : '') +
+          (balance < 0 ? '<p>בנוסף, יתרת חוב בחשבון: <b>' + Util.fmtMoney(-balance) + '</b> – תתווסף לתשלום בהזמנה הבאה.</p>' : '') +
+          '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא. אם כבר שילמת – תודה, ואפשר להתעלם מהודעה זו.</p>' +
+          button(link('home', {}), 'לאזור האישי'))
+      };
+    },
     /** תיקון המשקל המרבי: lines – [{productName, newKg}] (קרטון לכל שורה); url – קישור לתשלום ההפרש, אם יש יתרה עכשיו. */
     weightFix: function (c, sale, order, lines, deadline, url) {
       var by = {}, list = [];
