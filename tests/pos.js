@@ -275,6 +275,19 @@ test('admin lists: names are last name then first name, with the main phone', ()
   assert.strictEqual(v.customer.name, 'אברהם דוד');
 });
 
+test('POS and stock on hand: a sale takes from the stock, too little blocks it, cancelling returns it', () => {
+  ok('admin.stock.set', { saleId, items: [{ saleProductId: liver, qty: 5 }] }, admin);
+  const sq = () => ok('admin.stock.list', { saleId }, admin).products.find((p) => p.id === liver).stockQty;
+  const base = { saleId, customerFirstName: 'יוסי', customerLastName: 'מזדמן' };
+  const n = g.Db.all('PosSales').length;
+  fails('admin.pos.create', Object.assign({ opKey: 'k-stock-0001', items: [{ productId: wings, qty: 6 }] }, base), admin, 'STOCK');
+  assert.strictEqual(g.Db.all('PosSales').length, n, 'no transaction when short');
+  const t = ok('admin.pos.create', Object.assign({ opKey: 'k-stock-0002', items: [{ productId: wings, qty: 3 }] }, base), admin);
+  assert.strictEqual(sq(), 2);
+  ok('admin.pos.setStatus', { id: t.id, op: 'cancel', reason: 'בדיקה' }, admin);
+  assert.strictEqual(sq(), 5, 'cancelled → back to stock');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

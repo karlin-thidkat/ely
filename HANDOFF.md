@@ -306,6 +306,13 @@ node tests/retired.js
 - מייל `PAYMENT_REQUEST`: נוסח «נוספו פריטים להזמנה» כשיש קרטון `addedAfterLock`, ובלוק «יתרות פתוחות נוספות» (`openDebts` ממכירות אחרות + יתרה שלילית). בדף ההזמנה למנהל: `otherDebts`.
 - בדיקות: `tests/prepay.js`.
 
+### מלאי ביד (20.12.2026)
+
+- `src/Stock.gs`, לשונית מכירה «מלאי ביד» (`admin.stock.list` / `admin.stock.set`): `SaleProducts.stockQty` – ק"ג למוצר במשקל, יחידות למוצר ביחידות; ריק = לא עוקבים.
+- יורד ב-`Orders.adminAddLocked` (קרטון = משקל מרבי; לפי משקל = המשקל) ובעסקת קופה (`Pos.create`, לפי מוצר הקטלוג ↔ מוצר המכירה). חסר מלאי → `STOCK` לפני כל כתיבה.
+- חוזר ב-`adminRemoveAdded`, בביטול/החזר עסקת קופה (`stockReturned`), ומתוקן כשמזינים משקל בפועל לקרטון שנוסף לפי המרבי (`Weights.adminSave`).
+- היסטוריה מיומן הפעולות: `STOCK_SET` / `STOCK_USED` / `STOCK_RETURNED`. בדיקות: `tests/prepay.js`, `tests/pos.js`.
+
 ### מסך «חובות פתוחים» (20.12.2026)
 
 - לשונית ניהול «חובות פתוחים» (`src/Debts.gs`, `admin.debts.list`): כל ההזמנות המאושרות במצב `AWAITING_PAYMENT`/`PAYMENT_CHECK` עם יתרה, מכל המכירות, ושלב (לפני שקילה / אחרי שקילה / בבדיקה). בנוסף – לקוחות עם יתרת זיכוי שלילית (חוב שלא משויך להזמנה).

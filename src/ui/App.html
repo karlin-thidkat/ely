@@ -1661,7 +1661,7 @@
   }
 
   // ---------------- ניהול מכירה ----------------
-  var SALE_TABS = [['details', 'פרטים'], ['products', 'מוצרים ומחירים'], ['cartons', 'קרטונים'], ['stations', 'תחנות'], ['orders', 'הזמנות'], ['payments', 'תשלומים'], ['reports', 'דוחות הכנה וחלוקה'], ['labels', 'מדבקות'], ['pos', 'קופה']];
+  var SALE_TABS = [['details', 'פרטים'], ['products', 'מוצרים ומחירים'], ['cartons', 'קרטונים'], ['stations', 'תחנות'], ['orders', 'הזמנות'], ['payments', 'תשלומים'], ['reports', 'דוחות הכנה וחלוקה'], ['labels', 'מדבקות'], ['stock', 'מלאי ביד'], ['pos', 'קופה']];
   VIEWS.adminSale = function (p) {
     return swr('asale:' + p.saleId, 'admin.sales.get', { saleId: p.saleId }, function (v) { S.ctx.v = v; S.ctx.tab = S.ctx.tab || p.tab || 'details'; renderAdminSale(); });
   };
@@ -1939,6 +1939,43 @@
 
   var SALE_TAB = {};
   SALE_TAB.pos = function () { SALE_TAB_POS(); };
+  /** מלאי ביד: כמה נשאר מכל מוצר (ק"ג / יחידות). יורד כשמוסיפים להזמנה שנסגרה או בקופה. */
+  SALE_TAB.stock = function () {
+    sb('<div class="loading">טוען…</div>');
+    call('admin.stock.list', { saleId: S.ctx.v.sale.id }).then(function (d) { S.ctx.stock = d; sb(stockHtml(d)); }).catch(fail);
+  };
+  function stockQtyText(q, unitText) { return q == null ? '<span class="muted">לא עוקבים</span>' : '<b>' + (Math.round(q * 1000) / 1000) + '</b> ' + esc(unitText); }
+  function stockHtml(d) {
+    return '<form data-submit="saveStock" class="card"><h2>מלאי ביד</h2>' +
+      '<p class="small muted">רושמים כמה נשאר לך ביד מכל מוצר – <b>מוצר במשקל בק"ג</b> (רבע קילו = 0.25), מוצר ביחידות במספר יחידות. ' +
+      'כשמוסיפים להזמנה שנסגרה («הוספת פריטים להזמנה שנסגרה») או מוכרים בקופה – הכמות יורדת אוטומטית, ואם אין מספיק – לא ניתן להוסיף. ' +
+      'הסרה, ביטול עסקה או החזר מחזירים למלאי. שדה ריק = לא עוקבים אחרי המוצר (אין הגבלה).</p>' +
+      '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>נשאר עכשיו</th><th>עדכון הכמות</th></tr></thead><tbody>' +
+      d.products.map(function (p) {
+        return '<tr><td>' + esc(p.name) + (p.active ? '' : ' <span class="muted small">(לא פעיל)</span>') + '</td><td>' + stockQtyText(p.stockQty, p.unitText) + '</td>' +
+          '<td><input class="num" type="number" min="0" step="' + (p.unit ? '1' : '0.001') + '" inputmode="decimal" name="s_' + esc(p.id) + '" value="' + (p.stockQty == null ? '' : p.stockQty) + '"> <span class="small muted">' + esc(p.unitText) + '</span></td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      fieldHtml({ name: 'note', label: 'הערה לעדכון (רשות) – למשל «ספירה אחרי החלוקה»' }) +
+      '<p><button class="btn primary" type="submit">שמירת הכמויות</button></p></form>' +
+      '<h2>תנועות מלאי</h2>' + (d.history.length ? '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th>פעולה</th><th>מוצר</th><th>כמות</th><th>נשאר אחרי</th><th>לקוח / עסקה</th><th>הערה</th><th>ע"י</th></tr></thead><tbody>' +
+        d.history.map(function (h) {
+          var amt = h.action === 'STOCK_SET' ? (h.before == null ? '' : h.before + ' → ') + (h.after == null ? 'לא עוקבים' : h.after) : (h.action === 'STOCK_USED' ? '−' : '+') + h.amount;
+          return '<tr><td class="small">' + esc(h.atText) + '</td><td>' + chip(h.actionLabel, h.action === 'STOCK_USED' ? 'warn' : (h.action === 'STOCK_RETURNED' ? 'ok' : '')) + '</td><td>' + esc(h.productName) + '</td>' +
+            '<td><span dir="ltr">' + esc(String(amt)) + '</span> ' + (h.action === 'STOCK_SET' && h.after == null ? '' : esc(h.unitText)) + '</td><td>' + (h.after == null ? '—' : h.after) + '</td>' +
+            '<td>' + (h.orderId ? '<a href="#" ' + navAttr('adminOrder', { orderId: h.orderId }) + '>' + esc(h.who || 'להזמנה') + '</a>' : esc(h.who || '')) + (h.posRef ? ' <span class="small muted">קופה ' + esc(h.posRef) + '</span>' : '') + '</td>' +
+            '<td class="small">' + esc(h.note) + '</td><td class="small">' + esc(h.by) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="muted">עדיין אין תנועות.</p>');
+  }
+  A.saveStock = function (f, d) {
+    var items = [];
+    S.ctx.stock.products.forEach(function (p) {
+      var v = String(d['s_' + p.id] == null ? '' : d['s_' + p.id]).trim();
+      var cur = p.stockQty == null ? '' : String(p.stockQty);
+      if (v !== cur && !(v !== '' && cur !== '' && Number(v) === Number(cur))) items.push({ saleProductId: p.id, qty: v });
+    });
+    if (!items.length) { toast('לא שונתה אף כמות'); return Promise.resolve(); }
+    return call('admin.stock.set', { saleId: S.ctx.v.sale.id, items: items, note: d.note }).then(function (r) { S.ctx.stock = r; sb(stockHtml(r)); toast('המלאי עודכן'); });
+  };
   function sb(html) { $('sale-body').innerHTML = html; }
   function afterSaleSave(v) { S.ctx.v = v; toast('נשמר'); renderAdminSale(); }
   SALE_TAB.details = function () {
@@ -2800,9 +2837,10 @@
         '<p class="small muted">המשקלים בהזמנה כבר אושרו, ולכן אפשר רק להוסיף. מוצר ביחידות נוסף במחיר הקבוע; קרטון במשקל נוסף לפי המשקל המרבי, ' +
         'ואפשר אחר כך להזין לו משקל בפועל ב«הזנת משקלים חסרים». <b>כשהמשקל ידוע</b> (למשל רבע או חצי קילו) – רושמים אותו בק"ג בעמודה «או לפי משקל», ' +
         'ונוספת שורה אחת במשקל הזה (0.25 = רבע קילו, 0.5 = חצי קילו). ללקוח תישלח בקשת תשלום על הסכום שנוסף. הפעולה נרשמת ביומן.</p>' +
-        '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון / יחידה</th><th>מחיר</th><th>בהזמנה</th><th>להוסיף (כמות)</th><th>או לפי משקל (ק"ג)</th></tr></thead><tbody>' +
+        '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון / יחידה</th><th>מחיר</th><th>במלאי ביד</th><th>בהזמנה</th><th>להוסיף (כמות)</th><th>או לפי משקל (ק"ג)</th></tr></thead><tbody>' +
         o.products.map(function (p) {
           return '<tr><td>' + esc(p.name) + (p.active ? '' : ' <span class="muted small">(לא פעיל)</span>') + '</td><td>' + esc(p.cartonTypeName || '') + '</td><td>' + priceText(p) + '</td>' +
+            '<td>' + stockQtyText(p.stockQty, isUnit(p) ? (p.unitLabel || 'יחידות') : 'ק"ג') + '</td>' +
             '<td>' + (qty[p.id] || 0) + '</td><td><input class="num" type="number" min="0" step="1" name="a_' + p.id + '" value="0"></td>' +
             '<td>' + (isUnit(p) ? '<span class="muted small">—</span>' : '<input class="num" type="number" min="0" step="0.001" inputmode="decimal" name="w_' + p.id + '" placeholder="למשל 0.5">') + '</td></tr>';
         }).join('') + '</tbody></table></div>' +
@@ -2904,16 +2942,18 @@
     return go2();
   };
   A.adminAddLocked = function (f, d) {
-    var o = S.ctx.o, items = [], weighed = [], names = [];
+    var o = S.ctx.o, items = [], weighed = [], names = [], left = [];
     o.products.forEach(function (p) {
-      var q = Math.floor(Number(d['a_' + p.id]) || 0);
-      if (q > 0) { items.push({ saleProductId: p.id, qty: q }); names.push(esc(p.name) + ' × ' + q); }
+      var q = Math.floor(Number(d['a_' + p.id]) || 0), use = 0;
+      if (q > 0) { items.push({ saleProductId: p.id, qty: q }); names.push(esc(p.name) + ' × ' + q); use += isUnit(p) ? q : q * (p.maxWeightKg || 0); }
       var w = Number(d['w_' + p.id]);
-      if (d['w_' + p.id] && w > 0) { weighed.push({ saleProductId: p.id, weightKg: w }); names.push(esc(p.name) + ' – ' + kg(w) + ' (' + money(Math.round(w * p.pricePerKg * 100) / 100) + ')'); }
+      if (d['w_' + p.id] && w > 0) { weighed.push({ saleProductId: p.id, weightKg: w }); names.push(esc(p.name) + ' – ' + kg(w) + ' (' + money(Math.round(w * p.pricePerKg * 100) / 100) + ')'); use += w; }
+      if (use > 0 && p.stockQty != null) left.push(esc(p.name) + ': ' + (Math.round((p.stockQty - use) * 1000) / 1000) + ' ' + (isUnit(p) ? esc(p.unitLabel || 'יחידות') : 'ק"ג'));
     });
     if (!items.length && !weighed.length) return Promise.reject(new Error('לא נבחר אף פריט להוספה'));
     return confirmDialog('הוספה להזמנה שנסגרה', '<p>להוסיף להזמנה של <b>' + esc(o.customer ? o.customer.name : '') + '</b>:</p><p>' + names.join('<br>') + '</p>' +
-      '<p>הסכום הסופי יתעדכן, וללקוח תישלח בקשת תשלום על מה שנוסף. אי אפשר לבטל את ההוספה מכאן (רק בזיכוי).</p>', 'הוספה').then(function (y) {
+      (left.length ? '<p>יישאר במלאי ביד: <b>' + left.join(' · ') + '</b></p>' : '') +
+      '<p>הסכום הסופי יתעדכן, וללקוח תישלח בקשת תשלום על מה שנוסף. פריט שנוסף בטעות אפשר להסיר בטבלת הקרטונים (הוא חוזר למלאי).</p>', 'הוספה').then(function (y) {
       if (!y) return;
       return call('admin.orders.addLocked', { orderId: o.id, items: items, weighed: weighed }).then(function (v) {
         S.ctx.o = v; renderAdminOrder();

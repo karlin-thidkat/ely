@@ -281,6 +281,31 @@ test('open debts screen: lists unpaid orders from all sales; reminder = one emai
   if (paid) assert.strictEqual(ok('admin.debts.remind', { orderIds: [paid.id] }, admin).skipped.length, 1);
 });
 
+test('stock on hand: adding to a closed order takes from it, blocks when short, weight fix and removal return to it', () => {
+  fails('admin.stock.set', { saleId: sale1, items: [{ saleProductId: p1, qty: 15 }] }, c2, 'FORBIDDEN');
+  let st = ok('admin.stock.set', { saleId: sale1, items: [{ saleProductId: p1, qty: 15 }], note: 'ספירה' }, admin);
+  const sq = () => ok('admin.stock.list', { saleId: sale1 }, admin).products.find((p) => p.id === p1).stockQty;
+  assert.strictEqual(sq(), 15);
+  const n0 = ok('admin.orders.get', { orderId: o2 }, admin).cartons.length;
+  let v = ok('admin.orders.addLocked', { orderId: o2, items: items(p1, 1) }, admin);
+  assert.strictEqual(sq(), 5, 'a carton at max weight (10 kg) taken');
+  assert.strictEqual(v.products.find((p) => p.id === p1).stockQty, 5);
+  v = ok('admin.orders.addLocked', { orderId: o2, weighed: [{ saleProductId: p1, weightKg: 0.5 }] }, admin);
+  assert.strictEqual(sq(), 4.5);
+  fails('admin.orders.addLocked', { orderId: o2, items: items(p1, 1) }, admin, 'STOCK');
+  assert.strictEqual(ok('admin.orders.get', { orderId: o2 }, admin).cartons.length, n0 + 2, 'nothing written when short');
+  const big = v.cartons.find((c) => c.addedAfterLock && c.missing);
+  v = ok('admin.weights.save', { orderId: o2, weights: [{ cartonId: big.id, weightKg: 9 }] }, admin);
+  assert.strictEqual(sq(), 5.5, 'actual weight lower than max → the difference returns');
+  v = ok('admin.orders.removeAdded', { orderId: o2, cartonIds: v.cartons.filter((c) => c.addedAfterLock).map((c) => c.id) }, admin);
+  assert.strictEqual(sq(), 15, 'removed items return to stock');
+  const h = ok('admin.stock.list', { saleId: sale1 }, admin).history;
+  assert.ok(h.some((x) => x.action === 'STOCK_SET' && x.note === 'ספירה') && h.some((x) => x.action === 'STOCK_USED' && x.orderId === o2) && h.some((x) => x.action === 'STOCK_RETURNED'));
+  ok('admin.stock.set', { saleId: sale1, items: [{ saleProductId: p1, qty: '' }] }, admin);
+  assert.strictEqual(sq(), null, 'empty = not tracked');
+  ok('admin.orders.addLocked', { orderId: o2, items: items(p1, 2) }, admin);   // no limit when not tracked
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

@@ -227,7 +227,7 @@ var Weights = (function () {
     Util.assert(rows.length > 0 && rows.length <= 300, 'VALIDATION', 'לא הוזנו משקלים');
     var finalized = order.weightsStatus !== 'OPEN';
     if (finalized) Util.assert(Payments.linkMode(), 'STATE', 'עדכון משקל אחרי נעילת ההזמנה אפשרי רק בתשלום בקישור (נדרים פלוס)');
-    var now = Time.now(), seen = {}, updates = [], logs = [], done = [];
+    var now = Time.now(), seen = {}, updates = [], logs = [], done = [], stockFix = [];
     rows.forEach(function (r) {
       var id = Util.str(r && r.cartonId, 64);
       var c = Db.get('OrderCartons', id);
@@ -244,6 +244,7 @@ var Weights = (function () {
       w = Util.kg(w);
       var patch = { weightKg: w, weightEnteredAt: now, weightSource: 'ADMIN', weightBy: actor.id };
       if (finalized) { patch.finalWeightKg = w; patch.finalAmount = Util.money(w * (c.pricePerKg || 0)); }
+      if (finalized && c.addedAfterLock) stockFix.push({ id: c.saleProductId, delta: (Number(c.finalWeightKg) || 0) - w });   // נוסף מהמלאי לפי המרבי – מתקנים לפי המשקל בפועל
       updates.push({ id: c.id, patch: patch });
       logs.push({ cartonId: c.id, orderId: order.id, customerId: order.customerId, weightKg: w, kind: 'ADMIN_ENTER', actorId: actor.id, ts: now });
       done.push({ cartonId: c.id, productName: c.productName, seq: c.seq, weightKg: w, maxWeightKg: c.maxWeightKg });
@@ -255,6 +256,7 @@ var Weights = (function () {
     }
     Db.updateMany('OrderCartons', updates);
     Db.insertMany('WeightUpdates', logs);
+    stockFix.forEach(function (f) { Stock.adjust(actor, order.saleId, f.id, f.delta, { orderId: order.id, customerName: Auth.orderCustomerName(order), note: 'תיקון לפי משקל בפועל' }); });
     var before = order.finalAmount;
     if (finalized) {
       var sum = Util.sum(cartons(order.id), function (c) { return Number(c.finalAmount) || 0; });

@@ -75,11 +75,18 @@ var Pos = (function () {
       customerPhone = Util.str(p.customerPhone, 20);
       if (customerPhone) Util.assert(/^\+?[0-9]{9,15}$/.test(customerPhone.replace(/[\s\-]/g, '')), 'VALIDATION', 'מספר הטלפון לא תקין');
     }
+    var needs = {}, spOf = {};
+    lines.forEach(function (l) {
+      var sp = Stock.saleProductFor(sale.id, l.productId);
+      if (sp) { needs[sp.id] = (needs[sp.id] || 0) + (l.unit ? l.qty : l.weightKg); spOf[l.productId] = sp.id; }
+    });
+    Stock.take(actor, sale.id, needs, null, true);   // בדיקה בלבד – חסר מלאי → שגיאה לפני שנוצרת עסקה
     var row = Db.insert('PosSales', {
       opKey: opKey, saleId: sale.id, status: 'PENDING', items: lines, fee: fee, total: total, customerId: customerId,
       customerName: customerName, customerFirstName: first, customerLastName: last, customerPhone: customerPhone, note: Util.str(p.note, 300), createdBy: actor.id
     });
     Audit.log(actor, 'POS_CREATED', 'PosSale', row.id, { total: total, fee: fee, lines: lines.length, saleId: sale.id, ref: ref(row) }, null, sale.id);
+    Stock.take(actor, sale.id, needs, { posRef: ref(row), customerName: customerName });
     return view(row);
   }
 
@@ -179,6 +186,13 @@ var Pos = (function () {
     var patch = { status: to };
     if (to === 'CANCELLED' || to === 'REFUNDED') { patch.cancelledAt = Time.now(); patch.cancelledBy = actor.id; patch.cancelReason = reason; }
     Db.update('PosSales', x.id, patch);
+    if ((to === 'CANCELLED' || to === 'REFUNDED') && !x.stockReturned) {   // הסחורה חוזרת למלאי
+      (x.items || []).forEach(function (l) {
+        var sp = Stock.saleProductFor(x.saleId, l.productId);
+        if (sp) Stock.adjust(actor, x.saleId, sp.id, l.unit ? l.qty : l.weightKg, { posRef: ref(x), customerName: x.customerName, note: to === 'CANCELLED' ? 'עסקת קופה בוטלה' : 'החזר בקופה' });
+      });
+      Db.update('PosSales', x.id, { stockReturned: true });
+    }
     Audit.log(actor, action, 'PosSale', x.id, { from: x.status, to: to, reason: reason, total: x.total, saleId: x.saleId }, null, x.saleId);
     Sales.markDirty(x.saleId);
     return get(x.id);

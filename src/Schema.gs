@@ -28,7 +28,8 @@ var SCHEMA = {
     'reportFileId', 'reportDirty:b', 'reportBuiltAt:n', 'copiedFromSaleId', 'notes', 'createdAt:n', 'updatedAt:n'],
   SaleCartonTypes: ['id', 'saleId', 'cartonTypeId', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
   SaleProducts: ['id', 'saleId', 'productId', 'name', 'description', 'category', 'icon', 'saleCartonTypeId', 'pricePerKg:n', 'active:b',
-    'sortOrder:n', 'createdAt:n', 'updatedAt:n', 'soldBy', 'unitPrice:n', 'unitLabel', 'maxWeightFixKg:n'],
+    'sortOrder:n', 'createdAt:n', 'updatedAt:n', 'soldBy', 'unitPrice:n', 'unitLabel', 'maxWeightFixKg:n',
+    'stockQty:n'],   // מלאי ביד (ק"ג / יחידות); ריק = לא עוקבים
   SaleStations: ['id', 'saleId', 'stationId', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape', 'distDelayDays:n', 'distTime'],
 
   Orders: ['id', 'saleId', 'customerId', 'customerName', 'status', 'stationId', 'items:j', 'draftItems:j', 'draftStationId',
@@ -58,7 +59,7 @@ var SCHEMA = {
   // קופה – עסקאות מכירה מזדמנות (לא חלק מהזמנה). התשלום בנדרים פלוס; ללא פרטי אשראי.
   PosSales: ['id', 'opKey', 'saleId', 'status', 'items:j', 'total:n', 'customerId', 'customerName', 'customerPhone', 'note', 'createdBy',
     'paidAmount:n', 'paidAt:n', 'paidBy', 'confirmation', 'transactionId', 'paymentSource', 'extraPayments:j',
-    'cancelledAt:n', 'cancelledBy', 'cancelReason', 'createdAt:n', 'updatedAt:n', 'customerFirstName', 'customerLastName', 'fee:n'],
+    'cancelledAt:n', 'cancelledBy', 'cancelReason', 'createdAt:n', 'updatedAt:n', 'customerFirstName', 'customerLastName', 'fee:n', 'stockReturned:b'],
 
   EmailQueue: ['id', 'type', 'to', 'subject', 'html', 'dueAt:n', 'status', 'attempts:n', 'lastError', 'dedupeKey',
     'createdAt:n', 'sentAt:n'],

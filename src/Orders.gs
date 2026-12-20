@@ -446,7 +446,8 @@ var Orders = (function () {
     (order.items || []).forEach(function (i) { cur[i.saleProductId] = i.qty; });
     var maxSeq = 0;
     Db.where('OrderCartons', function (x) { return x.orderId === order.id; }).forEach(function (x) { if (x.seq > maxSeq) maxSeq = x.seq; });
-    var now = Time.now(), inserts = [], lines = [];
+    var now = Time.now(), inserts = [], lines = [], needs = {};
+    var need = function (id, n) { needs[id] = (needs[id] || 0) + n; };
     add.forEach(function (it) {
       var pr = cat.prods[it.saleProductId];
       Util.assert(pr && pr.saleId === sale.id, 'VALIDATION', 'מוצר לא קיים במכירה');
@@ -465,6 +466,7 @@ var Orders = (function () {
         inserts.push(row);
       }
       cur[pr.id] = (cur[pr.id] || 0) + it.qty;
+      need(pr.id, unit ? it.qty : it.qty * ct.maxWeightKg);
       lines.push({ productName: pr.name, qty: it.qty });
     });
     weighed.forEach(function (it) {
@@ -485,8 +487,10 @@ var Orders = (function () {
         weightSource: 'ADMIN', weightBy: actor.id, weightEnteredAt: now
       });
       cur[pr.id] = (cur[pr.id] || 0) + 1;
+      need(pr.id, w);
       lines.push({ productName: pr.name, qty: 1, weightKg: w });
     });
+    Stock.take(actor, sale.id, needs, { orderId: order.id, customerName: Auth.orderCustomerName(order) });   // חסר מלאי → שגיאה לפני כל כתיבה
     Db.insertMany('OrderCartons', inserts);
     var items = Object.keys(cur).map(function (k) { return { saleProductId: k, qty: cur[k] }; });
     var c = calc(sale, items, cat);
@@ -509,7 +513,7 @@ var Orders = (function () {
     Util.assert(order.paymentStatus !== 'CHARGING', 'STATE', 'החיוב של ההזמנה עדיין בתהליך – נסו שוב בעוד רגע');
     var ids = (Array.isArray(p.cartonIds) ? p.cartonIds : []).map(function (x) { return Util.str(x, 64); });
     Util.assert(ids.length > 0 && ids.length <= 100, 'VALIDATION', 'לא נבחר קרטון להסרה');
-    var cur = {}, seen = {}, removed = [];
+    var cur = {}, seen = {}, removed = [], back = {};
     (order.items || []).forEach(function (i) { cur[i.saleProductId] = i.qty; });
     ids.forEach(function (id) {
       var c = Db.get('OrderCartons', id);
@@ -517,10 +521,12 @@ var Orders = (function () {
       Util.assert(c.addedAfterLock, 'LOCKED', 'אפשר להסיר כאן רק פריט שנוסף אחרי סגירת ההזמנה. לשאר ההזמנה – זיכוי.');
       seen[id] = 1;
       cur[c.saleProductId] = Math.max(0, (cur[c.saleProductId] || 0) - 1);
+      back[c.saleProductId] = (back[c.saleProductId] || 0) + (c.unit ? 1 : (Number(c.finalWeightKg) || 0));
       removed.push({ cartonId: c.id, productName: c.productName, seq: c.seq, amount: c.finalAmount });
     });
     Db.updateMany('OrderCartons', ids.map(function (id) { return { id: id, patch: { status: 'REMOVED' } }; }));
     var sale = Sales.getOrThrow(order.saleId), cat = catalog(sale.id);
+    Object.keys(back).forEach(function (k) { Stock.adjust(actor, sale.id, k, back[k], { orderId: order.id, customerName: Auth.orderCustomerName(order), note: 'הוסר מההזמנה' }); });
     var items = Object.keys(cur).filter(function (k) { return cur[k] > 0; }).map(function (k) { return { saleProductId: k, qty: cur[k] }; });
     var c2 = calc(sale, items, cat);
     var sum = Util.sum(Db.where('OrderCartons', function (x) { return x.orderId === order.id && x.status !== 'REMOVED'; }), function (x) { return Number(x.finalAmount) || 0; });
@@ -595,7 +601,8 @@ var Orders = (function () {
     v.sale = Sales.summary(sale);
     v.products = Sales.products(sale.id).map(function (p) {
       return { id: p.id, name: p.name, pricePerKg: p.pricePerKg, active: p.active, soldBy: p.soldBy || 'KG', unitPrice: p.unitPrice, unitLabel: p.unitLabel || '',
-        cartonTypeName: Catalog.isUnit(p) ? (p.unitLabel || 'יחידה') : (cat.cts[p.saleCartonTypeId] || {}).name };
+        cartonTypeName: Catalog.isUnit(p) ? (p.unitLabel || 'יחידה') : (cat.cts[p.saleCartonTypeId] || {}).name,
+        maxWeightKg: Catalog.isUnit(p) ? null : (cat.cts[p.saleCartonTypeId] || {}).maxWeightKg, stockQty: p.stockQty == null || p.stockQty === '' ? null : p.stockQty };
     });
     v.stations = Sales.stations(sale.id);
     var admins = {};
