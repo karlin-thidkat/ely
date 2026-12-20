@@ -43,7 +43,12 @@ var Debts = (function () {
     }).sort(function (a, b) { return b.amount - a.amount; });
     var salesList = {};
     rows.forEach(function (r) { salesList[r.saleId] = r.saleName; });
+    // מועד הייבוא האחרון של קובץ התשלומים מנדרים – כדי לא לשלוח תזכורת למי ששילם וטרם נקלט
+    var lastImport = 0;
+    Db.where('AuditLog', function (a) { return a.action === 'PAYMENTS_IMPORT'; }).forEach(function (a) { if (a.ts > lastImport) lastImport = a.ts; });
     return {
+      lastImportAt: lastImport, lastImportText: lastImport ? Time.fmt(lastImport) : '',
+      lastImportDays: lastImport ? Math.floor((now - lastImport) / 86400000) : null,
       rows: rows, balances: balances,
       sales: Object.keys(salesList).map(function (k) { return { id: k, name: salesList[k] }; }),
       totals: {

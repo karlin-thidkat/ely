@@ -1252,12 +1252,19 @@
     if (!payByLink()) return Promise.resolve('<p class="note">מסך החובות פועל רק בתשלום בקישור (נדרים פלוס).</p>');
     return call('admin.debts.list').then(function (d) { S.ctx.debts = d; S.ctx.debtSale = ''; return '<div id="debts">' + debtsHtml() + '</div>'; });
   };
+  function lastImportHtml(d) {
+    if (!d.lastImportAt) return '<b>לא הועלה עדיין קובץ תשלומים מנדרים פלוס</b> – לקוחות ששילמו בנדרים עלולים להופיע כחייבים.';
+    var ago = d.lastImportDays === 0 ? 'היום' : d.lastImportDays === 1 ? 'אתמול' : 'לפני ' + d.lastImportDays + ' ימים';
+    return 'הייבוא האחרון של קובץ התשלומים מנדרים פלוס: <b>' + esc(d.lastImportText) + '</b> (' + ago + ').' +
+      (d.lastImportDays > 0 ? ' מי ששילם אחרי כן עדיין מופיע כחייב – כדאי להעלות קובץ עדכני לפני שליחת תזכורות.' : '');
+  }
   function debtRows() { var d = S.ctx.debts, f = S.ctx.debtSale; return d.rows.filter(function (r) { return !f || r.saleId === f; }); }
   function debtsHtml() {
     var d = S.ctx.debts, rows = debtRows(), t = d.totals;
     var sum = Math.round(rows.reduce(function (a, r) { return a + r.due; }, 0) * 100) / 100;
     var html = '<div class="card"><p><b>' + t.orders + '</b> הזמנות עם יתרה · <b>' + t.customers + '</b> לקוחות · סה"כ לתשלום <b>' + money(t.due) + '</b>' +
       (t.balances ? ' · חוב בחשבונות (בלי הזמנה): <b>' + money(t.balances) + '</b>' : '') + '</p>' +
+      '<p class="' + (S.ctx.debts.lastImportDays === 0 ? 'small' : 'small" style="color:#b91c1c') + '">' + lastImportHtml(S.ctx.debts) + '</p>' +
       '<p class="small muted">מכל המכירות. הזמנה «לפני שקילה» – הלקוח עוד לא שילם את התשלום מראש. «בבדיקת התשלום מראש» – יש לבדוק בנדרים פלוס לפני שמבקשים תשלום (אין שליחת תזכורת).</p></div>';
     if (!d.rows.length && !d.balances.length) return html + '<p class="muted">אין חובות פתוחים 🎉</p>';
     html += '<div class="row" style="gap:8px;flex-wrap:wrap"><label style="margin:0">מכירה:</label><select data-ch="debtSale" style="max-width:260px"><option value="">כל המכירות</option>' +
@@ -1292,7 +1299,7 @@
     var rows = S.ctx.debts.rows.filter(function (r) { return ids.indexOf(r.orderId) >= 0; });
     var custs = {}; rows.forEach(function (r) { custs[r.customerId] = 1; });
     var total = Math.round(rows.reduce(function (a, r) { return a + r.due; }, 0) * 100) / 100;
-    confirmDialog('שליחת תזכורת תשלום', '<p>יישלח מייל תזכורת ל-<b>' + Object.keys(custs).length + '</b> לקוחות (' + ids.length + ' הזמנות, סה"כ ' + money(total) + ').</p>' +
+    confirmDialog('שליחת תזכורת תשלום', '<div class="note' + (S.ctx.debts.lastImportDays === 0 ? '' : ' bad') + '"><p>' + lastImportHtml(S.ctx.debts) + '</p></div><p>יישלח מייל תזכורת ל-<b>' + Object.keys(custs).length + '</b> לקוחות (' + ids.length + ' הזמנות, סה"כ ' + money(total) + ').</p>' +
       '<p>כל לקוח מקבל מייל אחד עם כל ההזמנות שנבחרו לו וכפתור תשלום לכל אחת. ללקוח שכבר קיבל היום תזכורת – לא יישלח שוב. המיילים יוצאים מהתור בהדרגה.</p>', 'שליחה').then(function (y) {
       if (!y) return;
       busy(el, call('admin.debts.remind', { orderIds: ids })).then(function (r) {

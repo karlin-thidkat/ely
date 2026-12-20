@@ -264,6 +264,7 @@ test('open debts screen: lists unpaid orders from all sales; reminder = one emai
   const d = ok('admin.debts.list', {}, admin);
   const r = d.rows.find((x) => x.orderId === o2);
   assert.ok(r && r.due > 0 && r.stage === 'AFTER' && r.canRemind && r.payUrl, 'unpaid weighed order listed');
+  assert.ok('lastImportAt' in d && (d.lastImportAt === 0 || d.lastImportText));
   assert.strictEqual(d.totals.due, Math.round(d.rows.reduce((a, x) => a + x.due, 0) * 100) / 100);
   assert.ok(d.rows.every((x) => x.due > 0));
   const n0 = queued('DEBT_REMINDER', 'c2@example.test').length;
