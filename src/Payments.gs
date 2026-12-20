@@ -383,7 +383,7 @@ var Payments = (function () {
       o = Db.get('Orders', o.id);
     }
     Db.update('Orders', o.id, { payStartedAt: 0 });
-    return requestPayment(Db.get('Orders', o.id), actor, { resend: true, silent: !!(opts && opts.silent) });
+    return requestPayment(Db.get('Orders', o.id), actor, { resend: true, silent: !!(opts && opts.silent), force: !!(opts && opts.force) || o.paymentStatus === 'AWAITING_PAYMENT' });   // כבר נשלחה בקשה – לא חוזרים לבדיקה
   }
   /** המנהל בדק ולא נמצא תשלום מראש: שליחת בקשת התשלום (עם קישור) ללקוח. */
   function adminRequestPayment(actor, p) {

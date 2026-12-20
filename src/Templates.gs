@@ -59,6 +59,21 @@ var Templates = (function () {
       '<div style="color:#6b7280;font-size:13px">הסכום הסופי ייקבע לפי המשקל בפועל של כל קרטון.</div>';
   }
 
+  /** יתרות פתוחות של הלקוח מהזמנות במכירות אחרות (כל אחת עם קישור תשלום משלה), וחוב בחשבון שעוד לא נוסף להזמנה. */
+  function otherDebtsBlock(customerId, exceptSaleId) {
+    var debts = Payments.openDebts(customerId, exceptSaleId).map(Payments.debtView);
+    var bal = Payments.creditBalance(customerId);
+    if (!debts.length && !(bal < 0)) return '';
+    return '<div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;padding:12px;margin:12px 0">' +
+      '<p style="margin:0 0 6px"><b>יתרות פתוחות נוספות</b></p>' +
+      debts.map(function (d) {
+        return '<p style="margin:4px 0">' + e(d.saleName || 'מכירה קודמת') + ' (הזמנה ' + e(d.orderRef) + '): <b>' + Util.fmtMoney(d.due) + '</b>' +
+          (d.payUrl ? ' – <a href="' + e(d.payUrl) + '">לתשלום היתרה</a>' : '') + '</p>';
+      }).join('') +
+      (bal < 0 ? '<p style="margin:4px 0">יתרת חוב בחשבון: <b>' + Util.fmtMoney(-bal) + '</b> – תתווסף לתשלום בהזמנה הבאה.</p>' : '') +
+      '</div>';
+  }
+
   /** גבייה מראש: הנוסח שאושר + הסכום לתשלום וכפתור לתשלום. */
   function prepayBlock(order, calc, due) {
     var applied = order.creditApplied || 0;
@@ -228,10 +243,12 @@ var Templates = (function () {
       var rows = cartonRows(cartons);
       // גבייה מראש לפי משקל מרבי, והמשקל בפועל יצא גבוה יותר – נגבה רק ההפרש
       var paidAhead = Util.money(Payments.chargedTotal(order.id) + (order.creditApplied || 0));
-      var diff = paidAhead > 0 && (cartons || []).some(function (x) { return !x.unit && x.finalWeightKg > x.maxWeightKg; });
+      var added = (cartons || []).some(function (x) { return x.addedAfterLock; });
+      var diff = !added && paidAhead > 0 && (cartons || []).some(function (x) { return !x.unit && x.finalWeightKg > x.maxWeightKg; });
       return {
-        subject: (diff ? 'הפרש משקל לתשלום: ' : 'לתשלום: ') + Util.fmtMoney(due) + ' – ' + sale.name,
-        html: layout(diff ? 'המשקלים אושרו – הפרש לתשלום' : 'המשקלים אושרו – לתשלום', '<p>שלום ' + e(c.name) + ',</p>' +
+        subject: (added ? 'נוספו פריטים להזמנה – לתשלום: ' : diff ? 'הפרש משקל לתשלום: ' : 'לתשלום: ') + Util.fmtMoney(due) + ' – ' + sale.name,
+        html: layout(added ? 'נוספו פריטים להזמנה – לתשלום' : diff ? 'המשקלים אושרו – הפרש לתשלום' : 'המשקלים אושרו – לתשלום', '<p>שלום ' + e(c.name) + ',</p>' +
+          (added ? '<p>נוספו פריטים להזמנה שלך' + (paidAhead > 0 ? '. נותר לתשלום רק הסכום על מה שנוסף.' : '.') + '</p>' : '') +
           (diff ? '<p>העופות שהגיעו היו גדולים מהמשקל המרבי שלפיו שילמת מראש, ולכן נותר הפרש קטן לתשלום. ' +
             'זה <b>לא</b> תשלום כפול – נגבה רק ההפרש בין מה ששולם לבין המשקל בפועל.</p>' : '') +
           '<table style="border-collapse:collapse;width:100%">' + rows + '</table>' +
@@ -241,6 +258,7 @@ var Templates = (function () {
           (url ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + button(url, 'לתשלום מאובטח')
             : '<p>קישור לתשלום יישלח בהמשך.</p>') +
           (Payments.prepayMode() ? '<p>אפשר לשלם עכשיו, בלי להמתין למכירה הבאה. אם היתרה לא תשולם, היא תתווסף לתשלום בהזמנה הבאה.</p>' : '') +
+          otherDebtsBlock(order.customerId, order.saleId) +
           '<p class="small">אפשר לשלם גם מהאזור האישי באתר.</p>' + button(link('home', {}), 'לאזור האישי'))
       };
     },

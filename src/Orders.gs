@@ -422,6 +422,60 @@ var Orders = (function () {
     return adminView(order.id);
   }
 
+  /**
+   * הוספת פריטים להזמנה שהמשקלים בה כבר אושרו (מנהל, תשלום בקישור בלבד) – גם במכירה שהושלמה.
+   * - רק הוספה. הקרטונים החדשים נכנסים נעולים: מוצר ביחידות – במחיר הקבוע; מוצר במשקל – לפי המשקל המרבי
+   *   (המנהל יכול אחר כך להזין משקל בפועל ב«הזנת משקלים חסרים», והסכום יחושב מחדש).
+   * - הסכום הסופי מתעדכן, ולתשלום נשאר רק מה שנוסף (זיכוי שנוצר מההזמנה מקוזז קודם). ללקוח נשלחת בקשת תשלום.
+   */
+  function adminAddLocked(actor, p) {
+    var order = Db.getOrThrow('Orders', Util.str(p.orderId, 64), 'ההזמנה לא נמצאה');
+    Util.assert(Payments.linkMode(), 'STATE', 'הוספה להזמנה שנסגרה אפשרית רק בתשלום בקישור (נדרים פלוס)');
+    Util.assert(order.status === 'CONFIRMED' && ['FINISHED', 'DEFAULTED'].indexOf(order.weightsStatus) >= 0 && order.finalAmount != null, 'STATE',
+      'אפשר להוסיף כאן רק להזמנה שהמשקלים בה כבר אושרו. בהזמנה פתוחה – בכרטיס «עריכת הזמנה».');
+    Util.assert(order.paymentStatus !== 'CHARGING', 'STATE', 'החיוב של ההזמנה עדיין בתהליך – נסו שוב בעוד רגע');
+    var sale = Sales.getOrThrow(order.saleId);
+    var cat = catalog(sale.id);
+    var add = normalizeItems(p.items);
+    Util.assert(add.length > 0, 'VALIDATION', 'לא נבחר אף פריט להוספה');
+    var maxQ = Number(Settings.get('maxCartonsPerProduct')) || 30;
+    var cur = {};
+    (order.items || []).forEach(function (i) { cur[i.saleProductId] = i.qty; });
+    var maxSeq = 0;
+    Db.where('OrderCartons', function (x) { return x.orderId === order.id; }).forEach(function (x) { if (x.seq > maxSeq) maxSeq = x.seq; });
+    var now = Time.now(), inserts = [], lines = [];
+    add.forEach(function (it) {
+      var pr = cat.prods[it.saleProductId];
+      Util.assert(pr && pr.saleId === sale.id, 'VALIDATION', 'מוצר לא קיים במכירה');
+      Util.assert((cur[pr.id] || 0) + it.qty <= maxQ, 'VALIDATION', 'כמות מרבית למוצר היא ' + maxQ);
+      var unit = Catalog.isUnit(pr);
+      var ct = unit ? null : cat.cts[pr.saleCartonTypeId];
+      Util.assert(unit || (ct && ct.maxWeightKg > 0), 'VALIDATION', 'חסרה הגדרת קרטון למוצר ' + pr.name);
+      for (var i = 0; i < it.qty; i++) {
+        var row = {
+          orderId: order.id, saleId: sale.id, customerId: order.customerId, saleProductId: pr.id, productName: pr.name,
+          cartonTypeName: unit ? (pr.unitLabel || 'יחידה') : (ct.name || ''), seq: ++maxSeq, maxWeightKg: unit ? null : ct.maxWeightKg,
+          unit: unit, status: 'LOCKED', lockedAt: now, addedAfterLock: true
+        };
+        if (unit) { row.unitPrice = pr.unitPrice; row.finalAmount = Util.money(pr.unitPrice); row.weightSource = 'FIXED'; }
+        else { row.pricePerKg = pr.pricePerKg; row.finalWeightKg = ct.maxWeightKg; row.finalAmount = Util.money(ct.maxWeightKg * pr.pricePerKg); row.weightSource = 'MAX_DEFAULT'; }
+        inserts.push(row);
+      }
+      cur[pr.id] = (cur[pr.id] || 0) + it.qty;
+      lines.push({ productName: pr.name, qty: it.qty });
+    });
+    Db.insertMany('OrderCartons', inserts);
+    var items = Object.keys(cur).map(function (k) { return { saleProductId: k, qty: cur[k] }; });
+    var c = calc(sale, items, cat);
+    var sum = Util.sum(Db.where('OrderCartons', function (x) { return x.orderId === order.id && x.status !== 'REMOVED'; }), function (x) { return Number(x.finalAmount) || 0; });
+    var finalAmount = Util.money(sum + (Number(order.orderFee) || 0));
+    Db.update('Orders', order.id, { items: items, maxTotal: c.maxTotal, estimatedTotal: c.estTotal, finalAmount: finalAmount, updatedBy: actor.id });
+    Audit.log(actor, 'ADMIN_ADD_AFTER_LOCK', 'Order', order.id, { saleId: sale.id, added: lines, finalBefore: order.finalAmount, finalAfter: finalAmount }, null, sale.id);
+    Sales.markDirty(sale.id);
+    Payments.afterFinalChange(order.id, actor, { force: order.paymentStatus !== 'PAYMENT_CHECK' });
+    return adminView(order.id);
+  }
+
   function adminCancel(actor, p) {
     var order = Db.getOrThrow('Orders', p.orderId, 'ההזמנה לא נמצאה');
     var sale = Sales.getOrThrow(order.saleId);
@@ -507,6 +561,8 @@ var Orders = (function () {
     v.holds = Db.where('Holds', function (h) { return h.orderId === o.id; });
     v.audit = Audit.list({ entityId: o.id, limit: 100 });
     v.editable = o.status === 'CONFIRMED' && ['FINISHED', 'DEFAULTED'].indexOf(o.weightsStatus) < 0 && Sales.phase(sale) !== 'completed';
+    v.canAddLocked = Payments.linkMode() && o.status === 'CONFIRMED' && ['FINISHED', 'DEFAULTED'].indexOf(o.weightsStatus) >= 0 && o.finalAmount != null;
+    v.otherDebts = c ? Payments.openDebts(c.id, o.saleId).map(Payments.debtView) : [];
     return v;
   }
 
@@ -567,7 +623,7 @@ var Orders = (function () {
   return {
     paymentsSummary: paymentsSummary, catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
     saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
-    adminUpdate: adminUpdate, adminCancel: adminCancel, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
+    adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminCancel: adminCancel, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
     customerHome: customerHome, customerSale: customerSale, saleStationFor: saleStationFor, myStation: myStation, syncCartons: syncCartons, applyProfileStation: applyProfileStation
   };
 })();

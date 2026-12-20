@@ -2698,6 +2698,23 @@
     } else {
       html += '<div class="card"><h2>פריטים</h2>' + linesTable(o.confirmed ? o.confirmed.lines : []) + '</div>';
     }
+    if ((o.otherDebts || []).length) {
+      html += '<div class="note bad"><p><b>ללקוח יש יתרות פתוחות מהזמנות קודמות:</b></p>' + o.otherDebts.map(function (d) {
+        return '<p>' + esc(d.saleName) + ' (הזמנה <span class="ltr">' + esc(d.orderRef) + '</span>): <b>' + money(d.due) + '</b> · <a href="#" ' + navAttr('adminOrder', { orderId: d.orderId }) + '>להזמנה</a>' +
+          (d.payUrl ? ' · <a href="' + esc(d.payUrl) + '" target="_blank" rel="noopener">קישור התשלום</a>' : '') + '</p>';
+      }).join('') + '<p class="small">היתרות האלה מופיעות גם במייל בקשת התשלום שהלקוח מקבל.</p></div>';
+    }
+    if (o.canAddLocked) {
+      html += '<form data-submit="adminAddLocked" class="card"><h2>הוספת פריטים להזמנה שנסגרה</h2>' +
+        '<p class="small muted">המשקלים בהזמנה כבר אושרו, ולכן אפשר רק להוסיף. מוצר ביחידות נוסף במחיר הקבוע; קרטון במשקל נוסף לפי המשקל המרבי, ' +
+        'ואפשר אחר כך להזין לו משקל בפועל ב«הזנת משקלים חסרים». ללקוח תישלח בקשת תשלום על הסכום שנוסף. הפעולה נרשמת ביומן.</p>' +
+        '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון / יחידה</th><th>מחיר</th><th>בהזמנה</th><th>להוסיף</th></tr></thead><tbody>' +
+        o.products.map(function (p) {
+          return '<tr><td>' + esc(p.name) + (p.active ? '' : ' <span class="muted small">(לא פעיל)</span>') + '</td><td>' + esc(p.cartonTypeName || '') + '</td><td>' + priceText(p) + '</td>' +
+            '<td>' + (qty[p.id] || 0) + '</td><td><input class="num" type="number" min="0" name="a_' + p.id + '" value="0"></td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<p class="row"><button class="btn primary" type="submit">הוספה להזמנה…</button></p></form>';
+    }
     if (!(o.chargedAmount > 0)) {
       html += '<p class="row"><button class="btn danger" type="button" data-a="adminDeleteOrder">מחיקת ההזמנה</button></p>';
     }
@@ -2778,6 +2795,22 @@
       return confirmDialog('ביטול ההזמנה', '<p>הסרת כל הפריטים תבטל את ההזמנה ותשחרר את המסגרת. להמשיך?</p>', 'ביטול ההזמנה', true).then(function (y) { if (y) return go2(); });
     }
     return go2();
+  };
+  A.adminAddLocked = function (f, d) {
+    var o = S.ctx.o, items = [], names = [];
+    o.products.forEach(function (p) {
+      var q = Math.floor(Number(d['a_' + p.id]) || 0);
+      if (q > 0) { items.push({ saleProductId: p.id, qty: q }); names.push(esc(p.name) + ' × ' + q); }
+    });
+    if (!items.length) return Promise.reject(new Error('לא נבחר אף פריט להוספה'));
+    return confirmDialog('הוספה להזמנה שנסגרה', '<p>להוסיף להזמנה של <b>' + esc(o.customer ? o.customer.name : '') + '</b>:</p><p>' + names.join('<br>') + '</p>' +
+      '<p>הסכום הסופי יתעדכן, וללקוח תישלח בקשת תשלום על מה שנוסף. אי אפשר לבטל את ההוספה מכאן (רק בזיכוי).</p>', 'הוספה').then(function (y) {
+      if (!y) return;
+      return call('admin.orders.addLocked', { orderId: o.id, items: items }).then(function (v) {
+        S.ctx.o = v; renderAdminOrder();
+        toast(v.due > 0 ? 'הפריטים נוספו – לתשלום ' + money(v.due) : 'הפריטים נוספו');
+      });
+    });
   };
   A.adminCancelOrder = function (el) {
     confirmDialog('ביטול ההזמנה', '<p>ההזמנה תבוטל ותפיסת המסגרת תשוחרר. הפעולה תתועד.</p>', 'ביטול ההזמנה', true).then(function (y) {

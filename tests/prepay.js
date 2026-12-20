@@ -190,6 +190,36 @@ test('admin: credit balance per customer; setting it (e.g. to 0 after a refund) 
   assert.ok(rows('AuditLog').some((a) => a.action === 'CREDIT_ADJUST' && a.entityId === c3Id));
 });
 
+test('admin adds items to an order whose weights are locked: only the addition is due; actual weight can be entered after', () => {
+  let before = ok('admin.orders.get', { orderId: o2 }, admin);
+  assert.ok(before.canAddLocked, 'locked order offers the add card');
+  assert.ok(!before.editable);
+  const n0 = before.cartons.length, final0 = before.finalAmount, due0 = before.due;
+  queued('PAYMENT_REQUEST', 'c2@example.test').length;
+  fails('admin.orders.addLocked', { orderId: o2, items: [] }, admin, 'VALIDATION');
+  fails('admin.orders.addLocked', { orderId: o2, items: items(p1, 1) }, c2, 'FORBIDDEN');
+  const mails0 = queued('PAYMENT_REQUEST', 'c2@example.test').length;
+  let v = ok('admin.orders.addLocked', { orderId: o2, items: items(p1, 1) }, admin);
+  assert.strictEqual(v.cartons.length, n0 + 1);
+  assert.strictEqual(v.finalAmount, final0 + 400, 'carton added at max weight');
+  assert.strictEqual(v.due, due0 + 400, 'only the addition is added to what is due');
+  assert.strictEqual(v.paymentStatus, 'AWAITING_PAYMENT');
+  assert.strictEqual(amountOf(v.payUrl), String(due0 + 400));
+  const mails = queued('PAYMENT_REQUEST', 'c2@example.test');
+  assert.strictEqual(mails.length, mails0 + 1, 'a new payment request is sent');
+  assert.ok(mails[mails.length - 1].html.includes('נוספו פריטים להזמנה'));
+  assert.ok(rows('AuditLog').some((a) => a.action === 'ADMIN_ADD_AFTER_LOCK' && a.entityId === o2));
+  const added = v.cartons[v.cartons.length - 1];
+  assert.ok(added.missing, 'the admin can enter its actual weight');
+  v = ok('admin.weights.save', { orderId: o2, weights: [{ cartonId: added.id, weightKg: 9 }] }, admin);
+  assert.strictEqual(v.finalAmount, final0 + 360);
+  assert.strictEqual(v.due, due0 + 360);
+  assert.strictEqual(v.paymentStatus, 'AWAITING_PAYMENT', 'a payment request that was already sent is not put back on hold');
+  // an order whose weights are still open is edited in the regular card
+  const open = rows('Orders').find((o) => o.status === 'CONFIRMED' && o.weightsStatus === 'OPEN');
+  if (open) fails('admin.orders.addLocked', { orderId: open.id, items: items(open.items[0].saleProductId, 1) }, admin, 'STATE');
+});
+
 test('setting off → back to «pay after weighing» (no charge at confirmation)', () => {
   ok('admin.settings.save', { settings: { prepayMax: false } }, admin);
   assert.strictEqual(ok('app.boot', {}, c2).prepay, false);
@@ -200,6 +230,15 @@ test('setting off → back to «pay after weighing» (no charge at confirmation)
   ok('shop.saveDraft', { saleId: s3, items: items(v.products[0].id, 1), stationId: v.stations[0].id }, c2);
   const o = ok('shop.confirm', { saleId: s3 }, c2).order;
   assert.strictEqual(o.paymentStatus, 'PAY_LATER'); assert.strictEqual(o.payUrl, '');
+});
+
+test('open balances from earlier orders: shown on the admin order page and in the payment-request email', () => {
+  const o = rows('Orders').filter((x) => x.customerId !== c1Id && x.status === 'CONFIRMED' && x.saleId !== sale1).pop();
+  const v = ok('admin.orders.get', { orderId: o.id }, admin);
+  assert.ok(v.otherDebts.some((d) => d.orderId === o2 && d.due > 0 && d.payUrl), 'the unpaid order from the earlier sale is listed');
+  const c = g.Db.get('Customers', o.customerId);
+  const html = g.Templates.paymentRequest(c, g.Sales.get(o.saleId), g.Db.get('Orders', o.id), [], 100, 'https://nedar.im/x').html;
+  assert.ok(html.includes('יתרות פתוחות נוספות') && html.includes('לתשלום היתרה'));
 });
 
 console.log(results.join('\n'));

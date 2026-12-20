@@ -40,7 +40,8 @@ var SCHEMA = {
     'debtCarriedTo'],   // יתרה שלא שולמה הועברה לתשלום בהזמנה זו (מזהה ההזמנה החדשה)
   OrderCartons: ['id', 'orderId', 'saleId', 'customerId', 'saleProductId', 'productName', 'cartonTypeName', 'seq:n',
     'maxWeightKg:n', 'status', 'weightKg:n', 'weightEnteredAt:n', 'finalWeightKg:n', 'weightSource', 'pricePerKg:n',
-    'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n', 'unit:b', 'unitPrice:n', 'weightBy'],
+    'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n', 'unit:b', 'unitPrice:n', 'weightBy',
+    'addedAfterLock:b'],   // נוסף ע"י המנהל אחרי שהמשקלים אושרו
   WeightUpdates: ['id', 'cartonId', 'orderId', 'customerId', 'weightKg:n', 'kind', 'actorId', 'ts:n'],
 
   // נתוני תשלום רגישים – רק אסימון Cardcom, ללא מספר כרטיס וללא CVV.

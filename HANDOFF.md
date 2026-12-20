@@ -298,6 +298,14 @@ node tests/retired.js
 - בדיקות: `tests/dupimport.js`.
 - בדיקות: `tests/debt.js`.
 
+### הוספה להזמנה שנסגרה + יתרות פתוחות (20.12.2026)
+
+- `admin.orders.addLocked` (`Orders.adminAddLocked`): המנהל מוסיף פריטים להזמנה שהמשקלים בה אושרו (FINISHED/DEFAULTED), רק בתשלום בקישור, גם במכירה שהושלמה. רק הוספה.
+- קרטונים חדשים נוצרים נעולים (`addedAfterLock`): יחידות – מחיר קבוע; משקל – `MAX_DEFAULT`, כך שאפשר להזין משקל בפועל ב-`admin.weights.save`. `finalAmount` מחושב מחדש ו-`Payments.afterFinalChange` שולח בקשת תשלום (force).
+- `afterFinalChange` לא מחזיר ל-`PAYMENT_CHECK` הזמנה שכבר `AWAITING_PAYMENT`.
+- מייל `PAYMENT_REQUEST`: נוסח «נוספו פריטים להזמנה» כשיש קרטון `addedAfterLock`, ובלוק «יתרות פתוחות נוספות» (`openDebts` ממכירות אחרות + יתרה שלילית). בדף ההזמנה למנהל: `otherDebts`.
+- בדיקות: `tests/prepay.js`.
+
 ---
 
 ## 9. משימות פתוחות
