@@ -1510,8 +1510,12 @@
 
   ADMIN.emails = function () {
     return call('admin.emails.list', { limit: 200 }).then(function (rows) {
-      if (!rows.length) return '<div class="card muted">עדיין לא נשלחו מיילים.</div>';
-      return '<p class="small muted">200 ההודעות האחרונות. בחלון השבת (שישי בצהריים עד שבת 22:00) הודעות ממתינות ויוצאות במוצאי שבת.</p>' +
+      var test = appInfo().platform === 'cloudflare' ? '<form data-submit="emailTest" class="card row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">' +
+        '<label style="flex:1;min-width:200px">מייל בדיקה – כתובת<input name="to" type="email" class="ltr" required></label>' +
+        '<label>דרך חשבון<select name="relay"><option value="1">Gmail 1</option><option value="2">Gmail 2</option></select></label>' +
+        '<button class="btn" type="submit">שליחת מייל בדיקה</button><div id="email-test-res" class="small" style="flex-basis:100%"></div></form>' : '';
+      if (!rows.length) return test + '<div class="card muted">עדיין לא נשלחו מיילים.</div>';
+      return test + '<p class="small muted">200 ההודעות האחרונות. בחלון השבת (שישי בצהריים עד שבת 22:00) הודעות ממתינות ויוצאות במוצאי שבת.</p>' +
         '<div class="card table-wrap lst"><table><thead><tr><th>נוצרה</th><th>סוג</th><th>נמען</th><th>נושא</th><th>סטטוס</th><th>נשלחה</th></tr></thead><tbody>' +
         rows.map(function (r) {
           var kind = r.status === 'SENT' ? 'ok' : (r.status === 'FAILED' ? 'bad' : 'warn');
@@ -1522,6 +1526,21 @@
             '<td class="small">' + esc(r.sentAtText) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     });
+  };
+  A.emailTest = function (f, d) {
+    var res = $('email-test-res');
+    res.textContent = 'שולח…';
+    return call('admin.emails.test', { to: d.to, relay: d.relay }).then(function (r) {
+      var n = 0;
+      (function poll() {
+        call('admin.emails.testStatus', { id: r.id }).then(function (s) {
+          if (s && s.status === 'SENT') { res.innerHTML = '<span style="color:var(--ok)">✓ נשלח דרך חשבון ' + r.relay + '. בדקו את תיבת הדואר (גם בספאם).</span>'; return; }
+          if (s && s.status === 'FAILED') { res.innerHTML = '<span style="color:var(--bad)">✗ השליחה נכשלה: ' + esc(s.error) + '</span>'; return; }
+          if (++n > 20) { res.textContent = 'עדיין ממתין לשליחה – נסו לרענן בעוד דקה.'; return; }
+          setTimeout(poll, 3000);
+        });
+      })();
+    }, function () { res.textContent = ''; });
   };
   ADMIN.audit = function () {
     return Promise.resolve('<form data-submit="auditSearch" class="row"><input name="q" placeholder="חיפוש לפי פעולה/מזהה" style="max-width:300px"><button class="btn" type="submit">חיפוש</button></form><div id="audit-list"></div>')

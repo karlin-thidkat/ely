@@ -173,6 +173,20 @@ await test('requests are serialized: concurrent confirms cannot interleave', asy
   assert.ok(order.indexOf('b1') > order.indexOf('a1'));
 });
 
+await test('admin test email: queued for the chosen account, status readable; customers cannot use it', async () => {
+  const r = await ok('admin.emails.test', { to: 'probe@example.test', relay: 2 }, adminTok);
+  assert.strictEqual(r.relay, 2);
+  const row = db.sql.exec('SELECT via, to_addr FROM _outbox WHERE id = ?', r.id).toArray()[0];
+  assert.strictEqual(row.via, 2);
+  const st = await ok('admin.emails.testStatus', { id: r.id }, adminTok);
+  assert.ok(st && st.status);
+  const bad = await api('admin.emails.test', { to: 'not-an-email', relay: 1 }, adminTok);
+  assert.strictEqual(bad.ok, false);
+  const anon = await api('admin.emails.test', { to: 'probe@example.test', relay: 1 });
+  assert.strictEqual(anon.ok, false);
+  db.sql.exec('DELETE FROM _outbox WHERE id = ?', r.id);
+});
+
 await test('mail via Google: Cloudflare → signed request → the real Apps Script relay → MailApp', async () => {
   const { load } = require('./harness.js');
   const SECRET = 'relay-test-secret-' + Date.now();
@@ -279,6 +293,26 @@ await test('two Gmail accounts: the second sends when the first reaches its dail
   // חתימה שגויה – הקובץ העצמאי מסרב
   const bad = JSON.parse(ctx.doPost({ parameter: { hook: 'mail' }, postData: { contents: JSON.stringify({ ts: Date.now(), to: 'x@example.test', subject: 's', html: 'h', sig: 'abc' }) } }).getContent());
   assert.strictEqual(bad.error, 'forbidden');
+  // מייל בדיקה של המנהל דרך חשבון מסוים: נשלח רק ממנו, ותוצאה אחת
+  ctx.MailApp.getRemainingDailyQuota = () => 100;
+  const ins = (via) => { db3.sql.exec("INSERT INTO _outbox (to_addr, subject, html, from_name, reply_to, status, attempts, created_at, next_at, via) VALUES ('t@example.test', 'test', 'x', '', '', 'PENDING', 0, 0, 0, ?)", via); return Number(db3.sql.exec('SELECT last_insert_rowid() AS id').toArray()[0].id); };
+  const n2 = sent2.length;
+  const id2 = ins(2);
+  await c3.flushOutbox();
+  assert.strictEqual(db3.sql.exec('SELECT status FROM _outbox WHERE id = ?', id2).toArray()[0].status, 'SENT');
+  assert.strictEqual(sent2.length, n2 + 1, 'sent from account 2');
+  // חשבון 2 עם סוד שגוי – נכשל מיד עם השגיאה, בלי לעבור לחשבון 1
+  c3.setEnv(Object.assign({}, env3, { GAS_RELAY_SECRET_2: 'wrong' }));
+  const idBad = ins(2);
+  await c3.flushOutbox();
+  const rb = db3.sql.exec('SELECT status, last_error FROM _outbox WHERE id = ?', idBad).toArray()[0];
+  assert.strictEqual(rb.status, 'FAILED');
+  assert.ok(/forbidden/.test(rb.last_error));
+  // חשבון 2 לא מוגדר
+  c3.setEnv(Object.assign({}, env3, { GAS_RELAY_URL_2: '' }));
+  const idNo = ins(2);
+  await c3.flushOutbox();
+  assert.strictEqual(db3.sql.exec('SELECT status FROM _outbox WHERE id = ?', idNo).toArray()[0].status, 'FAILED');
 });
 
 console.log(results.join('\n'));

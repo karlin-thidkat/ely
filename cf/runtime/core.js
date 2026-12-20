@@ -118,7 +118,12 @@ export class AppCore {
     const pick = () => relays.find((x) => !full[x.i] && !relayFullToday(x.i) && sentBy(x.i) < perRelay);
     for (const r of rows) {
       let relay = null;
-      if (google && relays.length > 1) {
+      const forced = r.via != null;
+      if (google && forced) {
+        // מייל בדיקה לחשבון מסוים – בלי מעבר לחשבון אחר
+        relay = relays.find((x) => x.i === Number(r.via));
+        if (!relay) { sql.exec("UPDATE _outbox SET status = 'FAILED', last_error = ? WHERE id = ?", 'חשבון ' + r.via + ' לא מוגדר (כתובת או סוד חסרים)', r.id); continue; }
+      } else if (google && relays.length > 1) {
         relay = pick();
         if (!relay) { sql.exec('UPDATE _outbox SET next_at = ? WHERE id = ?', Math.min(day0 + 86400000, now + 30 * 60000), r.id); continue; }
       }
@@ -128,7 +133,7 @@ export class AppCore {
         try { await sendMail(env, r, this.fetchImpl, relay || undefined); err = null; } catch (e) {
           err = String((e && e.message) || e).slice(0, 300);
           quotaHit = !!(e && e.quota);
-          if (e && e.quota && relay) {
+          if (e && e.quota && relay && !forced) {
             full[relay.i] = true; sql.exec('INSERT OR REPLACE INTO _props (k, v) VALUES (?, ?)', 'relayfull:' + relay.i, String(day0));
             const next = pick();
             if (next) { relay = next; continue; }
@@ -138,6 +143,11 @@ export class AppCore {
       }
       if (!err && relay) sql.exec('UPDATE _outbox SET via = ? WHERE id = ?', relay.i, r.id);
       if (err) this.log('outbox #' + r.id + ' attempt ' + (Number(r.attempts || 0) + 1) + ' failed: ' + err);
+      if (err && forced) {
+        // מייל בדיקה: ניסיון אחד בלבד, והשגיאה מוצגת למנהל
+        sql.exec("UPDATE _outbox SET status = 'FAILED', attempts = ?, last_error = ? WHERE id = ?", Number(r.attempts || 0) + 1, err, r.id);
+        continue;
+      }
       if (err && quotaHit) {
         // כל החשבונות הגיעו למכסה היומית: לא נחשב ניסיון כושל – ההודעה ממתינה עד שהמכסה מתחדשת
         sql.exec("UPDATE _outbox SET status = 'PENDING', last_error = ?, next_at = ? WHERE id = ?", err, day0 + 86400000, r.id);

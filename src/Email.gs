@@ -139,5 +139,33 @@ var Email = (function () {
       });
   }
 
-  return { enqueue: enqueue, trySend: trySend, processQueue: processQueue, stats: stats, list: list };
+  /**
+   * מייל בדיקה מהמנהל, דרך חשבון Gmail מסוים (1/2) – בגרסת Cloudflare בלבד.
+   * לא עובר בתור ההודעות; התוצאה נבדקת ב-testStatus.
+   */
+  function testSend(actor, to, relay) {
+    to = Util.normEmail(to);
+    if (!Util.isEmail(to)) throw new AppError('VALIDATION', 'כתובת דוא"ל לא תקינה');
+    relay = Number(relay) === 2 ? 2 : 1;
+    if (typeof MailApp.__outboxStatus !== 'function') throw new AppError('VALIDATION', 'בדיקת חשבון שליחה זמינה רק באתר ב-Cloudflare');
+    var opts = {
+      to: to,
+      subject: 'בדיקת שליחת מיילים – חשבון ' + relay,
+      htmlBody: '<div dir="rtl" style="font-family:Arial,sans-serif">זהו מייל בדיקה מאתר ההזמנות, שנשלח דרך חשבון ה-Gmail מספר ' + relay + '.<br>אם הוא הגיע – השליחה מהחשבון הזה תקינה.</div>',
+      name: Settings.get('mailFromName') || APP.NAME,
+      __relay: relay
+    };
+    var replyTo = Settings.get('replyTo');
+    if (replyTo) opts.replyTo = replyTo;
+    var id = MailApp.sendEmail(opts);
+    Audit.log(actor, 'EMAIL_TEST', 'Email', String(id || ''), { relay: relay });
+    return { id: id, relay: relay };
+  }
+
+  function testStatus(id) {
+    if (typeof MailApp.__outboxStatus !== 'function') return null;
+    return MailApp.__outboxStatus(Number(id));
+  }
+
+  return { enqueue: enqueue, trySend: trySend, processQueue: processQueue, stats: stats, list: list, testSend: testSend, testStatus: testStatus };
 })();

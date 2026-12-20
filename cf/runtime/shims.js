@@ -199,9 +199,17 @@ export function createHost(opts) {
     sendEmail(o) {
       if (opts.mailSink) return opts.mailSink(o);
       const now = Date.now();
-      host.sql.exec('INSERT INTO _outbox (to_addr, subject, html, from_name, reply_to, status, attempts, created_at, next_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)',
-        String(o.to || ''), String(o.subject || ''), String(o.htmlBody || ''), String(o.name || ''), String(o.replyTo || ''), 'PENDING', now, now);
+      // __relay (1/2): שליחה דרך חשבון Gmail מסוים בלבד (מייל בדיקה של המנהל)
+      const via = o.__relay ? Number(o.__relay) : null;
+      host.sql.exec('INSERT INTO _outbox (to_addr, subject, html, from_name, reply_to, status, attempts, created_at, next_at, via) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)',
+        String(o.to || ''), String(o.subject || ''), String(o.htmlBody || ''), String(o.name || ''), String(o.replyTo || ''), 'PENDING', now, now, via);
       host.outboxDirty = true;
+      return Number(host.sql.exec('SELECT last_insert_rowid() AS id').toArray()[0].id);
+    },
+    /** (Cloudflare בלבד) מצב הודעה בתיבת היוצא – למייל הבדיקה. */
+    __outboxStatus(id) {
+      const r = host.sql.exec('SELECT status, last_error, via, attempts FROM _outbox WHERE id = ?', id).toArray()[0];
+      return r ? { status: r.status, error: r.last_error || '', via: r.via, attempts: Number(r.attempts || 0) } : null;
     },
     getRemainingDailyQuota() {
       // המכסה היומית: MAIL_DAILY_LIMIT, או 100 לכל חשבון Gmail מוגדר (MAIL_RELAY_DAILY)
