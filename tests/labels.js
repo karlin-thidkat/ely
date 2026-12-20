@@ -92,7 +92,7 @@ test('one label per carton, unit products in one carton per order, sorted produc
   assert.strictEqual(l.phone, '050-0000001');
   assert.strictEqual(l.shape, 'circle');
   assert.ok(/^[A-Z0-9]{8}$/.test(l.orderRef));
-  assert.ok(/עד 10 ק"ג/.test(l.qtyText), l.qtyText);
+  assert.strictEqual(l.qtyText, '', 'no weight or carton type on a carton label');
   assert.strictEqual(d.labels[8].qtyText, '3 × 250 גרם');
   const cover = d.products.find((p) => p.productName === 'עוף שלם');
   assert.strictEqual(cover.total, 6);

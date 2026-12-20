@@ -102,21 +102,20 @@ test('prep report while weighing: final weights shown, missing weights flagged; 
   assert.deepStrictEqual(a.items[0].cartons.map((k) => k.missing ? 'חסר' : k.weightKg), [9.25, 'חסר']);
   assert.strictEqual(d.missingOrders, 3);
   const l = ok('admin.labels.list', { saleId }, admin).labels.filter((x) => x.orderId === ord.a.id && x.productName === 'עוף שלם');
-  assert.ok(/9\.25 ק"ג/.test(l[0].qtyText), l[0].qtyText);
-  assert.ok(/עד 10 ק"ג/.test(l[1].qtyText), l[1].qtyText);
+  assert.deepStrictEqual(l.map((x) => x.qtyText + '|' + x.n + '/' + x.of), ['|1/2', '|2/2'], 'no weight on labels, carton n of N');
 });
 
-test('label sheet: A4 with 8 labels (2×4), 105×70 gross, 99.1×67.7 net; calibration saved and validated', () => {
+test('label sheet: A4 with 15 labels (3×5), 60×50 mm; calibration saved and validated', () => {
   let L = ok('admin.labels.list', { saleId }, admin).layout;
-  assert.deepStrictEqual([L.cols, L.rows, L.pitchX, L.pitchY, L.netW, L.netH, L.top, L.side, L.offsetX], [2, 4, 105, 70, 99.1, 67.7, 8.5, 0, 0]);
-  ok('admin.settings.save', { settings: { labelLayout: { offsetX: -1.5, offsetY: 2, top: 12, side: 3, pitchX: 101.6, pitchY: 67.7 } } }, admin);
+  assert.deepStrictEqual([L.cols, L.rows, L.pitchX, L.pitchY, L.netW, L.netH, L.top, L.side, L.offsetX], [3, 5, 60, 50, 60, 50, 23.5, 15, 0]);
+  ok('admin.settings.save', { settings: { labelLayout: { offsetX: -1.5, offsetY: 2, top: 20, side: 12, pitchX: 61, pitchY: 51 } } }, admin);
   L = ok('admin.labels.list', { saleId }, admin).layout;
-  assert.deepStrictEqual([L.offsetX, L.offsetY, L.top, L.side, L.pitchX, L.pitchY, L.cols, L.rows], [-1.5, 2, 12, 3, 101.6, 67.7, 2, 4]);
+  assert.deepStrictEqual([L.offsetX, L.offsetY, L.top, L.side, L.pitchX, L.pitchY, L.cols, L.rows], [-1.5, 2, 20, 12, 61, 51, 3, 5]);
   fails('admin.settings.save', { settings: { labelLayout: { offsetX: 99 } } }, admin, 'VALIDATION');
-  fails('admin.settings.save', { settings: { labelLayout: { top: 30, pitchY: 70 } } }, admin, 'VALIDATION');
-  fails('admin.settings.save', { settings: { labelLayout: { side: 5, pitchX: 105 } } }, admin, 'VALIDATION');
+  fails('admin.settings.save', { settings: { labelLayout: { top: 40, pitchY: 54 } } }, admin, 'VALIDATION');
+  fails('admin.settings.save', { settings: { labelLayout: { side: 30, pitchX: 64 } } }, admin, 'VALIDATION');
   ok('admin.settings.save', { settings: { labelLayout: '' } }, admin);
-  assert.strictEqual(ok('admin.labels.list', { saleId }, admin).layout.top, 8.5, 'reset → defaults');
+  assert.strictEqual(ok('admin.labels.list', { saleId }, admin).layout.top, 23.5, 'reset → defaults');
 });
 
 test('labels: one per carton, carton n of N per product in the order; name last-first and phone', () => {

@@ -2138,8 +2138,8 @@
   // [שדה, תווית, ברירת מחדל]
   var CALIB_FIELDS = [
     ['offsetX', 'הזזה ימינה (מ"מ, שלילי = שמאלה)', 0], ['offsetY', 'הזזה למטה (מ"מ, שלילי = למעלה)', 0],
-    ['top', 'שוליים עליונים – עד שורת המדבקות הראשונה (מ"מ)', 8.5], ['side', 'שוליים מימין – עד המדבקה הראשונה (מ"מ)', 0],
-    ['pitchX', 'רוחב מדבקה ברוטו (מ"מ)', 105], ['pitchY', 'גובה מדבקה ברוטו (מ"מ)', 70]
+    ['top', 'שוליים עליונים – עד שורת המדבקות הראשונה (מ"מ)', 23.5], ['side', 'שוליים מימין – עד המדבקה הראשונה (מ"מ)', 15],
+    ['pitchX', 'רוחב מדבקה (מ"מ)', 60], ['pitchY', 'גובה מדבקה (מ"מ)', 50]
   ];
   function labelCalibForm(L) {
     return '<p class="small muted">1. מדפיסים «דף בדיקה» על נייר רגיל, בגודל מקורי (100%). 2. מניחים אותו על גיליון המדבקות ומסתכלים מול האור. ' +
@@ -2152,7 +2152,7 @@
   }
   function readCalib() { var o = {}; CALIB_FIELDS.forEach(function (f) { o[f[0]] = Number($('cal-' + f[0]).value || 0); }); return o; }
   function calibOf(L) {
-    var base = (S.ctx.labels && S.ctx.labels.layout) || { cols: 2, rows: 4, netW: 99.1, netH: 67.7 };
+    var base = (S.ctx.labels && S.ctx.labels.layout) || { cols: 3, rows: 5, netW: 60, netH: 50 };
     var o = { cols: base.cols, rows: base.rows, netW: base.netW, netH: base.netH };
     CALIB_FIELDS.forEach(function (f) { o[f[0]] = L && L[f[0]] != null ? Number(L[f[0]]) : (base[f[0]] != null ? base[f[0]] : f[2]); });
     return o;
@@ -2161,23 +2161,22 @@
     L = calibOf(L);
     var items = [];
     for (var i = 0; i < L.cols * L.rows; i++) {
-      items.push({ html: '<div class="lbl lbl-test"><div class="l-stn">דף בדיקה – מדבקה ' + (i + 1) + '</div>' +
-        '<div class="l-ph">מסגרת רציפה = שטח ההדפסה ' + L.netW + '×' + L.netH + ' מ"מ</div><div class="l-ph">קו מקווקו = גבול המדבקה ' + L.pitchX + '×' + L.pitchY + ' מ"מ</div>' +
-        '<div class="l-ph">הזזה: ' + L.offsetX + ' ימינה · ' + L.offsetY + ' למטה · שוליים ' + L.top + '/' + L.side + '</div><div class="xh">+</div></div>' });
+      items.push({ html: '<div class="lbl lbl-test"><div class="l-stn" style="font-size:4mm">דף בדיקה – מדבקה ' + (i + 1) + '</div>' +
+        '<div class="l-ph2">מסגרת רציפה = שטח ההדפסה ' + L.netW + '×' + L.netH + ' מ"מ</div><div class="l-ph2">קו מקווקו = גבול המדבקה ' + L.pitchX + '×' + L.pitchY + ' מ"מ</div>' +
+        '<div class="l-ph2">הזזה: ' + L.offsetX + ' ימינה · ' + L.offsetY + ' למטה · שוליים ' + L.top + '/' + L.side + '</div><div class="xh">+</div></div>' });
     }
     previewDoc(labelsDoc(items, 'דף בדיקה למדבקות', L, 0, true));
   }
+  /** מדבקה 60×50 מ"מ: התחנה, שם הלקוח והטלפון בולטים; בשורה התחתונה המוצר ו«קרטון n מתוך N» (ביחידות – הכמות). */
   function labelHtml(l, shapes, reprintAt) {
     return '<div class="lbl">' +
-      '<div class="l-top"><div class="l-shape">' + shapeSvg(shapes, l.shape) + '</div><div class="l-st"><div class="l-stn">' + esc(l.stationName || '—') + '</div>' +
-      (l.stationAddress ? '<div class="l-sta">' + esc(l.stationAddress) + '</div>' : '') + '</div>' +
-      '<div class="l-ord">הזמנה<br><b dir="ltr">' + esc(l.orderRef) + '</b></div></div>' +
-      '<div class="l-prod">' + esc(l.productName) + '</div>' +
+      '<div class="l-top"><div class="l-shape">' + shapeSvg(shapes, l.shape) + '</div><div class="l-stn">' + esc(l.stationName || '—') + '</div></div>' +
       '<div class="l-name"><b>' + esc(l.lastName) + '</b> ' + esc(l.firstName) + '</div>' +
-      '<div class="l-ph">טלפון: <span dir="ltr">' + esc(l.phone) + '</span>' + (l.phone2 ? ' · <span dir="ltr">' + esc(l.phone2) + '</span>' : '') + '</div>' +
-      '<div class="l-qty">' + esc(l.qtyText) + '</div>' +
+      '<div class="l-ph" dir="ltr">' + esc(l.phone) + '</div>' +
+      (l.phone2 ? '<div class="l-ph2" dir="ltr">' + esc(l.phone2) + '</div>' : '') +
       (reprintAt ? '<div class="l-re">הדפסה חוזרת · ' + esc(reprintAt) + '</div>' : '') +
-      '<div class="l-foot"><span>קרטון <b>' + l.n + '</b> מתוך <b>' + l.of + '</b></span><span class="l-pn">' + esc(l.productName) + '</span></div></div>';
+      '<div class="l-foot"><span class="l-pn">' + esc(l.productName) + '</span>' +
+      (l.unit ? '<span class="l-n">' + esc(l.qtyText) + '</span>' : '<span class="l-n">קרטון ' + l.n + ' מתוך ' + l.of + '</span>') + '</div></div>';
   }
   /** דף שער למוצר (עמוד A4 שלם): סיכום הקרטונים לפי תחנה. */
   function coverHtml(p, d) {
@@ -2186,11 +2185,11 @@
       p.stations.map(function (x) { return '<tr><td class="cv-sh">' + shapeSvg(d.shapes, x.shape) + '</td><td>' + esc(x.stationName) + '</td><td><b>' + x.count + '</b></td></tr>'; }).join('') +
       '<tr class="cv-tot"><td></td><td>סה"כ קרטונים</td><td>' + p.total + '</td></tr></tbody></table>' +
       (p.unpaid ? '<p class="cv-n">מתוכם ' + p.unpaid + ' בהזמנות שעוד לא שולמו.</p>' : '') +
-      '<p class="cv-n">' + Math.ceil(p.total / 8) + ' גיליונות מדבקות · סדר: תחנה ← שם משפחה</p></div>';
+      '<p class="cv-n">' + Math.ceil(p.total / ((d.layout && d.layout.cols * d.layout.rows) || 15)) + ' גיליונות מדבקות · סדר: תחנה ← שם משפחה</p></div>';
   }
   /**
-   * מסמך המדבקות: גיליונות A4 של 2×4 מדבקות (מימין לשמאל, מלמעלה למטה), ודפי שער בעמוד נפרד.
-   * items: [{ cover: true, html } | { html }]. startSlot – המיקום בגיליון של המדבקה הראשונה (0–7; להדפסה חוזרת על גיליון שחלקו בשימוש).
+   * מסמך המדבקות: גיליונות A4 של 3×5 מדבקות 60×50 מ"מ (מימין לשמאל, מלמעלה למטה), ודפי שער בעמוד נפרד.
+   * items: [{ cover: true, html } | { html }]. startSlot – המיקום בגיליון של המדבקה הראשונה (0–14; להדפסה חוזרת על גיליון שחלקו בשימוש).
    */
   function labelsDoc(items, title, L, startSlot, test) {
     L = calibOf(L);
@@ -2203,15 +2202,14 @@
       '.lbl{width:' + L.netW + 'mm;height:' + L.netH + 'mm;padding:2.4mm 3mm;display:flex;flex-direction:column;overflow:hidden;position:relative}' +
       (test ? '.cell{border:.3mm dashed #000}.lbl{border:.4mm solid #000}' : '') +
       '@media screen{html{background:#d1d5db}.pg{background:#fff;margin:10px auto;box-shadow:0 1px 6px rgba(0,0,0,.3)}' + (test ? '' : '.cell{outline:.2mm dashed #bbb}') + '}' +
-      '.l-top{display:flex;align-items:center;gap:2.5mm;height:15mm;flex:none}.l-shape{width:14mm;height:14mm;flex:none}.l-shape svg,.cv-sh svg{width:100%;height:100%;display:block}' +
-      '.l-st{flex:1;min-width:0}.l-stn{font-size:5.6mm;font-weight:800;line-height:1.1}.l-sta{font-size:2.9mm;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-      '.l-ord{flex:none;border:.4mm solid #000;padding:.6mm 1.4mm;font-size:2.8mm;text-align:center;line-height:1.25}.l-ord b{font-size:3.6mm;font-family:monospace}' +
-      '.l-prod{font-size:5mm;font-weight:800;border-top:.6mm solid #000;border-bottom:.6mm solid #000;padding:.6mm 0;margin:1.2mm 0 1mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-      '.l-name{font-size:5.4mm;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.l-ph{font-size:3.7mm;line-height:1.35}' +
-      '.l-qty{font-size:4.3mm;font-weight:800;line-height:1.3}' +
-      '.l-re{margin-top:.8mm;border:.6mm solid #000;text-align:center;font-weight:800;font-size:3.3mm;padding:.4mm}' +
-      '.l-foot{margin-top:auto;display:flex;justify-content:space-between;gap:2mm;font-size:4.2mm;font-weight:800;border-top:.4mm solid #000;padding-top:.8mm}' +
-      '.l-pn{font-size:3mm;font-weight:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:50%}' +
+      '.lbl{padding:2mm 2.4mm}' +
+      '.l-top{display:flex;align-items:center;gap:1.8mm;flex:none;min-height:11mm}.l-shape{width:10mm;height:10mm;flex:none}.l-shape svg,.cv-sh svg{width:100%;height:100%;display:block}' +
+      '.l-stn{flex:1;min-width:0;font-size:5.6mm;font-weight:800;line-height:1.1;max-height:12.4mm;overflow:hidden}' +
+      '.l-name{font-size:6.2mm;line-height:1.15;margin-top:1.4mm;border-top:.5mm solid #000;padding-top:1mm;max-height:14.4mm;overflow:hidden}' +
+      '.l-ph{font-size:5.8mm;font-weight:800;line-height:1.25;text-align:right}.l-ph2{font-size:3.6mm;line-height:1.2;text-align:right}' +
+      '.l-re{margin-top:.6mm;border:.5mm solid #000;text-align:center;font-weight:800;font-size:2.8mm;padding:.2mm}' +
+      '.l-foot{margin-top:auto;display:flex;justify-content:space-between;align-items:baseline;gap:1.5mm;border-top:.5mm solid #000;padding-top:.8mm}' +
+      '.l-pn{font-size:4.8mm;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.l-n{font-size:4.4mm;font-weight:800;white-space:nowrap;flex:none}' +
       '.xh{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:10mm;line-height:10mm}' +
       '.cv{padding:22mm 20mm}.cv-t{font-size:16mm;font-weight:800;line-height:1.1}.cv-s{font-size:5mm;margin:3mm 0 8mm}' +
       '.cv table{width:100%;border-collapse:collapse;font-size:6mm}.cv th,.cv td{border-bottom:.4mm solid #000;padding:2mm;text-align:right}.cv th{font-size:4.5mm}' +
@@ -2247,7 +2245,7 @@
       call('admin.labels.logPrint', { saleId: d.sale.id, count: count, product: pid ? prods[0].productName : 'הכול' }).catch(function () {});
     });
   };
-  var SLOT_NAMES = ['שורה 1 – ימין', 'שורה 1 – שמאל', 'שורה 2 – ימין', 'שורה 2 – שמאל', 'שורה 3 – ימין', 'שורה 3 – שמאל', 'שורה 4 – ימין', 'שורה 4 – שמאל'];
+  var SLOT_NAMES = []; [1, 2, 3, 4, 5].forEach(function (r) { ['ימין', 'אמצע', 'שמאל'].forEach(function (c) { SLOT_NAMES.push('שורה ' + r + ' – ' + c); }); });
   A.reprintLabel = function (el) {
     var d = S.ctx.labels, key = el.getAttribute('data-k');
     var l = d.labels.filter(function (x) { return x.key === key; })[0];
@@ -2257,7 +2255,7 @@
       fields: [{ name: 'slot', label: 'מיקום המדבקה בגיליון (אפשר להשתמש בגיליון שחלקו כבר נוצל)', type: 'select', value: '1',
         options: SLOT_NAMES.map(function (n, i) { return { value: String(i + 1), label: n }; }) }]
     }, function (v) {
-      var slot = Math.min(8, Math.max(1, Number(v.slot) || 1));
+      var slot = Math.min(SLOT_NAMES.length, Math.max(1, Number(v.slot) || 1));
       var now = new Date(), pad = function (n) { return (n < 10 ? '0' : '') + n; };
       var when = pad(now.getDate()) + '/' + pad(now.getMonth() + 1) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
       previewDoc(labelsDoc([{ html: labelHtml(l, d.shapes, when) }], 'הדפסה חוזרת – ' + l.name + ' – ' + l.productName, d.layout, slot - 1), function () {

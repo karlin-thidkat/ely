@@ -93,15 +93,14 @@ var Labels = (function () {
         };
         Object.keys(person).forEach(function (k) { base[k] = person[k]; });
         if (Catalog.isUnit(p) || rows[0].unit) {
-          labels.push(Object.assign({ key: o.id + ':' + pid, n: 1, of: 1,
+          // מוצר ביחידות: מדבקה אחת להזמנה, עם הכמות
+          labels.push(Object.assign({ key: o.id + ':' + pid, n: 1, of: 1, unit: true,
             qtyText: rows.length + ' × ' + (p.unitLabel || rows[0].cartonTypeName || 'יחידה') }, base));
           return;
         }
+        // קרטונים: בלי סוג הקרטון ובלי משקל (המשקל נקבע לפי מה שהלקוח מזין) – רק «קרטון n מתוך N»
         rows.forEach(function (x, i) {
-          // משקל בפועל, כשכבר ידוע (הוזן או ננעל); אחרת – המשקל המרבי של הקרטון
-          var w = x.lockedAt ? (x.weightSource === 'MAX_DEFAULT' ? null : x.finalWeightKg) : x.weightKg;
-          labels.push(Object.assign({ key: x.id, n: i + 1, of: rows.length,
-            qtyText: (x.cartonTypeName ? x.cartonTypeName + ' · ' : '') + (w != null ? w + ' ק"ג' : 'עד ' + x.maxWeightKg + ' ק"ג') }, base));
+          labels.push(Object.assign({ key: x.id, n: i + 1, of: rows.length, qtyText: '' }, base));
         });
       });
     });
