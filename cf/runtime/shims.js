@@ -100,6 +100,10 @@ export function createHost(opts) {
     'from_name TEXT, reply_to TEXT, status TEXT, attempts INTEGER, last_error TEXT, created_at INTEGER, next_at INTEGER, sent_at INTEGER)');
   // via – מאיזה חשבון Gmail נשלחה ההודעה (1/2); עמודה שנוספה אחר כך – בטבלה קיימת מוסיפים אותה
   try { host.sql.exec('ALTER TABLE _outbox ADD COLUMN via INTEGER'); } catch (e) { /* כבר קיימת */ }
+  // אינדקסים לתיבת היוצא: בלעדיהם כל שאילתה קוראת את כל הטבלה, ו-Cloudflare סופר כל שורה שנקראה (מגבלה יומית)
+  host.sql.exec('CREATE INDEX IF NOT EXISTS _outbox_st_next ON _outbox (status, next_at)');
+  host.sql.exec('CREATE INDEX IF NOT EXISTS _outbox_st_sent ON _outbox (status, sent_at)');
+  host.sql.exec('CREATE INDEX IF NOT EXISTS _outbox_created ON _outbox (created_at)');
   host.sql.exec('CREATE TABLE IF NOT EXISTS _fetchlog (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, method TEXT, url TEXT, status INTEGER, ms INTEGER, error TEXT)');
 
   // ---------- הגדרות ----------

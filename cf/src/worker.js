@@ -60,7 +60,8 @@ export class AppDO extends DurableObject {
 
   async alarm() {
     const more = await this.core.flushOutbox();
-    if (more) await this.ctx.storage.setAlarm(Date.now() + 60000);
+    // מעירים שוב רק כשההודעה הממתינה הקרובה אמורה לצאת (ולא פחות מדקה) – לא כל דקה כשהכול ממתין למכסה
+    if (more) await this.ctx.storage.setAlarm(Math.max(Date.now() + 60000, this.core.nextOutboxAt()));
   }
 
   /** פיתוח בלבד (SHOW_MAILS=1): ההודעות האחרונות בתיבת היוצא. */

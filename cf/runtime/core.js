@@ -116,7 +116,11 @@ export class AppCore {
     const google = String(env.MAIL_PROVIDER || '') === 'google';
     const relays = google ? googleRelays(env) : [];
     const full = {};
-    const sentBy = (i) => Number(sql.exec("SELECT COUNT(*) AS n FROM _outbox WHERE status = 'SENT' AND sent_at >= ? AND IFNULL(via, 1) = ?", now - 86400000, i).toArray()[0].n);
+    // כמה נשלח מכל חשבון ב-24 השעות האחרונות – שאילתה אחת בתחילת הסבב, ומשם סופרים בזיכרון
+    const sentCount = {};
+    sql.exec("SELECT IFNULL(via, 1) AS v, COUNT(*) AS n FROM _outbox WHERE status = 'SENT' AND sent_at >= ? GROUP BY IFNULL(via, 1)", now - 86400000).toArray()
+      .forEach((x) => { sentCount[Number(x.v)] = Number(x.n); });
+    const sentBy = (i) => sentCount[i] || 0;
     const pausedUntil = (i) => { const row = sql.exec('SELECT v FROM _props WHERE k = ?', 'relayfull:' + i).toArray()[0]; const t = row ? Number(row.v) : 0; return t + RELAY_PAUSE > now ? t + RELAY_PAUSE : 0; };
     const pick = () => relays.filter((x) => !full[x.i] && !pausedUntil(x.i)).sort((a, b) => sentBy(a.i) - sentBy(b.i) || a.i - b.i)[0];
     const resumeAt = () => Math.min.apply(null, relays.map((x) => pausedUntil(x.i) || now + RELAY_PAUSE));
@@ -146,7 +150,7 @@ export class AppCore {
         }
         break;
       }
-      if (!err && relay) sql.exec('UPDATE _outbox SET via = ? WHERE id = ?', relay.i, r.id);
+      if (!err && relay) { sql.exec('UPDATE _outbox SET via = ? WHERE id = ?', relay.i, r.id); sentCount[relay.i] = sentBy(relay.i) + 1; }
       if (err) this.log('outbox #' + r.id + ' attempt ' + (Number(r.attempts || 0) + 1) + ' failed: ' + err);
       if (err && forced) {
         // מייל בדיקה: ניסיון אחד בלבד, והשגיאה מוצגת למנהל
@@ -181,6 +185,12 @@ export class AppCore {
     }
     const left = sql.exec("SELECT COUNT(*) AS n FROM _outbox WHERE status = 'PENDING'").toArray()[0].n;
     return Number(left) > 0;
+  }
+
+  /** מתי ההודעה הממתינה הקרובה אמורה לצאת (0 – אין) – כדי לא להעיר את האתר כל דקה סתם. */
+  nextOutboxAt() {
+    const row = this.host.sql.exec("SELECT MIN(next_at) AS t FROM _outbox WHERE status = 'PENDING'").toArray()[0];
+    return row && row.t != null ? Number(row.t) : 0;
   }
 
   /** (פיתוח בלבד) ההודעות האחרונות בתיבת היוצא. */
