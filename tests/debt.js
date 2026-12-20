@@ -77,6 +77,18 @@ test('new sale: the unpaid balance is shown with a link to pay it now', () => {
   assert.strictEqual(new URL(d.debts[0].payUrl).searchParams.get('Amount'), '140');
 });
 
+test('sale opened: every customer gets one email with the dates, the order link and their unpaid balance with a pay link', () => {
+  const m = rows('EmailQueue').filter((r) => r.type === 'SALE_OPENED');
+  assert.deepStrictEqual(m.map((r) => r.to).sort(), ['a@example.test', 'b@example.test', 'c@example.test', 'd@example.test'], 'all customers, not the admin');
+  const x = m.find((r) => r.to === 'a@example.test');
+  assert.ok(/המכירה נפתחה – מכירה שנייה/.test(x.subject), x.subject);
+  assert.ok(/מכירה ראשונה/.test(x.html) && /140/.test(x.html) && /nedar\.im/.test(x.html) && /לתשלום היתרה עכשיו/.test(x.html), 'debt with a pay link');
+  const s2 = J(g.Db.get('Sales', sale2));
+  assert.ok(x.html.indexOf(g.Time.fmtLong(s2.closeAt)) >= 0 && /להזמנה/.test(x.html), 'close date and order button');
+  tick();
+  assert.strictEqual(rows('EmailQueue').filter((r) => r.type === 'SALE_OPENED').length, 4, 'not sent twice');
+});
+
 test('not paid: confirming the new order adds the balance to its payment; the old order is closed as carried', () => {
   ok('shop.saveDraft', { saleId: sale2, items: items(prod2, 1) }, cust.a);
   const o = ok('shop.confirm', { saleId: sale2 }, cust.a).order;
@@ -134,6 +146,19 @@ test('paying the old link after it was carried: the money is credited, not lost'
   ok('admin.payments.markPaid', { orderId: old.d, amount: 140, reference: 'OD' }, admin);
   assert.strictEqual(ok('admin.orders.get', { orderId: old.d }, admin).paymentStatus, 'CHARGED');
   assert.strictEqual(ok('shop.home', {}, cust.d).creditBalance, 140);
+});
+
+test('sale opened by hand: emails go out; a customer with credit sees it; switched off – nothing is sent', () => {
+  const s3 = ok('admin.sales.create', { name: 'מכירה שלישית', openAt: '2026-12-30T08:00', closeAt: '2027-01-02T20:00', orderFee: 15 }, admin).id;
+  ok('admin.sales.openNow', { saleId: s3 }, admin);
+  const m = rows('EmailQueue').filter((r) => r.type === 'SALE_OPENED' && /מכירה שלישית/.test(r.subject));
+  assert.strictEqual(m.length, 4);
+  const d = m.find((r) => r.to === 'd@example.test');
+  assert.ok(/יש לזכותך/.test(d.html) && /140/.test(d.html), 'credit shown');
+  ok('admin.settings.save', { settings: {}, toggles: { SALE_OPENED: false } }, admin);
+  const s4 = ok('admin.sales.create', { name: 'מכירה רביעית', openAt: '2027-01-05T08:00', closeAt: '2027-01-08T20:00', orderFee: 15 }, admin).id;
+  ok('admin.sales.openNow', { saleId: s4 }, admin);
+  assert.strictEqual(rows('EmailQueue').filter((r) => /מכירה רביעית/.test(r.subject)).length, 0);
 });
 
 console.log(results.join('\n'));

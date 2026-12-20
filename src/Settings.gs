@@ -7,6 +7,7 @@ var EMAIL_TYPES = {
   ORDER_UPDATED: 'עדכון הזמנה (שינוי פריטים/תחנה)',
   ORDER_CANCELLED: 'ביטול הזמנה',
   PRICE_CHANGE: 'הודעה על שינוי מחירים',
+  SALE_OPENED: 'הודעה לכל הלקוחות על פתיחת מכירה (כולל יתרת זיכוי או חוב)',
   DRAFT_REMINDER: 'תזכורת בוקר – סל שלא אושר',
   CLOSING_REMINDER: 'תזכורת לקראת סגירת המכירה',
   WEIGHTS_OPENED: 'הודעה על פתיחת טבלת המשקלים',

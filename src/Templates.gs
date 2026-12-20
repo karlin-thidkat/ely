@@ -144,6 +144,29 @@ var Templates = (function () {
           e(Time.fmtLong(sale.closeAt)) + '.</p>' + button(link('sale', { sale: sale.id }), 'לאזור האישי'))
       };
     },
+    /** פתיחת מכירה: מועדים, קישור להזמנה, ויתרת הזיכוי או החוב של הלקוח. debts – הזמנות קודמות שנותרה בהן יתרה לתשלום. */
+    saleOpened: function (c, sale, balance, debts) {
+      var box = function (bg, border, inner) { return '<div style="background:' + bg + ';border:1px solid ' + border + ';border-radius:8px;padding:12px;margin:12px 0">' + inner + '</div>'; };
+      var money = '';
+      if (balance > 0) {
+        money += box('#ecfdf5', '#6ee7b7', '<b>יש לזכותך ' + Util.fmtMoney(balance) + '.</b> הזיכוי יקוזז אוטומטית מהתשלום בהזמנה במכירה זו.');
+      } else if (balance < 0) {
+        money += box('#fef2f2', '#fca5a5', '<b>יתרה לתשלום ממכירה קודמת: ' + Util.fmtMoney(-balance) + '.</b> היא תתווסף לתשלום בהזמנה במכירה זו.');
+      }
+      (debts || []).forEach(function (d) {
+        money += box('#fef2f2', '#fca5a5', '<b>יתרה לתשלום מהמכירה "' + e(d.saleName) + '": ' + Util.fmtMoney(d.due) + '</b> (הזמנה ' + e(d.orderRef) + ').<br>' +
+          'אפשר לשלם אותה עכשיו בקישור. אם לא תשולם – היא תתווסף לתשלום בהזמנה במכירה זו.' +
+          (d.payUrl ? button(d.payUrl, 'לתשלום היתרה עכשיו') : ''));
+      });
+      return {
+        subject: 'המכירה נפתחה – ' + sale.name,
+        html: layout('המכירה "' + sale.name + '" נפתחה להזמנות',
+          '<p>שלום ' + e(c.name) + ',</p><p>המכירה <b>"' + e(sale.name) + '"</b> פתוחה להזמנות.</p>' +
+          '<p>אפשר להזמין ולשנות את ההזמנה עד <b>' + e(Time.fmtLong(sale.closeAt)) + '</b>.' +
+          (sale.distributionAt ? '<br>החלוקה: <b>' + e(Time.fmtLong(sale.distributionAt)) + '</b>.' : '') + '</p>' +
+          money + button(link('sale', { sale: sale.id }), 'להזמנה'))
+      };
+    },
     draftReminder: function (c, sale) {
       return {
         subject: 'תזכורת: הסל שלך עדיין לא אושר – ' + sale.name,
@@ -300,6 +323,20 @@ var Notify = (function () {
             dedupeKey: 'price:' + sale.id + ':' + o.customerId, replacePending: true, dueAt: Time.now() + 10 * 60000
           });
         });
+    },
+    /**
+     * פתיחת מכירה: מייל לכל לקוח פעיל (לא מנהל, לא חסום). נכנס לתור ונשלח בהדרגה, מחוץ לשעות השקט.
+     * מזהה ייחודי לכל לקוח ומכירה – לא יישלח פעמיים גם אם המכירה נפתחת שוב.
+     */
+    saleOpened: function (sale) {
+      if (!Settings.emailEnabled('SALE_OPENED')) return 0;
+      var prepay = Payments.prepayMode(), n = 0;
+      Db.where('Customers', function (c) { return c.role !== 'admin' && c.status !== 'BLOCKED' && !!c.email; }).forEach(function (c) {
+        var balance = prepay ? Payments.creditBalance(c.id) : 0;
+        var debts = prepay ? Payments.openDebts(c.id, sale.id).map(Payments.debtView) : [];
+        if (Email.enqueue('SALE_OPENED', c.email, Templates.saleOpened(c, sale, balance, debts), { dedupeKey: 'saleopen:' + sale.id + ':' + c.id })) n++;
+      });
+      return n;
     },
     draftReminder: function (order, sale, pauseKey) {
       var c = customer(order.customerId); if (!c) return;

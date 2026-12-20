@@ -283,6 +283,7 @@ var Sales = (function () {
     validateReady(s);
     var out = Db.update('Sales', s.id, { status: 'OPEN', openAt: Math.min(s.openAt, Time.now()), reportDirty: true });
     Audit.log(actor, 'SALE_OPENED', 'Sale', s.id, { manual: true }, null, s.id);
+    Notify.saleOpened(out);
     return out;
   }
 

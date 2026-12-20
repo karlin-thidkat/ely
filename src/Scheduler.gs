@@ -34,7 +34,10 @@ var Scheduler = (function () {
       } else if (s.status === 'SCHEDULED' && now >= s.openAt) {
         Util.withLock(function () {
           var x = Sales.get(s.id);
-          if (x.status === 'SCHEDULED') { Db.update('Sales', s.id, { status: 'OPEN' }); Audit.log(Actor.system, 'SALE_OPENED', 'Sale', s.id, null, null, s.id); }
+          if (x.status === 'SCHEDULED') {
+            Db.update('Sales', s.id, { status: 'OPEN' }); Audit.log(Actor.system, 'SALE_OPENED', 'Sale', s.id, null, null, s.id);
+            Notify.saleOpened(Sales.get(s.id));
+          }
         });
       }
     });
