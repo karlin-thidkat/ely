@@ -74,6 +74,7 @@ var Catalog = (function () {
   function saveStation(actor, p) {
     var rec = { name: Util.str(p.name, 80), address: Util.str(p.address, 200), notes: Util.str(p.notes, 300), active: p.active !== false };
     Util.assert(rec.name, 'VALIDATION', 'יש להזין שם תחנה');
+    Sales.readDist(p, rec);
     var cur = p.id ? Db.getOrThrow('Stations', p.id) : null;
     if (p.shape !== undefined || !cur || !cur.shape) {
       rec.shape = rec.active ? Labels.pickShape(p.shape !== undefined ? p.shape : (cur && cur.shape),

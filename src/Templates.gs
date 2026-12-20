@@ -17,6 +17,12 @@ var Templates = (function () {
     return '<p><a href="' + e(href) + '" style="display:inline-block;background:#b45309;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">' + e(text) + '</a></p>';
   }
   function link(page, params) { return Config.appLink(page, params); }
+  /** «החלוקה בתחנה X: מועד» – לפי התחנה של ההזמנה. */
+  function distLine(sale, order) {
+    var ss = order && order.stationId ? Db.get('SaleStations', order.stationId) : null;
+    var at = Sales.stationDistributionAt(sale, ss);
+    return at ? '<p>החלוקה' + (ss ? ' בתחנה ' + e(ss.name) : '') + ': <b>' + e(Time.fmtLong(at)) + '</b>.</p>' : '';
+  }
   /** שורות הקרטונים לסיכום חיוב/תשלום; יחידות במחיר קבוע מקובצות לשורה אחת לכל מוצר. */
   function cartonRows(cartons) {
     var units = {}, order = [], html = '';
@@ -123,6 +129,7 @@ var Templates = (function () {
             ? '<p>סכום משוער: <b>' + Util.fmtMoney(calc.estTotal) + '</b>. <b>התשלום ייגבה לאחר עדכון המשקלים</b>, לפי המשקל בפועל – לאחר העדכון יישלח אליך קישור לתשלום מאובטח.</p>'
             : '<p>מסגרת אשראי שנתפסה (לפי המשקל המרבי לכל קרטון): <b>' + Util.fmtMoney(calc.maxTotal) + '</b></p>') +
           '<p>ניתן לערוך או לבטל את ההזמנה עד ' + e(Time.fmtLong(sale.closeAt)) + '.</p>' +
+          distLine(sale, order) +
           button(link('sale', { sale: sale.id }), 'לאזור האישי'))
       };
     },
@@ -145,7 +152,8 @@ var Templates = (function () {
       };
     },
     /** פתיחת מכירה: מועדים, קישור להזמנה, ויתרת הזיכוי או החוב של הלקוח. debts – הזמנות קודמות שנותרה בהן יתרה לתשלום. */
-    saleOpened: function (c, sale, balance, debts) {
+    saleOpened: function (c, sale, balance, debts, distAt, stationName) {
+      distAt = distAt || sale.distributionAt;
       var box = function (bg, border, inner) { return '<div style="background:' + bg + ';border:1px solid ' + border + ';border-radius:8px;padding:12px;margin:12px 0">' + inner + '</div>'; };
       var money = '';
       if (balance > 0) {
@@ -163,7 +171,7 @@ var Templates = (function () {
         html: layout('המכירה "' + sale.name + '" נפתחה להזמנות',
           '<p>שלום ' + e(c.name) + ',</p><p>המכירה <b>"' + e(sale.name) + '"</b> פתוחה להזמנות.</p>' +
           '<p>אפשר להזמין ולשנות את ההזמנה עד <b>' + e(Time.fmtLong(sale.closeAt)) + '</b>.' +
-          (sale.distributionAt ? '<br>החלוקה: <b>' + e(Time.fmtLong(sale.distributionAt)) + '</b>.' : '') + '</p>' +
+          (distAt ? '<br>החלוקה' + (stationName ? ' בתחנה ' + e(stationName) : '') + ': <b>' + e(Time.fmtLong(distAt)) + '</b>.' : '') + '</p>' +
           money + button(link('sale', { sale: sale.id }), 'להזמנה'))
       };
     },
@@ -334,7 +342,8 @@ var Notify = (function () {
       Db.where('Customers', function (c) { return c.role !== 'admin' && c.status !== 'BLOCKED' && !!c.email; }).forEach(function (c) {
         var balance = prepay ? Payments.creditBalance(c.id) : 0;
         var debts = prepay ? Payments.openDebts(c.id, sale.id).map(Payments.debtView) : [];
-        if (Email.enqueue('SALE_OPENED', c.email, Templates.saleOpened(c, sale, balance, debts), { dedupeKey: 'saleopen:' + sale.id + ':' + c.id })) n++;
+        var ss = Orders.saleStationFor(sale.id, c);
+        if (Email.enqueue('SALE_OPENED', c.email, Templates.saleOpened(c, sale, balance, debts, Sales.stationDistributionAt(sale, ss), ss ? ss.name : ''), { dedupeKey: 'saleopen:' + sale.id + ':' + c.id })) n++;
       });
       return n;
     },

@@ -77,7 +77,7 @@ var Sales = (function () {
         soldBy: p.soldBy || 'KG', unitPrice: p.unitPrice, unitLabel: p.unitLabel || '' };
     }));
     Db.insertMany('SaleStations', stations(fromId).map(function (s) {
-      return { saleId: toId, stationId: s.stationId, name: s.name, address: s.address, notes: s.notes, active: s.active, shape: s.shape || '' };
+      return { saleId: toId, stationId: s.stationId, name: s.name, address: s.address, notes: s.notes, active: s.active, shape: s.shape || '', distDelayDays: s.distDelayDays || 0, distTime: s.distTime || '' };
     }));
   }
   function copyFromCatalog(toId) {
@@ -91,7 +91,7 @@ var Sales = (function () {
         soldBy: p.soldBy || 'KG', unitPrice: p.unitPrice, unitLabel: p.unitLabel || '' };
     }));
     Db.insertMany('SaleStations', Db.where('Stations', function (s) { return s.active; }).map(function (s) {
-      return { saleId: toId, stationId: s.id, name: s.name, address: s.address, notes: s.notes, active: true, shape: s.shape || '' };
+      return { saleId: toId, stationId: s.id, name: s.name, address: s.address, notes: s.notes, active: true, shape: s.shape || '', distDelayDays: s.distDelayDays || 0, distTime: s.distTime || '' };
     }));
   }
 
@@ -238,6 +238,7 @@ var Sales = (function () {
     if (row) Util.assert(row.saleId === saleId, 'FORBIDDEN', 'אין הרשאה');
     var rec = { name: Util.str(p.name, 80), address: Util.str(p.address, 200), notes: Util.str(p.notes, 300), active: p.active !== false };
     Util.assert(rec.name, 'VALIDATION', 'יש להזין שם תחנה');
+    readDist(p, rec);
     if (p.shape !== undefined) {
       var others = stations(saleId).filter(function (x) { return x.active && (!row || x.id !== row.id); })
         .map(function (x) { return { name: x.name, shape: Labels.saleStationShape(x) }; });
@@ -359,6 +360,28 @@ var Sales = (function () {
     if (s && !s.reportDirty) Db.update('Sales', saleId, { reportDirty: true });
   }
 
+  /** שדות החלוקה בתחנה מטופס: מספר ימים אחרי המועד הכללי (0–14) ושעה (HH:MM, או ריק = אותה שעה). */
+  function readDist(p, rec) {
+    if (p.distDelayDays !== undefined) {
+      var d = p.distDelayDays === '' || p.distDelayDays == null ? 0 : Number(p.distDelayDays);
+      Util.assert(isFinite(d) && d >= 0 && d <= 14 && Math.floor(d) === d, 'VALIDATION', 'מספר הימים לחלוקה בתחנה צריך להיות 0 עד 14');
+      rec.distDelayDays = d;
+    }
+    if (p.distTime !== undefined) {
+      var t = Util.str(p.distTime, 5);
+      if (t) { var x = Time.hhmm(t); t = ('0' + x.h).slice(-2) + ':' + ('0' + x.m).slice(-2); }
+      rec.distTime = t;
+    }
+    return rec;
+  }
+  /** מועד החלוקה בתחנה: המועד הכללי של המכירה, או – לתחנה עם עיכוב/שעה משלה – אותו יום + ימים, בשעה של התחנה. */
+  function stationDistributionAt(sale, ss) {
+    var base = sale && sale.distributionAt;
+    if (!base) return null;
+    var days = ss ? Number(ss.distDelayDays) || 0 : 0, t = ss ? ss.distTime || '' : '';
+    if (!days && !t) return base;
+    return Time.atDay(base, days, t || Time.format(base, 'HH:mm'));
+  }
   function summary(s) {
     var ph = phase(s);
     return {
@@ -416,6 +439,7 @@ var Sales = (function () {
     get: get, getOrThrow: getOrThrow, phase: phase, beforeOpen: beforeOpen, cartonTypes: cartonTypes, products: products,
     stations: stations, create: create, update: update, saveCartonType: saveCartonType, saveProduct: saveProduct,
     addFromCatalog: addFromCatalog, reloadFromCatalog: reloadFromCatalog, deleteProduct: deleteProduct, saveStation: saveStation, publish: publish, openNow: openNow, close: close, reopen: reopen,
-    openWeights: openWeights, complete: complete, markDirty: markDirty, summary: summary, adminView: adminView, listAll: listAll
+    openWeights: openWeights, complete: complete, markDirty: markDirty, summary: summary, adminView: adminView, listAll: listAll,
+    readDist: readDist, stationDistributionAt: stationDistributionAt
   };
 })();

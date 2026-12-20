@@ -129,6 +129,15 @@ var Orders = (function () {
     var st = Auth.stationOf(customer);
     return st ? Db.first('SaleStations', function (s) { return s.saleId === saleId && s.stationId === st.id && s.active; }) : null;
   }
+  /** התחנה של הלקוח במכירה: של ההזמנה (כולל שינוי שעוד לא אושר), ואם אין – התחנה הקבועה מהפרטים האישיים. */
+  function myStation(sale, user, order) {
+    var id = order && (order.draftStationId || order.stationId);
+    return (id && Db.get('SaleStations', id)) || saleStationFor(sale.id, user);
+  }
+  /** מועד החלוקה כפי שהלקוח צריך לראות: לפי התחנה שלו. */
+  function myDistributionText(sale, user, order) {
+    return Time.fmtLong(Sales.stationDistributionAt(sale, myStation(sale, user, order)));
+  }
   /**
    * תחנה קבועה: ללקוח שיש לו תחנה בפרטים האישיים, ההזמנה תמיד לתחנה הזו (מה שנשלח מהדפדפן לא משנה).
    * מחזיר את מזהה התחנה במכירה, או '' ללקוח ותיק בלי תחנה (אז נשארת הבחירה בהזמנה).
@@ -515,6 +524,7 @@ var Orders = (function () {
         var x = Sales.summary(s);
         var o = mineBySale[s.id];
         x.myOrder = o ? view(o, s) : null;
+        x.distributionAtText = myDistributionText(s, user, o) || x.distributionAtText;
         return x;
       }),
       creditBalance: Payments.creditBalance(user.id)
@@ -529,8 +539,10 @@ var Orders = (function () {
     var order = forCustomerSale(sale.id, user.id);
     var inOrder = {};
     if (order) (order.items || []).concat(order.draftItems || []).forEach(function (i) { inOrder[i.saleProductId] = true; });
+    var summary = Sales.summary(sale);
+    summary.distributionAtText = myDistributionText(sale, user, order) || summary.distributionAtText;
     return {
-      sale: Sales.summary(sale),
+      sale: summary,
       products: Sales.products(sale.id).filter(function (pr) { return pr.active || inOrder[pr.id]; }).map(function (pr) {
         var ct = cat.cts[pr.saleCartonTypeId] || {};
         return {
@@ -556,6 +568,6 @@ var Orders = (function () {
     paymentsSummary: paymentsSummary, catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
     saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
     adminUpdate: adminUpdate, adminCancel: adminCancel, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
-    customerHome: customerHome, customerSale: customerSale, syncCartons: syncCartons, applyProfileStation: applyProfileStation
+    customerHome: customerHome, customerSale: customerSale, saleStationFor: saleStationFor, myStation: myStation, syncCartons: syncCartons, applyProfileStation: applyProfileStation
   };
 })();

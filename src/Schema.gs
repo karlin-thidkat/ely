@@ -19,7 +19,8 @@ var SCHEMA = {
   CartonTypes: ['id', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
   Products: ['id', 'name', 'description', 'category', 'icon', 'cartonTypeId', 'pricePerKg:n', 'active:b', 'sortOrder:n', 'createdAt:n', 'updatedAt:n',
     'soldBy', 'unitPrice:n', 'unitLabel'],
-  Stations: ['id', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape'],
+  // distDelayDays/distTime – חלוקה בתחנה מאוחרת מהמועד הכללי (למשל טבריה: יומיים אחרי, 19:00); ריק = המועד הכללי של המכירה
+  Stations: ['id', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape', 'distDelayDays:n', 'distTime'],
 
   Sales: ['id', 'name', 'status', 'openAt:n', 'closeAt:n', 'distributionAt:n', 'orderFee:n', 'priceVersion:n',
     'closedAt:n', 'closedBy', 'weightsOpenAt:n', 'weightsOpenedAt:n', 'weightsReminderAt:n', 'defaultChargeAt:n',
@@ -28,7 +29,7 @@ var SCHEMA = {
   SaleCartonTypes: ['id', 'saleId', 'cartonTypeId', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
   SaleProducts: ['id', 'saleId', 'productId', 'name', 'description', 'category', 'icon', 'saleCartonTypeId', 'pricePerKg:n', 'active:b',
     'sortOrder:n', 'createdAt:n', 'updatedAt:n', 'soldBy', 'unitPrice:n', 'unitLabel', 'maxWeightFixKg:n'],
-  SaleStations: ['id', 'saleId', 'stationId', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape'],
+  SaleStations: ['id', 'saleId', 'stationId', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape', 'distDelayDays:n', 'distTime'],
 
   Orders: ['id', 'saleId', 'customerId', 'customerName', 'status', 'stationId', 'items:j', 'draftItems:j', 'draftStationId',
     'pendingOpId', 'orderFee:n', 'estimatedTotal:n', 'maxTotal:n', 'holdTotal:n', 'confirmedAt:n', 'cancelledAt:n',

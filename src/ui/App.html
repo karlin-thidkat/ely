@@ -1161,9 +1161,9 @@
             '<td class="row"><button class="btn small" data-a="editProd" data-id="' + p.id + '">עריכה</button><button class="btn small danger" data-a="deleteProd" data-id="' + p.id + '">מחיקה</button></td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<h2>תחנות חלוקה</h2><p><button class="btn small" data-a="editStation">הוספת תחנה</button></p>' +
-        '<div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>חלוקה</th><th>פעילה</th><th></th></tr></thead><tbody>' +
         c.stations.map(function (s) {
-          return '<tr><td>' + shapeIcon(c.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + (s.active ? '✓' : '—') + '</td>' +
+          return '<tr><td>' + shapeIcon(c.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + esc(distRule(s)) + '</td><td>' + (s.active ? '✓' : '—') + '</td>' +
             '<td><button class="btn small" data-a="editStation" data-id="' + s.id + '">עריכה</button></td></tr>';
         }).join('') + '</tbody></table></div>';
     });
@@ -1202,12 +1202,26 @@
       busy(el, call('admin.catalog.deleteProduct', { id: p.id })).then(function () { toast('המוצר נמחק'); go('admin', { tab: 'catalog' }); });
     });
   };
+  /** חלוקה בתחנה מאוחרת מהמועד הכללי של המכירה (למשל טבריה: יומיים אחרי, 19:00). */
+  function distRule(s) {
+    var d = Number(s && s.distDelayDays) || 0, t = (s && s.distTime) || '';
+    if (!d && !t) return 'כמו במכירה';
+    return (d === 0 ? 'באותו יום' : d === 1 ? 'יום אחרי' : d === 2 ? 'יומיים אחרי' : d + ' ימים אחרי') + (t ? ', ' + t : '');
+  }
+  function distDaysField(s) {
+    return { name: 'distDelayDays', label: 'חלוקה בתחנה זו – כמה ימים אחרי מועד החלוקה של המכירה', type: 'select', value: String(Number(s.distDelayDays) || 0),
+      options: [0, 1, 2, 3, 4, 5, 6, 7].map(function (n) { return { value: String(n), label: n === 0 ? 'באותו יום (רגיל)' : n === 1 ? 'יום אחד אחרי' : n === 2 ? 'יומיים אחרי' : n + ' ימים אחרי' }; }) };
+  }
+  function distTimeField(s) {
+    return { name: 'distTime', label: 'שעת החלוקה בתחנה זו (ריק = אותה שעה כמו במכירה)', type: 'time', value: s.distTime || '' };
+  }
   A.editStation = function (el) {
     var s = find(S.ctx.catalog.stations, el.getAttribute('data-id'));
     formModal({ title: s.id ? 'עריכת תחנה' : 'תחנה חדשה', fields: [
       { name: 'name', label: 'שם', value: s.name, required: true },
       { name: 'address', label: 'כתובת', value: s.address },
       shapeField(S.ctx.catalog.shapes, s.shape),
+      distDaysField(s), distTimeField(s),
       { name: 'notes', label: 'הערות', type: 'textarea', value: s.notes },
       { name: 'active', label: 'פעילה', type: 'checkbox', value: s.id ? s.active : true }
     ] }, function (v) { v.id = s.id; return call('admin.catalog.saveStation', v).then(reloadAdmin('catalog')); });
@@ -2027,9 +2041,9 @@
   };
   SALE_TAB.stations = function () {
     var v = S.ctx.v;
-    sb('<p><button class="btn small" data-a="editSaleStation">תחנה חדשה</button></p><div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>פעילה</th><th></th></tr></thead><tbody>' +
+    sb('<p><button class="btn small" data-a="editSaleStation">תחנה חדשה</button></p><div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>חלוקה</th><th>פעילה</th><th></th></tr></thead><tbody>' +
       v.stations.map(function (s) {
-        return '<tr><td>' + shapeIcon(v.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + (s.active ? '✓' : '—') + '</td><td><button class="btn small" data-a="editSaleStation" data-id="' + s.id + '">עריכה</button></td></tr>';
+        return '<tr><td>' + shapeIcon(v.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + esc(distRule(s)) + '</td><td>' + (s.active ? '✓' : '—') + '</td><td><button class="btn small" data-a="editSaleStation" data-id="' + s.id + '">עריכה</button></td></tr>';
       }).join('') + '</tbody></table></div>');
   };
   A.editSaleStation = function (el) {
@@ -2037,6 +2051,7 @@
     formModal({ title: s.id ? 'עריכת תחנה' : 'תחנה חדשה', fields: [
       { name: 'name', label: 'שם', value: s.name, required: true }, { name: 'address', label: 'כתובת', value: s.address },
       shapeField(v.shapes, s.shape),
+      distDaysField(s), distTimeField(s),
       { name: 'notes', label: 'הערות', type: 'textarea', value: s.notes }, { name: 'active', label: 'פעילה', type: 'checkbox', value: s.id ? s.active : true }
     ] }, function (d) { d.saleId = v.sale.id; d.id = s.id; return call('admin.sales.saveStation', d).then(afterSaleSave); });
   };
