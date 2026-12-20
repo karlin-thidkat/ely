@@ -2639,13 +2639,16 @@
         return '<tr><td class="small">' + esc(p.createdAtText) + '</td>' + (withCustomer ? '<td>' + esc(p.customerName) + '</td><td class="ltr">' + esc(p.customerPhone || '') + '</td>' : '') +
           '<td>' + esc(p.typeLabel) + '</td><td>' + money(p.amount) + '</td><td>' + chip(p.statusLabel, p.status === 'SUCCESS' ? 'ok' : (p.status === 'FAILED' ? 'bad' : '')) + '</td>' +
           '<td class="small ltr">' + esc(p.transactionId || '') + ' ' + esc(p.approvalNumber || '') + '</td><td class="small">' + esc(p.responseText || '') + '</td>' +
-          '<td>' + (p.refundable ? '<button class="btn small" data-a="refund" data-id="' + p.id + '" data-amount="' + p.amount + '"' + (p.manual ? ' data-manual="1"' : '') + '>זיכוי</button>' : '') + '</td></tr>';
+          '<td>' + (p.refundable ? '<button class="btn small" data-a="refund" data-id="' + p.id + '" data-amount="' + p.amount + '"' + (p.manual ? ' data-manual="1"' : '') + (p.method && p.method !== 'NEDARIM' ? ' data-method="' + esc(p.method) + '"' : '') + '>זיכוי</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
   A.refund = function (el) {
     var id = el.getAttribute('data-id');
     var manual = el.getAttribute('data-manual') === '1';
-    formModal({ title: 'זיכוי', submit: manual ? 'רישום הזיכוי' : 'ביצוע זיכוי', note: manual
+    var outside = { CHECK: 'בצ\'ק', CASH: 'במזומן', TRANSFER: 'בהעברה בנקאית', OTHER: 'מחוץ לנדרים פלוס' }[el.getAttribute('data-method') || ''];
+    formModal({ title: 'זיכוי', submit: manual ? 'רישום הזיכוי' : 'ביצוע זיכוי', note: outside
+      ? 'תשלום זה התקבל ' + outside + ' ולא דרך נדרים פלוס – את הכסף יש להחזיר ללקוח ישירות. כאן הזיכוי רק נרשם ומתועד ביומן הפעולות.'
+      : manual
       ? 'תשלום זה התקבל בנדרים פלוס – את הזיכוי עצמו יש לבצע בממשק נדרים פלוס. כאן הזיכוי רק נרשם ומתועד ביומן הפעולות.'
       : 'הזיכוי יבוצע מול Cardcom ויתועד ביומן הפעולות.', fields: [
       { name: 'amount', label: 'סכום לזיכוי (₪)', type: 'number', step: '0.01', min: 0, value: el.getAttribute('data-amount'), required: true },
