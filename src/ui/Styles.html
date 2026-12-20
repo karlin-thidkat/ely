@@ -274,4 +274,92 @@
   /* חיפוש ברשימות */
   .lq-bar{margin:6px 0;gap:10px;align-items:center}.lq-bar input{max-width:340px}
   td.ltr{white-space:nowrap}
+  /* ============ רענון עיצוב (12/2026): אותם צבעים, מראה נקי ושטוח יותר ============ */
+  :root { --radius: 18px; --radius-sm: 12px;
+    --shadow: 0 1px 2px rgba(59,29,13,.05), 0 2px 8px rgba(59,29,13,.04);
+    --shadow-lg: 0 2px 4px rgba(59,29,13,.05), 0 12px 28px rgba(59,29,13,.09); }
+  body { background: var(--bg); }
+  .wm { display: none; }
+  h1 { font-size: 30px; letter-spacing: -.02em; }
+  h2 { letter-spacing: -.015em; }
+
+  /* כותרת: פס עליון מלא, דביק, לבן-שקוף */
+  .topbar { top: 0; margin: 0; width: 100%; border-radius: 0; padding: 10px max(16px, calc((100% - 1140px) / 2 + 20px));
+    background: rgba(255,255,255,.86); border: 0; border-bottom: 1px solid var(--line); box-shadow: none; }
+  nav button { border-radius: 10px; font-weight: 500; }
+  nav button.on { box-shadow: none; }
+  main { padding-top: 28px; }
+
+  /* משטחים */
+  .card, .page-head { border-radius: var(--radius); box-shadow: var(--shadow); }
+  .page-head { padding: 26px 28px; }
+  .note { box-shadow: none; background: var(--surface-2); }
+
+  /* כפתורים: מלבן מעוגל, צבע מלא */
+  .btn { border-radius: 12px; font-weight: 600; }
+  .btn:hover { transform: none; box-shadow: 0 2px 8px rgba(59,29,13,.10); }
+  .btn.primary { background: var(--brand-800); box-shadow: none; }
+  .btn.primary:hover { background: var(--brand-900); box-shadow: 0 4px 14px rgba(85,41,15,.22); }
+  .btn.small { border-radius: 10px; }
+
+  /* טפסים */
+  input, select, textarea { background: #fff; border-radius: 12px; border-color: rgba(74,37,18,.18); }
+  label { margin: 12px 0 6px; }
+
+  /* טאבים ותגיות */
+  .tabs, .seg { border-radius: 14px; }
+  .tabs button, .seg button { border-radius: 10px; }
+  .chip { border-radius: 8px; font-weight: 600; }
+  .mchip { border-radius: 10px; background: #fff; }
+
+  /* באנר פתיחה: בלי מרקם, פינות מתונות */
+  .hero { border-radius: 24px; box-shadow: var(--shadow-lg); }
+  .hero::after { display: none; }
+  .hero .btn.gold { border-radius: 12px; box-shadow: none; }
+
+  /* כרטיסי מוצר: אייקון קטן לצד השם, המחיר בולט */
+  .pgrid { gap: 14px; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+  .pcard { padding: 16px; gap: 0; }
+  .pcard:hover { transform: none; box-shadow: var(--shadow-lg); }
+  .pcard.sel { border-color: var(--copper); box-shadow: 0 0 0 2px rgba(184,116,60,.22); }
+  .pcard-head { display: flex; gap: 12px; align-items: center; }
+  .pcard-head .picon { width: 56px; height: 56px; flex: none; border-radius: 14px; font-size: 30px; background: var(--surface-2); border: 1px solid var(--line); }
+  .pcard-head h3 { margin: 0; font-size: 18px; line-height: 1.25; }
+  .pcard-head .price { font-size: 15px; font-weight: 700; color: var(--brand-700); margin-top: 2px; }
+  .pcard.sel .pcard-head .picon::after { content: '✓'; top: -6px; inset-inline-end: -6px; width: 22px; height: 22px; padding: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; border: 2px solid #fff; }
+  .pcard .desc { margin: 12px 0 0; line-height: 1.5; }
+  .pcard .pcard-qty { margin-top: 14px; border-radius: 14px; background: var(--surface-2); }
+  .round { width: 36px; height: 36px; }
+
+  /* שלבים */
+  .step { margin: 30px 0 14px; }
+  .step .num { border-radius: 10px; }
+
+  /* סל צף: כרטיס כהה מעוגל; בטלפון – צמוד לתחתית */
+  .cartbar { border-radius: 18px; left: 0; right: 0; margin: 0 auto; transform: none; animation: none; }
+  .cartbar .btn.primary { border-radius: 12px; }
+
+  /* טבלאות */
+  th { font-weight: 600; background: var(--surface-2); }
+  thead th:first-child { border-start-start-radius: 10px; border-end-start-radius: 10px; }
+  thead th:last-child { border-start-end-radius: 10px; border-end-end-radius: 10px; }
+  thead th { border-bottom: 0; }
+
+  /* פס התקדמות (משקלים) */
+  .prog { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
+  .prog .bar { flex: 1; height: 10px; border-radius: 99px; background: var(--sand); overflow: hidden; }
+  .prog .bar i { display: block; height: 100%; border-radius: 99px; background: var(--ok); transition: width .4s var(--ease); }
+  .prog b { white-space: nowrap; color: var(--brand-900); }
+
+  .modal-box { border-radius: 20px; }
+  .toast { border-radius: 12px; }
+
+  @media (max-width: 640px) {
+    .topbar { position: sticky; padding: 8px 12px; border-radius: 0; }
+    h1 { font-size: 26px; }
+    .page-head { padding: 20px; }
+    .cartbar { bottom: 0; width: 100%; border-radius: 18px 18px 0 0; }
+    .cartbar .in { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); padding-inline-start: 18px; }
+    .pgrid { grid-template-columns: 1fr; }
+  }
 </style>
