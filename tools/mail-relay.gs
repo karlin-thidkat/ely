@@ -23,7 +23,7 @@ function setupRelay() {
   }
   // בדיקת הרשאה לשליחת מייל (לא שולח כלום)
   var left = MailApp.getRemainingDailyQuota();
-  Logger.log('השליח מוכן. מכסה שנותרה היום: ' + left + '\nהסוד (להדביק ב-npx wrangler secret put GAS_RELAY_SECRET_2):\n' + s);
+  Logger.log('השליח מוכן. מכסה שנותרה היום: ' + left + '\nהסוד (להדביק ב-npx wrangler secret put GAS_RELAY_SECRET_<מספר החשבון: 2, 3, 4…>):\n' + s);
 }
 
 function doGet() {

@@ -1648,7 +1648,7 @@
     return call('admin.emails.list', { limit: 200 }).then(function (rows) {
       var test = appInfo().platform === 'cloudflare' ? '<form data-submit="emailTest" class="card row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">' +
         '<label style="flex:1;min-width:200px">מייל בדיקה – כתובת<input name="to" type="email" class="ltr" required></label>' +
-        '<label>דרך חשבון<select name="relay"><option value="1">Gmail 1</option><option value="2">Gmail 2</option></select></label>' +
+        '<label>דרך חשבון<select name="relay">' + ((appInfo().mailRelays && appInfo().mailRelays.length ? appInfo().mailRelays : [1, 2]).map(function (i) { return '<option value="' + i + '">Gmail ' + i + '</option>'; }).join('')) + '</select></label>' +
         '<button class="btn" type="submit">שליחת מייל בדיקה</button><div id="email-test-res" class="small" style="flex-basis:100%"></div></form>' : '';
       if (!rows.length) return test + '<div class="card muted">עדיין לא נשלחו מיילים.</div>';
       return test + '<p class="small muted">200 ההודעות האחרונות. בחלון השבת (שישי בצהריים עד שבת 22:00) הודעות ממתינות ויוצאות במוצאי שבת.</p>' +

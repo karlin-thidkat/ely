@@ -315,6 +315,15 @@ await test('two Gmail accounts: the second sends when the first reaches its dail
   const rb = db3.sql.exec('SELECT status, last_error FROM _outbox WHERE id = ?', idBad).toArray()[0];
   assert.strictEqual(rb.status, 'FAILED');
   assert.ok(/forbidden/.test(rb.last_error));
+  // חשבון שלישי: נכנס לשימוש כשמוגדרים כתובת וסוד; מייל בדיקה דרכו
+  const { googleRelays } = await import('../cf/runtime/mail.js');
+  assert.deepStrictEqual(googleRelays(Object.assign({}, env3, { GAS_RELAY_URL_3: R2 })).map((r) => r.i), [1, 2], 'no secret – not used');
+  assert.deepStrictEqual(googleRelays(Object.assign({}, env3, { GAS_RELAY_URL_3: R2, GAS_RELAY_SECRET_3: S2 })).map((r) => r.i), [1, 2, 3]);
+  c3.setEnv(Object.assign({}, env3, { GAS_RELAY_URL_3: R2, GAS_RELAY_SECRET_3: S2 }));
+  const n3 = sent2.length, id3 = ins(3);
+  await c3.flushOutbox();
+  assert.strictEqual(db3.sql.exec('SELECT status FROM _outbox WHERE id = ?', id3).toArray()[0].status, 'SENT');
+  assert.strictEqual(sent2.length, n3 + 1, 'sent through account 3');
   // חשבון 2 לא מוגדר
   c3.setEnv(Object.assign({}, env3, { GAS_RELAY_URL_2: '' }));
   const idNo = ins(2);

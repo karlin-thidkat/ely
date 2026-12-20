@@ -192,7 +192,11 @@ function resetAllData() { return resetData_(RESET_KEEP_ALL_); }
 (function () {
   var R = Api.routes;
   var bootFn = R['app.boot'].fn;
-  R['app.boot'].fn = function (ctx, p) { var r = bootFn(ctx, p); r.platform = 'cloudflare'; return r; };
+  R['app.boot'].fn = function (ctx, p) {
+    var r = bootFn(ctx, p); r.platform = 'cloudflare';
+    if (ctx && ctx.actor && ctx.actor.role === 'admin' && typeof MailApp.__relayIds === 'function') r.mailRelays = MailApp.__relayIds();
+    return r;
+  };
   R['admin.backup.export'] = { role: 'admin', lock: false, fn: function () { return Backup.exportAll(); } };
   R['admin.maintenance.reset'] = {
     role: 'admin', lock: true, fn: function (ctx, p) {

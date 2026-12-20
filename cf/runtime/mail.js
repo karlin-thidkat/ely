@@ -5,18 +5,21 @@
  *   brevo  – Brevo (BREVO_API_KEY כסוד, MAIL_FROM – כתובת שולח מאומתת)
  *   google – דרך גרסת Apps Script הקיימת (Gmail של בעל המערכת): GAS_RELAY_URL = כתובת ה-/exec,
  *            GAS_RELAY_SECRET כסוד – אותו ערך כמו MAIL_RELAY_SECRET ב-Script Properties.
- *            חשבון Gmail שני (אופציונלי): GAS_RELAY_URL_2 + GAS_RELAY_SECRET_2 – נשלח ממנו כשהראשון מגיע למכסה היומית
+ *            חשבונות Gmail נוספים (אופציונלי, עד 6): GAS_RELAY_URL_N + GAS_RELAY_SECRET_N (N = 2, 3, …) – נשלח מהם כשחשבון מגיע למכסה
  *            (MAIL_RELAY_DAILY לכל חשבון, ברירת מחדל 100). ראו tools/mail-relay.gs.
  * מפתחות ה-API נשמרים כסודות של Cloudflare (wrangler secret put) – לעולם לא בקוד.
  */
 import { createHmac } from 'node:crypto';
 
 /** חשבונות ה-Gmail המוגדרים (שליחים של Apps Script), לפי הסדר. */
+export const MAX_RELAYS = 6;
 export function googleRelays(env) {
   const out = [];
   if (env.GAS_RELAY_URL) out.push({ i: 1, url: env.GAS_RELAY_URL, secret: env.GAS_RELAY_SECRET });
-  // החשבון השני נכנס לשימוש רק כשגם הכתובת וגם הסוד מוגדרים
-  if (env.GAS_RELAY_URL_2 && env.GAS_RELAY_SECRET_2) out.push({ i: 2, url: env.GAS_RELAY_URL_2, secret: env.GAS_RELAY_SECRET_2 });
+  // חשבון נוסף נכנס לשימוש רק כשגם הכתובת וגם הסוד מוגדרים
+  for (let i = 2; i <= MAX_RELAYS; i++) {
+    if (env['GAS_RELAY_URL_' + i] && env['GAS_RELAY_SECRET_' + i]) out.push({ i, url: env['GAS_RELAY_URL_' + i], secret: env['GAS_RELAY_SECRET_' + i] });
+  }
   return out;
 }
 

@@ -10,6 +10,7 @@
  */
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
+import { googleRelays } from './mail.js';
 
 export class NeedFetch extends Error {
   constructor() { super('external call pending'); this.name = 'NeedFetch'; }
@@ -206,6 +207,11 @@ export function createHost(opts) {
       host.outboxDirty = true;
       return Number(host.sql.exec('SELECT last_insert_rowid() AS id').toArray()[0].id);
     },
+    /** (Cloudflare בלבד) מספרי חשבונות ה-Gmail המוגדרים – לבחירה במייל הבדיקה. */
+    __relayIds() {
+      const env = host.env || {};
+      return String(env.MAIL_PROVIDER || '') === 'google' ? googleRelays(env).map((r) => r.i) : [];
+    },
     /** (Cloudflare בלבד) מצב הודעה בתיבת היוצא – למייל הבדיקה. */
     __outboxStatus(id) {
       const r = host.sql.exec('SELECT status, last_error, via, attempts FROM _outbox WHERE id = ?', id).toArray()[0];
@@ -214,7 +220,7 @@ export function createHost(opts) {
     getRemainingDailyQuota() {
       // המכסה היומית: MAIL_DAILY_LIMIT, או 100 לכל חשבון Gmail מוגדר (MAIL_RELAY_DAILY)
       const env = host.env || {};
-      const relays = String(env.MAIL_PROVIDER || '') === 'google' ? (env.GAS_RELAY_URL ? 1 : 0) + (env.GAS_RELAY_URL_2 && env.GAS_RELAY_SECRET_2 ? 1 : 0) : 1;
+      const relays = String(env.MAIL_PROVIDER || '') === 'google' ? googleRelays(env).length : 1;
       const limit = Number(env.MAIL_DAILY_LIMIT) || (Number(env.MAIL_RELAY_DAILY) || 100) * Math.max(1, relays);
       const used = host.sql.exec('SELECT COUNT(*) AS n FROM _outbox WHERE created_at >= ?', dayStart()).toArray()[0].n;
       return Math.max(0, limit - Number(used));

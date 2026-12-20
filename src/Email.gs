@@ -140,13 +140,14 @@ var Email = (function () {
   }
 
   /**
-   * מייל בדיקה מהמנהל, דרך חשבון Gmail מסוים (1/2) – בגרסת Cloudflare בלבד.
+   * מייל בדיקה מהמנהל, דרך חשבון Gmail מסוים (1, 2, 3…) – בגרסת Cloudflare בלבד.
    * לא עובר בתור ההודעות; התוצאה נבדקת ב-testStatus.
    */
   function testSend(actor, to, relay) {
     to = Util.normEmail(to);
     if (!Util.isEmail(to)) throw new AppError('VALIDATION', 'כתובת דוא"ל לא תקינה');
-    relay = Number(relay) === 2 ? 2 : 1;
+    relay = Math.floor(Number(relay));
+    if (!(relay >= 1 && relay <= 6)) relay = 1;   // חשבון שלא מוגדר – נכשל מיד עם הודעה ברורה
     if (typeof MailApp.__outboxStatus !== 'function') throw new AppError('VALIDATION', 'בדיקת חשבון שליחה זמינה רק באתר ב-Cloudflare');
     var opts = {
       to: to,
