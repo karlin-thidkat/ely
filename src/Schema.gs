@@ -26,7 +26,8 @@ var SCHEMA = {
   Sales: ['id', 'name', 'status', 'openAt:n', 'closeAt:n', 'distributionAt:n', 'orderFee:n', 'priceVersion:n',
     'closedAt:n', 'closedBy', 'weightsOpenAt:n', 'weightsOpenedAt:n', 'weightsReminderAt:n', 'defaultChargeAt:n',
     'closingReminderDone:b', 'weightsReminderDone:b', 'defaultChargeDone:b',
-    'reportFileId', 'reportDirty:b', 'reportBuiltAt:n', 'copiedFromSaleId', 'notes', 'createdAt:n', 'updatedAt:n'],
+    'reportFileId', 'reportDirty:b', 'reportBuiltAt:n', 'copiedFromSaleId', 'notes', 'createdAt:n', 'updatedAt:n',
+    'supplier:j'],   // קובץ הספק (משלוחים מהחברה) לסיכום הכספי – ראו Finance.gs
   SaleCartonTypes: ['id', 'saleId', 'cartonTypeId', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
   SaleProducts: ['id', 'saleId', 'productId', 'name', 'description', 'category', 'icon', 'saleCartonTypeId', 'pricePerKg:n', 'active:b',
     'sortOrder:n', 'createdAt:n', 'updatedAt:n', 'soldBy', 'unitPrice:n', 'unitLabel', 'maxWeightFixKg:n',

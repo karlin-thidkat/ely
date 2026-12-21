@@ -152,6 +152,10 @@ var Api = (function () {
     var id = Util.str(p.customerId, 64);
     return { balance: Payments.creditBalance(id), rows: Payments.creditRows(id).map(function (r) { r.createdAtText = Time.fmt(r.createdAt); return r; }) };
   });
+  route('admin.finance.summary', 'admin', false, function (ctx, p) { return Finance.summary(Util.str(p.saleId, 64)); });
+  route('admin.finance.suggestMap', 'admin', false, function (ctx, p) { return Finance.suggestMap(p); });
+  route('admin.finance.saveSupplier', 'admin', true, function (ctx, p) { return Finance.saveSupplier(ctx.actor, p); });
+  route('admin.finance.clearSupplier', 'admin', true, function (ctx, p) { return Finance.clearSupplier(ctx.actor, p); });
   route('admin.customers.sendReset', 'admin', true, function (ctx, p) { return Auth.adminSendReset(ctx.actor, p); });
   route('admin.customers.setName', 'admin', true, function (ctx, p) { return Auth.adminSetName(ctx.actor, p); });
   route('admin.customers.setCredit', 'admin', true, function (ctx, p) { return Payments.setCredit(ctx.actor, p); });

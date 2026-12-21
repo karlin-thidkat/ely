@@ -1659,6 +1659,7 @@
     ['sessionDays', 'משך התחברות (ימים)', 'number'], ['backupKeep', 'מספר גיבויים לשמירה', 'number'],
     ['paymentLinkUrl', 'קישור לדף התשלום בנדרים פלוס (למשל https://nedar.im/…). ריק = סליקת אשראי', 'url'],
     ['prepayMax', 'גבייה כבר באישור ההזמנה, לפי המשקל המרבי (ההפרש אחרי השקילה נשמר ללקוח כזיכוי למכירה הבאה). כבוי = תשלום אחרי עדכון המשקלים', 'checkbox'],
+    ['profitPerKg', 'סיכום כספי: רווח לכל ק"ג שנמכר (₪)', 'number'], ['profitPerUnit', 'סיכום כספי: רווח לכל יחידה שנמכרה, למשל חבילת כבד (₪)', 'number'],
     ['payDeadlineHours', 'מועד אחרון לתשלום מראש – תוך כמה שעות מאישור ההזמנה (לכל המאוחר שעתיים אחרי סגירת המכירה). 0 = ללא מועד אחרון', 'number'],
     ['payReminderHoursBefore', 'תזכורת תשלום במייל – כמה שעות לפני המועד האחרון (0 = ללא)', 'number'],
     ['autoCancelUnpaid', 'ביטול אוטומטי של הזמנה שלא שולמה עד המועד (מומלץ רק כשהתשלומים מנדרים נרשמים אוטומטית). כבוי = התראה, והביטול מהרשימה «הזמנות שלא שולמו בזמן» במכירה', 'checkbox'],
@@ -1785,7 +1786,7 @@
   }
 
   // ---------------- ניהול מכירה ----------------
-  var SALE_TABS = [['details', 'פרטים'], ['products', 'מוצרים ומחירים'], ['cartons', 'קרטונים'], ['stations', 'תחנות'], ['orders', 'הזמנות'], ['payments', 'תשלומים'], ['reports', 'דוחות הכנה וחלוקה'], ['labels', 'מדבקות'], ['stock', 'מלאי ביד'], ['pos', 'קופה']];
+  var SALE_TABS = [['details', 'פרטים'], ['products', 'מוצרים ומחירים'], ['cartons', 'קרטונים'], ['stations', 'תחנות'], ['orders', 'הזמנות'], ['payments', 'תשלומים'], ['reports', 'דוחות הכנה וחלוקה'], ['labels', 'מדבקות'], ['stock', 'מלאי ביד'], ['pos', 'קופה'], ['finance', 'סיכום כספי']];
   VIEWS.adminSale = function (p) {
     return swr('asale:' + p.saleId, 'admin.sales.get', { saleId: p.saleId }, function (v) { S.ctx.v = v; S.ctx.tab = S.ctx.tab || p.tab || 'details'; renderAdminSale(); });
   };
@@ -2113,6 +2114,209 @@
 
   var SALE_TAB = {};
   SALE_TAB.pos = function () { SALE_TAB_POS(); };
+
+  // ---------------- סיכום כספי ----------------
+  /**
+   * קריאת קובץ xlsx בדפדפן (בלי ספריות): פתיחת ה-zip (DecompressionStream) וקריאת הגיליונות.
+   * מחזיר [{ name, rows: [[ערך תא...]] }]. הקובץ עצמו לא נשלח לשרת – רק שורות המוצרים שנמצאו בו.
+   */
+  function readXlsx(file) {
+    return file.arrayBuffer().then(function (buf) {
+      var dv = new DataView(buf), u8 = new Uint8Array(buf), td = new TextDecoder('utf-8');
+      var eocd = -1;
+      for (var i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) { if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; } }
+      if (eocd < 0) throw new Error('הקובץ אינו קובץ Excel (xlsx) תקין');
+      var n = dv.getUint16(eocd + 10, true), off = dv.getUint32(eocd + 16, true), entries = {};
+      for (var k = 0; k < n; k++) {
+        if (dv.getUint32(off, true) !== 0x02014b50) break;
+        var method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true);
+        var nl = dv.getUint16(off + 28, true), xl = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true), lho = dv.getUint32(off + 42, true);
+        var name = td.decode(u8.subarray(off + 46, off + 46 + nl));
+        entries[name] = { method: method, csize: csize, lho: lho };
+        off += 46 + nl + xl + cl;
+      }
+      function text(name) {
+        var e = entries[name];
+        if (!e) return Promise.resolve('');
+        var start = e.lho + 30 + dv.getUint16(e.lho + 26, true) + dv.getUint16(e.lho + 28, true);
+        var data = u8.slice(start, start + e.csize);
+        if (e.method === 0) return Promise.resolve(td.decode(data));
+        if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('הדפדפן לא תומך בפתיחת הקובץ – נסו בדפדפן Chrome או Edge מעודכן'));
+        return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+      }
+      var xml = function (t) { return new DOMParser().parseFromString(t, 'application/xml'); };
+      var tagAll = function (doc, tag) { return Array.prototype.slice.call(doc.getElementsByTagNameNS('*', tag)); };
+      return Promise.all([text('xl/sharedStrings.xml'), text('xl/workbook.xml'), text('xl/_rels/workbook.xml.rels')]).then(function (t) {
+        var ss = t[0] ? tagAll(xml(t[0]), 'si').map(function (si) { return tagAll(si, 't').map(function (x) { return x.textContent; }).join(''); }) : [];
+        var rels = {};
+        tagAll(xml(t[2]), 'Relationship').forEach(function (r) { rels[r.getAttribute('Id')] = r.getAttribute('Target'); });
+        var sheets = tagAll(xml(t[1]), 'sheet').map(function (sh) {
+          var rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+          var target = String(rels[rid] || '').replace(/^\/?xl\//, '');
+          return { name: sh.getAttribute('name'), path: 'xl/' + target };
+        });
+        return Promise.all(sheets.map(function (sh) { return text(sh.path); })).then(function (bodies) {
+          return sheets.map(function (sh, i) {
+            var rows = [];
+            tagAll(xml(bodies[i] || '<x/>'), 'row').forEach(function (r) {
+              var row = [];
+              tagAll(r, 'c').forEach(function (c) {
+                var ref = c.getAttribute('r') || '', col = 0, m = /^([A-Z]+)/.exec(ref);
+                if (m) for (var j = 0; j < m[1].length; j++) col = col * 26 + (m[1].charCodeAt(j) - 64);
+                var ty = c.getAttribute('t'), v = tagAll(c, 'v')[0], val = v ? v.textContent : '';
+                if (ty === 's') val = ss[Number(val)] || '';
+                else if (ty === 'inlineStr') val = tagAll(c, 't').map(function (x) { return x.textContent; }).join('');
+                row[(col || row.length + 1) - 1] = val;
+              });
+              rows.push(row);
+            });
+            return { name: sh.name, rows: rows };
+          });
+        });
+      });
+    });
+  }
+  /** שורות מוצרים מקובץ הספק: כל גיליון שיש בו שורת כותרת עם «מוצר» ו«משקל». שם הגיליון = התחנה. */
+  function supplierLines(sheets) {
+    var num = function (v) { var x = Number(String(v == null ? '' : v).replace(/[,₪\s]/g, '')); return String(v == null ? '' : v).trim() === '' || !isFinite(x) ? null : x; };
+    var out = [];
+    sheets.forEach(function (sh) {
+      var hi = -1, col = {};
+      sh.rows.some(function (r, i) {
+        var c = {};
+        (r || []).forEach(function (v, j) {
+          var t = String(v == null ? '' : v).trim();
+          if (/^מוצר/.test(t)) c.product = j;
+          else if (/קרטונ|ארגז/.test(t)) c.cartons = j;
+          else if (/משקל|ק"ג|ק״ג/.test(t) && !/מחיר/.test(t)) c.kg = j;
+          else if (/מחיר/.test(t)) c.price = j;
+          else if (/לתשלום|סכום|סה"כ|סה״כ/.test(t)) c.amount = j;
+        });
+        if (c.product != null && c.kg != null) { hi = i; col = c; return true; }
+        return false;
+      });
+      if (hi < 0) return;
+      sh.rows.slice(hi + 1).forEach(function (r) {
+        var name = String((r || [])[col.product] == null ? '' : r[col.product]).trim();
+        if (!name || /^סה/.test(name)) return;
+        var w = num(r[col.kg]);
+        if (!(w > 0)) return;
+        var price = col.price != null ? num(r[col.price]) : null, amount = col.amount != null ? num(r[col.amount]) : null;
+        if (amount == null && price != null) amount = r2(w * price);
+        out.push({ station: sh.name, product: name, cartons: col.cartons != null ? num(r[col.cartons]) : null, kg: w, price: price || 0, amount: amount || 0 });
+      });
+    });
+    return out;
+  }
+  SALE_TAB.finance = function () {
+    sb('<div class="loading">טוען…</div>');
+    call('admin.finance.summary', { saleId: S.ctx.v.sale.id }).then(function (d) { S.ctx.fin = d; sb(financeHtml(d)); }).catch(fail);
+  };
+  A.finUpload = function () { var i = $('fin-file'); if (i) { i.value = ''; i.click(); } };
+  CH.finFile = function (el) {
+    var file = el.files && el.files[0];
+    if (!file) return;
+    toast('קורא את הקובץ…');
+    readXlsx(file).then(function (sheets) {
+      var lines = supplierLines(sheets);
+      if (!lines.length) throw new Error('לא נמצאו בקובץ טבלאות מוצרים (שורת כותרת עם «מוצר» ו«משקל»)');
+      var names = [];
+      lines.forEach(function (l) { if (names.indexOf(l.product) < 0) names.push(l.product); });
+      return call('admin.finance.suggestMap', { saleId: S.ctx.v.sale.id, names: names }).then(function (sug) { finPreview(file.name, lines, names, sug); });
+    }).catch(fail);
+  };
+  function finPreview(fileName, lines, names, sug) {
+    var agg = {}, stations = {}, T = { kg: 0, amount: 0, cartons: 0 };
+    lines.forEach(function (l) {
+      var a = agg[l.product] = agg[l.product] || { kg: 0, amount: 0, cartons: 0 };
+      a.kg += l.kg; a.amount += l.amount; a.cartons += l.cartons || 0;
+      stations[l.station] = 1; T.kg += l.kg; T.amount += l.amount; T.cartons += l.cartons || 0;
+    });
+    var prevMap = (S.ctx.fin && S.ctx.fin.supplierMap) || {};
+    var opts = function (nm) {
+      var cur = Object.prototype.hasOwnProperty.call(prevMap, nm) ? prevMap[nm] : sug.map[nm];
+      return '<option value="">— לא נמכר באתר —</option>' + sug.products.map(function (p) {
+        return '<option value="' + esc(p.id) + '"' + (p.id === cur ? ' selected' : '') + '>' + esc(p.name) + (p.unit ? ' (יחידות)' : '') + '</option>';
+      }).join('');
+    };
+    openModal('<h2>קובץ החברה – ' + esc(fileName) + '</h2>' +
+      '<p><b>' + Object.keys(stations).length + '</b> תחנות · <b>' + T.cartons + '</b> קרטונים · <b>' + kg(r2(T.kg)) + '</b> · לתשלום לחברה <b>' + money(r2(T.amount)) + '</b></p>' +
+      '<p class="small">לכל מוצר בקובץ בחרו את המוצר המתאים באתר (מה שזוהה אוטומטית כבר מסומן). מוצר שלא נמכר באתר – יוצג בנפרד. <b>השמירה לא משנה הזמנות או תשלומים.</b></p>' +
+      '<div class="table-wrap" style="max-height:340px;overflow:auto"><table><thead><tr><th>בקובץ</th><th>קרטונים</th><th>ק"ג</th><th>לתשלום</th><th>המוצר באתר</th></tr></thead><tbody>' +
+      names.map(function (nm, i) {
+        var a = agg[nm];
+        return '<tr><td>' + esc(nm) + '</td><td>' + (a.cartons || '') + '</td><td>' + kg(r2(a.kg)) + '</td><td>' + money(r2(a.amount)) + '</td>' +
+          '<td><select class="fin-map" data-i="' + i + '">' + opts(nm) + '</select></td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<div class="row" style="margin-top:14px"><button class="btn primary" type="button" id="fin-save">שמירה</button><button class="btn" type="button" id="fin-cancel">ביטול</button></div>');
+    $('fin-cancel').onclick = closeModal;
+    $('fin-save').onclick = function () {
+      var map = {};
+      Array.prototype.forEach.call(document.querySelectorAll('#modal-box .fin-map'), function (sel) { map[names[Number(sel.getAttribute('data-i'))]] = sel.value; });
+      busy($('fin-save'), call('admin.finance.saveSupplier', { saleId: S.ctx.v.sale.id, fileName: fileName, lines: lines, map: map })).then(function (d) {
+        closeModal(); toast('קובץ החברה נשמר'); S.ctx.fin = d; sb(financeHtml(d));
+      });
+    };
+  }
+  A.finClear = function (el) {
+    confirmDialog('הסרת קובץ החברה', '<p>הנתונים מהקובץ יוסרו מהסיכום. אפשר להעלות אותו שוב בכל עת.</p>', 'הסרה').then(function (yes) {
+      if (!yes) return;
+      busy(el, call('admin.finance.clearSupplier', { saleId: S.ctx.v.sale.id })).then(function (d) { S.ctx.fin = d; sb(financeHtml(d)); toast('הוסר'); });
+    });
+  };
+  function financeHtml(d) {
+    var t = d.totals, sup = d.supplier;
+    var big = function (label, val, note, color) {
+      return '<div class="card" style="flex:1;min-width:180px;margin:0"><div class="small muted">' + label + '</div><div style="font-size:1.6em;font-weight:800' + (color ? ';color:' + color : '') + '">' + val + '</div>' +
+        (note ? '<div class="small muted">' + note + '</div>' : '') + '</div>';
+    };
+    var html = '<div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap;margin-bottom:14px">' +
+      big('הרווח שלך (לפי הכלל)', money(t.profit), '₪' + d.settings.profitPerKg + ' לק"ג · ₪' + d.settings.profitPerUnit + ' ליחידה') +
+      big('נגבה', money(d.collectedTotal), d.collected.map(function (c) { return esc(c.label) + ': ' + money(c.amount); }).join(' · ')) +
+      big('חייבים לך', money(d.owedTotal), d.owed.length + ' הזמנות', d.owedTotal ? '#b45309' : '') +
+      big('את חייבת (זיכויים פתוחים)', money(d.iOweTotal), d.credits.length + ' לקוחות', d.iOweTotal ? '#b91c1c' : '') + '</div>';
+    if (t.kgAtMax) html += '<p class="note small">⚠ ' + kg(t.kgAtMax) + ' מתוך המשקל עדיין לפי המשקל המרבי (לא הוזן משקל בפועל). הרווח יתעדכן אחרי הזנת המשקלים.</p>';
+    // מוצרים
+    html += '<div class="card"><h2 style="margin-top:0">מה נמכר ומה הגיע מהחברה</h2><div class="table-wrap"><table><thead><tr><th>מוצר</th><th>נמכר</th><th>מהחברה</th><th>הפרש (נשאר/חסר)</th><th>הכנסה מהלקוחות</th><th>עלות מהחברה</th><th>רווח (לפי הכלל)</th></tr></thead><tbody>' +
+      d.products.map(function (p) {
+        var sold = p.unit ? p.unitsSold + ' ' + esc(p.unitLabel || 'יח׳') : kg(p.kgSold) + (p.cartons ? ' <span class="small muted">(' + p.cartons + ' קרטונים' + (p.posKg ? ', מזה קופה ' + kg(p.posKg) : '') + ')</span>' : '');
+        if (p.unit && p.posUnits) sold += ' <span class="small muted">(מזה קופה ' + p.posUnits + ')</span>';
+        var fromSup = p.supplier.kg ? kg(p.supplier.kg) + (p.supplier.cartons ? ' <span class="small muted">(' + p.supplier.cartons + ' קרטונים)</span>' : '') : '<span class="muted">—</span>';
+        var diff = p.diffKg == null ? '<span class="muted">—</span>' : (p.diffKg > 0.0005 ? '<span style="color:#b45309">נשאר ' + kg(p.diffKg) + '</span>' : p.diffKg < -0.0005 ? '<span style="color:#b91c1c">חסר ' + kg(-p.diffKg) + '</span>' : '✓');
+        return '<tr><td>' + esc(p.name) + (p.supplier.names.length && p.supplier.names.join() !== p.name ? '<div class="small muted">בקובץ: ' + esc(p.supplier.names.join(', ')) + '</div>' : '') + '</td>' +
+          '<td>' + sold + (p.kgAtMax ? '<div class="small" style="color:#b45309">' + kg(p.kgAtMax) + ' לפי משקל מרבי</div>' : '') + '</td><td>' + fromSup + '</td><td>' + diff + '</td>' +
+          '<td>' + money(p.revenue) + '</td><td>' + (p.supplier.amount ? money(p.supplier.amount) : '<span class="muted">—</span>') + '</td><td><b>' + money(p.profit) + '</b></td></tr>';
+      }).join('') +
+      '<tr class="tot"><td><b>סה"כ</b></td><td><b>' + kg(t.kg) + (t.units ? ' + ' + t.units + ' יח׳' : '') + '</b></td><td><b>' + (sup ? kg(t.supplierKg) : '—') + '</b></td><td></td>' +
+      '<td><b>' + money(t.revenue) + '</b></td><td><b>' + (sup ? money(t.supplierAmount) : '—') + '</b></td><td><b>' + money(t.profit) + '</b></td></tr></tbody></table></div>' +
+      (sup ? '<p class="small">הכנסה מהלקוחות פחות העלות מהחברה (למוצרים שהותאמו): <b>' + money(r2(t.revenue - t.supplierAmount)) + '</b>. העלות הכוללת לפי הקובץ: <b>' + money(sup.amount) + '</b>.</p>' : '') +
+      (d.posOther.amount ? '<p class="small muted">בקופה נמכרו גם מוצרים שאינם במכירה: ' + money(d.posOther.amount) + '.</p>' : '') + '</div>';
+    // קובץ החברה
+    html += '<div class="card"><h2 style="margin-top:0">קובץ החברה</h2><input type="file" id="fin-file" accept=".xlsx" data-ch="finFile" style="display:none">' +
+      (sup ? '<p><b>' + esc(sup.fileName || 'קובץ') + '</b> · הועלה ' + esc(sup.uploadedAtText) + ' · ' + kg(sup.kg) + ' · ' + sup.cartons + ' קרטונים' + (sup.cartonsMissing ? ' (+' + sup.cartonsMissing + ' שורות בלי מספר קרטונים)' : '') + ' · לתשלום לחברה <b>' + money(sup.amount) + '</b></p>' +
+        '<div class="table-wrap"><table><thead><tr><th>תחנה (גיליון)</th><th>קרטונים</th><th>ק"ג</th><th>לתשלום</th></tr></thead><tbody>' +
+        sup.stations.map(function (s) { return '<tr><td>' + esc(s.name) + '</td><td>' + (s.cartons || '') + '</td><td>' + kg(s.kg) + '</td><td>' + money(s.amount) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        (sup.unmatched.length ? '<p class="note small"><b>מוצרים מהקובץ שלא הותאמו למוצר באתר</b> (לא נכנסים להשוואה): ' + sup.unmatched.map(function (u) { return esc(u.name) + ' – ' + kg(u.kg) + ', ' + money(u.amount); }).join(' · ') + '. להתאמה – העלו את הקובץ שוב.</p>' : '') +
+        '<div class="row"><button class="btn" data-a="finUpload">העלאת קובץ מעודכן…</button><button class="btn" data-a="finClear">הסרת הקובץ</button></div>'
+        : '<p class="small">העלו את קובץ האקסל שקיבלתם מהחברה (מה הגיע לכל תחנה, כמה ק"ג ובכמה). הקובץ נקרא בדפדפן, ונשמרות רק שורות המוצרים.</p><button class="btn primary" data-a="finUpload">העלאת קובץ החברה…</button>') + '</div>';
+    // נגבה
+    html += '<div class="card"><h2 style="margin-top:0">כמה נגבה</h2><div class="table-wrap"><table><tbody>' +
+      d.collected.map(function (c) { return '<tr><td>' + esc(c.label) + '</td><td><b>' + money(c.amount) + '</b></td></tr>'; }).join('') +
+      '<tr class="tot"><td><b>סה"כ נגבה</b></td><td><b>' + money(d.collectedTotal) + '</b></td></tr></tbody></table></div>' +
+      '<p class="small muted">' + (d.posPaid ? 'כולל קופה: ' + money(d.posPaid) + '. ' : '') + (d.creditUsed ? 'בנוסף קוזז מזיכויים ממכירות קודמות: ' + money(d.creditUsed) + '. ' : '') +
+      (d.debtCarried ? 'כולל חובות ממכירות קודמות שנוספו להזמנות: ' + money(d.debtCarried) + '.' : '') + '</p></div>';
+    // חייבים לך
+    html += '<div class="card"><h2 style="margin-top:0">חייבים לך – ' + money(d.owedTotal) + '</h2>' + (d.owed.length ? '<div class="table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>שלב</th><th>לתשלום</th></tr></thead><tbody>' +
+      d.owed.map(function (r) { return '<tr><td><a href="#" ' + navAttr('adminOrder', { orderId: r.orderId }) + '>' + esc(r.customerName) + '</a></td><td class="ltr">' + esc(r.phone || '') + '</td><td>' + esc(r.stageLabel) + '</td><td><b>' + money(r.due) + '</b></td></tr>'; }).join('') +
+      '</tbody></table></div>' : '<p class="muted">אין חובות פתוחים במכירה הזו.</p>') + '</div>';
+    // את חייבת
+    html += '<div class="card"><h2 style="margin-top:0">את חייבת – ' + money(d.iOweTotal) + '</h2><p class="small muted">זיכויים שנוצרו במכירה הזו ועוד לא נוצלו: לקוח ששילם יותר מהסכום הסופי (למשל לפי משקל מרבי, או חיוב כפול), או הזמנה ששולמה ובוטלה. הזיכוי יקוזז אוטומטית בהזמנה הבאה, או שתחזירי בנדרים.</p>' +
+      (d.credits.length ? '<div class="table-wrap lst"><table><thead><tr><th>לקוח</th><th>זיכוי מהמכירה הזו</th><th>יתרת זיכוי היום</th></tr></thead><tbody>' +
+        d.credits.map(function (c) { return '<tr><td>' + esc(c.customerName) + '</td><td>' + money(c.fromSale) + '</td><td><b>' + money(c.balance) + '</b></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="muted">אין זיכויים פתוחים מהמכירה הזו.</p>') +
+      (d.dups.length ? '<div class="note bad small"><b>' + d.dups.length + ' הזמנות שהתשלום בהן נרשם פעמיים</b> – הזיכוי שלהן כנראה לא אמיתי (הלקוח שילם פעם אחת): ' +
+        d.dups.map(function (x) { return '<a href="#" ' + navAttr('adminOrder', { orderId: x.orderId }) + '>' + esc(x.customerName) + '</a> (' + money(x.extra) + ')'; }).join(' · ') + '. לבדיקה ותיקון – «ביטול תשלומים כפולים מייבוא» בראש הדף.</div>' : '') + '</div>';
+    return html;
+  }
   /** מלאי ביד: כמה נשאר מכל מוצר (ק"ג / יחידות). יורד כשמוסיפים להזמנה שנסגרה או בקופה. */
   SALE_TAB.stock = function () {
     sb('<div class="loading">טוען…</div>');

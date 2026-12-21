@@ -118,6 +118,36 @@ test('weights: only the cartons need a weight; units are fixed and cannot be wei
   assert.ok(rc[0].html.indexOf('× 4') >= 0, 'units grouped into one line in the receipt');
 });
 
+test('finance summary: kg and units sold, profit by the rule (₪1/kg, ₪3/unit), supplier file compared; read-only', () => {
+  fails('admin.finance.summary', { saleId }, c1, 'FORBIDDEN');
+  let f = ok('admin.finance.summary', { saleId }, admin);
+  const ch = f.products.find((p) => p.id === chicken), lv = f.products.find((p) => p.id === liver);
+  assert.strictEqual(ch.kgSold, 9.5);
+  assert.strictEqual(lv.unitsSold, 4);
+  assert.strictEqual(f.totals.profit, 9.5 * 1 + 4 * 3);
+  assert.strictEqual(ch.revenue, 380);
+  assert.strictEqual(lv.revenue, 50);
+  assert.strictEqual(f.supplier, null);
+  const sug = ok('admin.finance.suggestMap', { saleId, names: ['עוף שלם', 'כבד טרי', 'פרגיות'] }, admin);
+  assert.strictEqual(sug.map['עוף שלם'], chicken, 'same name matched');
+  assert.strictEqual(sug.map['פרגיות'], '', 'no product – not matched');
+  const before = J(g.Db.all('Orders'));
+  f = ok('admin.finance.saveSupplier', { saleId, fileName: 'supplier.xlsx', map: { 'עוף שלם': chicken, 'כבד טרי': liver, 'פרגיות': '' }, lines: [
+    { station: '6104', product: 'עוף שלם', cartons: 1, kg: 10.2, price: 26, amount: 265.2 },
+    { station: '6104', product: 'כבד טרי', cartons: 1, kg: 1, price: 57, amount: 57 },
+    { station: '6000', product: 'פרגיות', cartons: '', kg: 2, price: 81, amount: 162 }] }, admin);
+  assert.strictEqual(f.supplier.kg, 13.2);
+  assert.strictEqual(f.supplier.amount, 484.2);
+  assert.strictEqual(f.supplier.cartonsMissing, 1);
+  assert.strictEqual(f.products.find((p) => p.id === chicken).diffKg, 0.7, 'received 10.2, sold 9.5');
+  assert.strictEqual(f.products.find((p) => p.id === liver).supplier.amount, 57);
+  assert.deepStrictEqual(f.supplier.unmatched.map((x) => x.name), ['פרגיות']);
+  assert.deepStrictEqual(J(g.Db.all('Orders')), before, 'orders untouched');
+  ok('admin.settings.save', { settings: { profitPerKg: 1.5, profitPerUnit: 2 } }, admin);
+  assert.strictEqual(ok('admin.finance.summary', { saleId }, admin).totals.profit, 9.5 * 1.5 + 4 * 2);
+  assert.strictEqual(ok('admin.finance.clearSupplier', { saleId }, admin).supplier, null);
+});
+
 test('changing the unit price bumps the price version; switching kg↔unit after opening is blocked', () => {
   const s2 = ok('admin.sales.create', { name: 'מכירה שנייה', openAt: '2026-12-20T08:00', closeAt: '2026-12-23T20:00', distributionAt: '2026-12-25T10:00' }, admin).id;
   const v = ok('admin.sales.get', { saleId: s2 }, admin);
