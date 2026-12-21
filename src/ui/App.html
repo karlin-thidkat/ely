@@ -1349,14 +1349,36 @@
           '<td class="small">' + (r.remindedAtText ? esc(r.remindedAtText) : '<span class="muted">—</span>') + '</td>' +
           '<td class="ltr">' + (r.payUrl ? '<a href="' + esc(r.payUrl) + '" target="_blank" rel="noopener">קישור</a> · ' +
             waBtn(r.phone, payWaText(r.customerName, r.due, r.orderRef, r.saleName, r.payUrl), 'וואטסאפ', 'wa') : '') + '</td></tr>';
-      }).join('') + '</tbody></table></div>' : '<p class="muted">אין הזמנות עם יתרה במכירה זו.</p>';
+      }).join('') + '<tr class="tot"><td></td><td colspan="6"><b>סה"כ' + (S.ctx.debtSale ? ' במכירה זו' : '') + ' (' + rows.length + ' הזמנות)</b></td><td><b>' + money(sum) + '</b></td><td colspan="2"></td></tr>' +
+      '</tbody></table></div>' : '<p class="muted">אין הזמנות עם יתרה במכירה זו.</p>';
     if (d.balances.length) {
       html += '<h2>חוב בחשבון (לא משויך להזמנה)</h2><p class="small muted">למשל אחרי ביטול הזמנה שהחוב נוסף אליה. החוב יתווסף אוטומטית לתשלום בהזמנה הבאה של הלקוח.</p>' +
         '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>דוא"ל</th><th>חוב</th></tr></thead><tbody>' +
         d.balances.map(function (b) { return '<tr><td>' + esc(b.customerName) + '</td><td class="ltr">' + esc(b.phone) + '</td><td class="ltr">' + esc(b.email) + '</td><td><b>' + money(b.amount) + '</b></td></tr>'; }).join('') +
         '</tbody></table></div>';
     }
+    html += debtsSummary(rows, S.ctx.debtSale ? [] : d.balances);
     return html;
+  }
+  /** סיכום בתחתית מסך החובות: כמה כסף חייבים, לפי שלב (ובסינון מכירה – רק שלה). */
+  function debtsSummary(rows, balances) {
+    var r2s = function (a) { return Math.round(a * 100) / 100; };
+    var by = { AFTER: 0, BEFORE: 0, CHECK: 0 }, n = { AFTER: 0, BEFORE: 0, CHECK: 0 }, custs = {};
+    rows.forEach(function (r) { by[r.stage] = (by[r.stage] || 0) + r.due; n[r.stage] = (n[r.stage] || 0) + 1; custs[r.customerId] = 1; });
+    var bal = r2s(balances.reduce(function (a, b) { return a + b.amount; }, 0));
+    balances.forEach(function (b) { custs[b.customerId] = 1; });
+    var total = r2s(by.AFTER + by.BEFORE + by.CHECK + bal);
+    var line = function (label, cnt, amt, note) {
+      return '<tr><td>' + label + (note ? '<div class="small muted">' + note + '</div>' : '') + '</td><td>' + cnt + '</td><td><b>' + money(r2s(amt)) + '</b></td></tr>';
+    };
+    return '<div class="card" style="margin-top:16px"><h2 style="margin-top:0">סיכום – כמה חייבים לך' + (S.ctx.debtSale ? ' במכירה זו' : '') + '</h2>' +
+      '<div class="table-wrap"><table><thead><tr><th></th><th>כמה</th><th>סכום</th></tr></thead><tbody>' +
+      line('אחרי שקילה', n.AFTER + ' הזמנות', by.AFTER, 'הסכום הסופי ידוע – חוב בפועל') +
+      line('לפני שקילה – תשלום מראש', n.BEFORE + ' הזמנות', by.BEFORE, 'לפי המשקל המרבי; הסכום הסופי ייקבע בשקילה') +
+      (n.CHECK ? line('בבדיקת התשלום מראש', n.CHECK + ' הזמנות', by.CHECK, 'לבדוק בנדרים פלוס – ייתכן ששולם') : '') +
+      (balances.length ? line('חוב בחשבון (בלי הזמנה)', balances.length + ' לקוחות', bal, 'יתווסף לתשלום בהזמנה הבאה') : '') +
+      '<tr class="tot"><td><b>סה"כ חייבים לך</b></td><td><b>' + Object.keys(custs).length + ' לקוחות</b></td><td><b>' + money(total) + '</b></td></tr>' +
+      '</tbody></table></div></div>';
   }
   CH.debtSale = function (el) { S.ctx.debtSale = el.value; $('debts').innerHTML = debtsHtml(); };
   CH.debtAll = function (el) {
