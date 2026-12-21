@@ -2402,6 +2402,12 @@
   };
   function renderOrdersList(filter) {
     var list = S.ctx.orders.filter(function (o) { return !filter || (filter === 'MISSING_WEIGHTS' ? o.missingWeights > 0 : (o.status === filter || o.paymentStatus === filter || o.weightsStatus === filter)); });
+    // מאושרות קודם, אחריהן טיוטות ובסוף מבוטלות; בתוך כל קבוצה – לפי השם (כך גם בקובץ ה-PDF)
+    var RANK = { CONFIRMED: 0, DRAFT: 1, CANCELLED: 2 };
+    list = list.slice().sort(function (a, b) {
+      var ra = a.status in RANK ? RANK[a.status] : 3, rb = b.status in RANK ? RANK[b.status] : 3;
+      return ra - rb || String(a.customerName).localeCompare(String(b.customerName), 'he');
+    });
     sb('<div class="row"><label style="margin:0">סינון:</label><select data-ch="orderFilter" style="max-width:260px">' +
       [['', 'הכל'], ['CONFIRMED', 'מאושרות'], ['DRAFT', 'טיוטות'], ['CANCELLED', 'בוטלו'], ['OPEN', 'ממתינות למשקלים'], ['AWAITING_PAYMENT', 'ממתינות לתשלום'], ['PAYMENT_CHECK', 'בדיקת תשלום מראש'], ['MISSING_WEIGHTS', 'חסר משקל – נדרשת עזרה'], ['CHARGE_FAILED', 'חיוב נכשל']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === filter ? ' selected' : '') + '>' + o[1] + '</option>';
