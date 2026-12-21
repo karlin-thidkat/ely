@@ -804,11 +804,14 @@
     var desc = unit
       ? (p.unitLabel ? esc(p.unitLabel) + ' · ' : '') + 'נמכר ביחידות, מחיר קבוע – ללא שקילה'
       : esc(p.cartonTypeName || 'קרטון') + ' עד ' + kg(p.maxWeightKg) + ' · עד <b>' + money(r2(p.maxWeightKg * p.pricePerKg)) + '</b> לקרטון';
+    var o = S.ctx.d.order, cq = null;
+    if (o && o.status === 'CONFIRMED') { cq = 0; (o.confirmedItems || []).forEach(function (i) { if (i.saleProductId === p.id) cq = i.qty; }); }
+    var conf = cq != null && cq !== q ? '<br><span style="color:var(--bad)">בהזמנה המאושרת: <b>' + cq + '</b> ' + (unit ? 'יח׳' : 'קרטון') + ' – השינוי ייכנס לתוקף רק אחרי «אישור שינויים»</span>' : '';
     return '<div class="pcard' + (q ? ' sel' : '') + (!p.active ? ' off' : '') + '">' +
       '<div class="pcard-head"><span class="picon" aria-hidden="true">' + esc(p.icon || '🍗') + '</span>' +
       '<div><h3>' + esc(p.name) + '</h3><div class="price">' + priceText(p) + '</div></div></div>' +
       '<div class="desc">' + desc + (p.description ? '<br>' + esc(p.description) : '') +
-      (!p.active ? '<br><span style="color:var(--bad)">לא זמין להזמנה חדשה</span>' : '') + '</div>' +
+      (!p.active ? '<br><span style="color:var(--bad)">לא זמין להזמנה חדשה</span>' : '') + conf + '</div>' +
       '<div class="pcard-qty"><button class="round plus" data-a="qty" data-id="' + p.id + '" data-d="1" aria-label="הוספת ' + what + ' ' + esc(p.name) + '"' + (!p.active || q >= max ? ' disabled' : '') + '>+</button>' +
       '<span class="qty"><input type="number" min="0" max="' + max + '" value="' + q + '" data-ch="qty" data-id="' + p.id + '" aria-label="כמות ' + (unit ? 'יחידות' : 'קרטונים') + ' ' + esc(p.name) + '"> ' + (unit ? 'יח׳' : 'קרטון') + '</span>' +
       '<button class="round minus" data-a="qty" data-id="' + p.id + '" data-d="-1" aria-label="הפחתת ' + what + ' ' + esc(p.name) + '"' + (q > minQty(p.id) ? '' : ' disabled') + '>−</button></div></div>';

@@ -109,6 +109,16 @@ test('re-ordering after a cancellation starts a new deadline', () => {
   assert.ok(row && !row.overdue, 'fresh deadline');
 });
 
+test('admin edit wins: unconfirmed customer changes are cleared, the page shows what the email says', () => {
+  ok('shop.saveDraft', { saleId: sale, items: items(p1, 3), stationId: st1 }, tok[C[0]]);
+  assert.ok(ok('shop.sale', { saleId: sale }, tok[C[0]]).order.hasPendingChanges, 'draft before the admin edit');
+  ok('admin.orders.update', { orderId: oid[C[0]], items: items(p1, 2) }, admin);
+  const v = ok('shop.sale', { saleId: sale }, tok[C[0]]).order;
+  assert.strictEqual(v.hasPendingChanges, false, 'draft cleared');
+  assert.deepStrictEqual(v.items.map((i) => i.qty), [2], 'customer sees the admin quantity');
+  ok('admin.orders.update', { orderId: oid[C[0]], items: items(p1, 1) }, admin);
+});
+
 test('auto-cancel on: the overdue order is cancelled by the scheduler', () => {
   ok('admin.settings.save', { settings: { autoCancelUnpaid: true } }, admin);
   setNow(at(2026, 12, 8, 12, 0)); tick();

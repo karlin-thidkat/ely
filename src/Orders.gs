@@ -422,6 +422,8 @@ var Orders = (function () {
     } else {
       validateItems(sale, items, order.items, cat, true);
       applyChangeWithHold(order, sale, items, stationId, actor, { allowRedirect: false, cat: cat });
+      // עריכת מנהל גוברת: שינויים שהלקוח לא אישר נמחקים, כדי שהלקוח יראה בדיוק את מה שבמייל ולא יחזיר את הישן באישור
+      Db.update('Orders', order.id, { draftItems: null, draftStationId: '' });
     }
     Audit.log(actor, 'ADMIN_ORDER_EDIT', 'Order', order.id, { saleId: sale.id, before: { items: order.items, stationId: order.stationId }, after: { items: items, stationId: stationId } }, null, sale.id);
     return adminView(order.id);
