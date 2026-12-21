@@ -216,6 +216,26 @@ export function createHost(opts) {
       const env = host.env || {};
       return String(env.MAIL_PROVIDER || '') === 'google' ? googleRelays(env).map((r) => r.i) : [];
     },
+    /** (Cloudflare בלבד) סיכום לכל חשבון Gmail: כמה נשלח ב-24 השעות האחרונות, האם מושהה בגלל מכסה, ומה ממתין בתור. */
+    __relayStats() {
+      const env = host.env || {};
+      const now = Date.now(), since = now - 86400000, PAUSE = 3600000;
+      const ids = String(env.MAIL_PROVIDER || '') === 'google' ? googleRelays(env).map((r) => r.i) : [];
+      const sent = {}, failed = {};
+      host.sql.exec("SELECT IFNULL(via, 1) AS v, COUNT(*) AS n, MIN(sent_at) AS first FROM _outbox WHERE status = 'SENT' AND sent_at >= ? GROUP BY IFNULL(via, 1)", since).toArray()
+        .forEach((x) => { sent[Number(x.v)] = { n: Number(x.n), first: Number(x.first) }; });
+      host.sql.exec("SELECT IFNULL(via, 0) AS v, COUNT(*) AS n FROM _outbox WHERE status = 'FAILED' AND created_at >= ? GROUP BY IFNULL(via, 0)", since).toArray()
+        .forEach((x) => { failed[Number(x.v)] = Number(x.n); });
+      const props = {};
+      host.sql.exec("SELECT k, v FROM _props WHERE k LIKE 'relayfull:%'").toArray().forEach((x) => { props[x.k] = Number(x.v); });
+      const relays = ids.map((i) => {
+        const s = sent[i] || { n: 0, first: 0 };
+        const t = props['relayfull:' + i] || 0;
+        return { i, sent24: s.n, freesAt: s.n ? s.first + 86400000 : 0, quotaAt: t + PAUSE > now ? t : 0, pausedUntil: t + PAUSE > now ? t + PAUSE : 0, failedTests: failed[i] || 0 };
+      });
+      const p = host.sql.exec("SELECT COUNT(*) AS n, MIN(next_at) AS t FROM _outbox WHERE status = 'PENDING'").toArray()[0];
+      return { relays, pending: Number(p.n || 0), nextAt: p.t != null ? Number(p.t) : 0 };
+    },
     /** (Cloudflare בלבד) מצב הודעה בתיבת היוצא – למייל הבדיקה. */
     __outboxStatus(id) {
       const r = host.sql.exec('SELECT status, last_error, via, attempts FROM _outbox WHERE id = ?', id).toArray()[0];

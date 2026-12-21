@@ -1645,13 +1645,24 @@
   A.backupNow = function (el) { busy(el, call('admin.backup.now')).then(function (r) { toast('נוצר גיבוי: ' + r.name); }); };
 
   ADMIN.emails = function () {
-    return call('admin.emails.list', { limit: 200 }).then(function (rows) {
-      var test = appInfo().platform === 'cloudflare' ? '<form data-submit="emailTest" class="card row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">' +
+    var cf = appInfo().platform === 'cloudflare';
+    return Promise.all([call('admin.emails.list', { limit: 200 }), cf ? call('admin.emails.relayStats') : null]).then(function (res) {
+      var rows = res[0], st = res[1];
+      var summary = st && st.relays.length ? '<div class="card"><h3 style="margin-top:0">שליחה לפי חשבון Gmail</h3>' +
+        '<p class="small muted">Google מאפשרת בערך 100 מיילים ב-24 שעות לכל חשבון. המכסה מתפנה בהדרגה: כל מייל «חוזר» 24 שעות אחרי שנשלח.</p>' +
+        '<div class="table-wrap"><table><thead><tr><th>חשבון</th><th>נשלחו ב-24 השעות האחרונות</th><th>מצב</th><th>מתי מתפנה מקום</th></tr></thead><tbody>' +
+        st.relays.map(function (r) {
+          var state = r.pausedUntil ? chip('הגיע למכסה', 'warn') + '<div class="small muted">ניסיון הבא: ' + esc(r.pausedUntilText) + '</div>' : chip('פעיל', 'ok');
+          return '<tr><td>Gmail ' + r.i + '</td><td><b>' + r.sent24 + '</b> <span class="muted small">מתוך ~100</span></td><td>' + state + '</td>' +
+            '<td class="small">' + (r.sent24 ? esc(r.freesAtText) : '—') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<p class="small" style="margin-bottom:0">ממתינים בתור: <b>' + st.pending + '</b>' + (st.pending && st.nextAtText ? ' · הניסיון הבא: ' + esc(st.nextAtText) : '') + '</p></div>' : '';
+      var test = cf ? '<form data-submit="emailTest" class="card row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">' +
         '<label style="flex:1;min-width:200px">מייל בדיקה – כתובת<input name="to" type="email" class="ltr" required></label>' +
         '<label>דרך חשבון<select name="relay">' + ((appInfo().mailRelays && appInfo().mailRelays.length ? appInfo().mailRelays : [1, 2]).map(function (i) { return '<option value="' + i + '">Gmail ' + i + '</option>'; }).join('')) + '</select></label>' +
         '<button class="btn" type="submit">שליחת מייל בדיקה</button><div id="email-test-res" class="small" style="flex-basis:100%"></div></form>' : '';
-      if (!rows.length) return test + '<div class="card muted">עדיין לא נשלחו מיילים.</div>';
-      return test + '<p class="small muted">200 ההודעות האחרונות. בחלון השבת (שישי בצהריים עד שבת 22:00) הודעות ממתינות ויוצאות במוצאי שבת.</p>' +
+      if (!rows.length) return summary + test + '<div class="card muted">עדיין לא נשלחו מיילים.</div>';
+      return summary + test + '<p class="small muted">200 ההודעות האחרונות. בחלון השבת (שישי בצהריים עד שבת 22:00) הודעות ממתינות ויוצאות במוצאי שבת.</p>' +
         '<div class="card table-wrap lst"><table><thead><tr><th>נוצרה</th><th>סוג</th><th>נמען</th><th>נושא</th><th>סטטוס</th><th>נשלחה</th></tr></thead><tbody>' +
         rows.map(function (r) {
           var kind = r.status === 'SENT' ? 'ok' : (r.status === 'FAILED' ? 'bad' : 'warn');

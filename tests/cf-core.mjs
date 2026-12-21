@@ -338,6 +338,12 @@ await test('two Gmail accounts: the second sends when the first reaches its dail
   const alerts = db3.sql.exec('SELECT data FROM "t_Alerts"').toArray().map((x) => JSON.parse(x.data)).filter((x) => x.kind === 'EMAIL_RELAY_ERROR');
   assert.strictEqual(alerts.length, 1, 'one alert for the broken account');
   assert.ok(/Gmail 3/.test(alerts[0].message) && /GAS_RELAY_SECRET_3/.test(alerts[0].message), alerts[0].message);
+  // סיכום לפי חשבון במסך המיילים
+  const stats = await c3.run((app) => app.Email.relayStats());
+  assert.deepStrictEqual(stats.relays.map((r) => r.i), [1, 2, 3]);
+  assert.ok(stats.relays.every((r) => typeof r.sent24 === 'number'));
+  assert.strictEqual(stats.relays.reduce((t, r) => t + r.sent24, 0), Number(db3.sql.exec("SELECT COUNT(*) AS n FROM _outbox WHERE status = 'SENT' AND sent_at >= ?", Date.now() - 86400000).toArray()[0].n));
+  assert.ok(stats.relays[0].sent24 > 0 && stats.relays[0].freesAtText, JSON.stringify(stats.relays[0]));
   // חשבון 2 לא מוגדר
   c3.setEnv(Object.assign({}, env3, { GAS_RELAY_URL_2: '' }));
   const idNo = ins(2);

@@ -168,5 +168,16 @@ var Email = (function () {
     return MailApp.__outboxStatus(Number(id));
   }
 
-  return { enqueue: enqueue, trySend: trySend, processQueue: processQueue, stats: stats, list: list, testSend: testSend, testStatus: testStatus };
+  /** סיכום לכל חשבון Gmail (גרסת Cloudflare בלבד; אחרת null). */
+  function relayStats() {
+    if (typeof MailApp.__relayStats !== 'function') return null;
+    var s = MailApp.__relayStats();
+    s.relays.forEach(function (r) {
+      r.freesAtText = Time.fmt(r.freesAt); r.pausedUntilText = Time.fmt(r.pausedUntil); r.quotaAtText = Time.fmt(r.quotaAt);
+    });
+    s.nextAtText = Time.fmt(s.nextAt);
+    return s;
+  }
+
+  return { enqueue: enqueue, trySend: trySend, processQueue: processQueue, stats: stats, list: list, testSend: testSend, testStatus: testStatus, relayStats: relayStats };
 })();
