@@ -44,7 +44,8 @@ export class AppDO extends DurableObject {
     if (this.core.host.outboxDirty) {
       this.core.host.outboxDirty = false;
       const cur = await this.ctx.storage.getAlarm();
-      if (!cur) await this.ctx.storage.setAlarm(Date.now() + 100);
+      // מייל חדש יוצא מיד – גם אם כבר נקבעה השכמה מאוחרת יותר (למשל המתנה למכסה)
+      if (!cur || cur > Date.now() + 1000) await this.ctx.storage.setAlarm(Date.now() + 100);
     }
   }
 
