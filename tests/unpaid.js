@@ -61,6 +61,7 @@ test('confirmation shows the deadline (customer page + email)', () => {
   assert.ok(o.payDeadlineText, 'deadline shown to the customer');
   const m = queued('ORDER_CONFIRMED', C[0]);
   assert.ok(m.length && m[0].html.includes('יש לשלם עד') && m[0].html.includes('תבוטל'), 'deadline in the confirmation email');
+  assert.ok(m[0].html.includes('תחנת החלוקה שבחרת') && m[0].html.includes('ניתן לשנות תחנה עד מועד סגירת המכירה'), 'station line in the confirmation email');
 });
 
 test('paid orders are not on the list; partial payment is not "unpaid"', () => {

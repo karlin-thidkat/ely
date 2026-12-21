@@ -23,6 +23,12 @@ var Templates = (function () {
     var at = Sales.stationDistributionAt(sale, ss);
     return at ? '<p>החלוקה' + (ss ? ' בתחנה ' + e(ss.name) : '') + ': <b>' + e(Time.fmtLong(at)) + '</b>.</p>' : '';
   }
+  /** באישור הזמנה: התחנה שנבחרה, ושאפשר לשנות אותה עד סגירת המכירה. */
+  function stationLine(sale, order) {
+    var ss = order && order.stationId ? Db.get('SaleStations', order.stationId) : null;
+    if (!ss) return '';
+    return '<p>תחנת החלוקה שבחרת: <b>' + e(ss.name) + '</b>.<br>ניתן לשנות תחנה עד מועד סגירת המכירה (' + e(Time.fmtLong(sale.closeAt)) + ').</p>';
+  }
   /** שורות הקרטונים לסיכום חיוב/תשלום; יחידות במחיר קבוע מקובצות לשורה אחת לכל מוצר. */
   function cartonRows(cartons) {
     var units = {}, order = [], html = '';
@@ -145,6 +151,7 @@ var Templates = (function () {
             ? '<p>סכום משוער: <b>' + Util.fmtMoney(calc.estTotal) + '</b>. <b>התשלום ייגבה לאחר עדכון המשקלים</b>, לפי המשקל בפועל – לאחר העדכון יישלח אליך קישור לתשלום מאובטח.</p>'
             : '<p>מסגרת אשראי שנתפסה (לפי המשקל המרבי לכל קרטון): <b>' + Util.fmtMoney(calc.maxTotal) + '</b></p>') +
           '<p>ניתן לערוך או לבטל את ההזמנה עד ' + e(Time.fmtLong(sale.closeAt)) + '.</p>' +
+          stationLine(sale, order) +
           distLine(sale, order) +
           button(link('sale', { sale: sale.id }), 'לאזור האישי'))
       };
