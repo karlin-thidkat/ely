@@ -154,6 +154,8 @@ var Api = (function () {
   });
   route('admin.finance.summary', 'admin', false, function (ctx, p) { return Finance.summary(Util.str(p.saleId, 64)); });
   route('admin.finance.suggestMap', 'admin', false, function (ctx, p) { return Finance.suggestMap(p); });
+  route('admin.finance.saveExpenses', 'admin', true, function (ctx, p) { return Finance.saveExpenses(ctx.actor, p); });
+  route('admin.payments.setMethod', 'admin', true, function (ctx, p) { return Payments.setMethod(ctx.actor, p); });
   route('admin.finance.saveSupplier', 'admin', true, function (ctx, p) { return Finance.saveSupplier(ctx.actor, p); });
   route('admin.finance.clearSupplier', 'admin', true, function (ctx, p) { return Finance.clearSupplier(ctx.actor, p); });
   route('admin.customers.sendReset', 'admin', true, function (ctx, p) { return Auth.adminSendReset(ctx.actor, p); });

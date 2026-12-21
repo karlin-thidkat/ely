@@ -24,6 +24,11 @@ const at = (y, m, d, h, mi) => g.Time.fromLocal(y, m, d, h, mi || 0);
 const setNow = (ms) => g.Time.setNow(ms);
 const call = (a, p, t) => J(g.Api.handle(a, p || {}, t));
 function ok(a, p, t) { const r = call(a, p, t); if (!r.ok) throw new Error(a + ' failed: ' + JSON.stringify(r.error)); return r.data; }
+function fails(a, p, t, code) {
+  const r = call(a, p, t);
+  assert.ok(!r.ok, a + ' should fail with ' + code);
+  assert.strictEqual(r.error.code, code, a + ': expected ' + code + ' got ' + r.error.code + ' (' + r.error.message + ')');
+}
 const rows = (t) => J(g.Db.all(t));
 const tick = () => { g.Db.reset(); g.Scheduler.run(); g.Db.reset(); };
 const items = (pid, qty) => [{ saleProductId: pid, qty }];
@@ -63,6 +68,33 @@ test('setup: previous sale – prepaid by max weight, cartons heavier than max, 
   });
   const m = rows('EmailQueue').filter((r) => r.type === 'PAYMENT_REQUEST');
   assert.ok(m.length >= 4 && /בלי להמתין למכירה הבאה/.test(m[0].html), 'the payment request says it can be paid now');
+});
+
+test('finance summary: station reps (₪3 per order), expenses, owed; payment method can be corrected without touching the order', () => {
+  let f = ok('admin.finance.summary', { saleId: sale1 }, admin);
+  assert.strictEqual(f.stations.length, 1);
+  assert.strictEqual(f.stations[0].orders, 4);
+  assert.strictEqual(f.stationsTotal, 12);
+  assert.strictEqual(f.owedTotal, 4 * 140);
+  assert.strictEqual(f.manualPayments.length, 4);
+  assert.deepStrictEqual(f.collected.map((c) => [c.key, c.amount]), [['NEDARIM', 4 * 815]]);
+  const before = J(g.Db.get('Orders', old.a));
+  const pid = f.manualPayments.find((x) => x.orderId === old.a).id;
+  fails('admin.payments.setMethod', { paymentId: pid, method: 'BITCOIN' }, admin, 'VALIDATION');
+  fails('admin.payments.setMethod', { paymentId: pid, method: 'TRANSFER' }, cust.a, 'FORBIDDEN');
+  const mails = rows('EmailQueue').length;
+  const p = ok('admin.payments.setMethod', { paymentId: pid, method: 'TRANSFER', reference: 'REF1' }, admin);
+  assert.strictEqual(p.method, 'TRANSFER');
+  assert.strictEqual(rows('EmailQueue').length, mails, 'no email');
+  assert.deepStrictEqual(J(g.Db.get('Orders', old.a)), before, 'order untouched');
+  f = ok('admin.finance.summary', { saleId: sale1 }, admin);
+  assert.deepStrictEqual(f.collected.map((c) => [c.key, c.amount]), [['NEDARIM', 3 * 815], ['TRANSFER', 815]]);
+  assert.ok(rows('AuditLog').some((r) => r.action === 'PAYMENT_METHOD_CHANGED'));
+  fails('admin.finance.saveExpenses', { saleId: sale1, expenses: [{ name: '', amount: 50 }] }, admin, 'VALIDATION');
+  f = ok('admin.finance.saveExpenses', { saleId: sale1, expenses: [{ name: 'משגיח', amount: 400 }, { name: 'הובלה', amount: 100.5 }, { name: '', amount: '' }] }, admin);
+  assert.strictEqual(f.expenses.length, 2);
+  assert.strictEqual(f.expensesTotal, 500.5);
+  assert.strictEqual(f.profitAfterExpenses, Math.round((f.totals.profit - 500.5) * 100) / 100);
 });
 
 test('new sale: the unpaid balance is shown with a link to pay it now', () => {

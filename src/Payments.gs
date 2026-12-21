@@ -1219,6 +1219,24 @@ var Payments = (function () {
     x.method = x.manual ? (p.payload.method || 'NEDARIM') : '';
     return x;
   }
+  /**
+   * תיקון אמצעי התשלום של תשלום שסומן ידנית (למשל סומן «נדרים פלוס» והיה בפועל העברה בנקאית).
+   * לא משנה סכום, מצב תשלום או זיכויים, ולא נשלח מייל – רק הרישום. מתועד ביומן.
+   */
+  function setMethod(actor, p) {
+    var pay = Db.getOrThrow('Payments', Util.str(p.paymentId, 64), 'התשלום לא נמצא');
+    Util.assert(pay.payload && pay.payload.manual, 'STATE', 'אפשר לשנות אמצעי תשלום רק לתשלום שסומן ידנית');
+    Util.assert(pay.status === 'SUCCESS' && CHARGE_TYPES.indexOf(pay.type) >= 0, 'STATE', 'אפשר לשנות רק תשלום שהתקבל');
+    Util.assert(PAY_METHODS.hasOwnProperty(p.method), 'VALIDATION', 'אמצעי תשלום לא מוכר');
+    var from = pay.payload.method || 'NEDARIM', to = p.method;
+    var payload = Object.assign({}, pay.payload, { method: to });
+    var ref = Util.str(p.reference, 40);
+    if (to !== 'NEDARIM' && ref) payload.reference = ref;
+    Db.update('Payments', pay.id, { payload: payload, responseText: PAY_METHOD_PHRASE[to] + ' – סומן ידנית' });
+    Audit.log(actor, 'PAYMENT_METHOD_CHANGED', 'Order', pay.orderId, { paymentId: pay.id, from: from, to: to, amount: pay.amount, reference: ref || null, saleId: pay.saleId }, pay.id);
+    Sales.markDirty(pay.saleId);
+    return decorate(Db.get('Payments', pay.id));
+  }
   function listForOrder(orderId) {
     return Db.where('Payments', function (p) { return p.orderId === orderId; }).sort(function (a, b) { return a.createdAt - b.createdAt; }).map(decorate);
   }
@@ -1254,7 +1272,7 @@ var Payments = (function () {
     startCheckout: startCheckout, verifyCheckout: verifyCheckout, checkReturn: checkReturn, increaseHold: increaseHold,
     releaseHold: releaseHold, releaseHolds: releaseHolds, chargeFinal: chargeFinal, retryAfterUpdate: retryAfterUpdate,
     resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
-    listForOrder: listForOrder, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
+    listForOrder: listForOrder, setMethod: setMethod, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
     linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
     prepayMode: prepayMode, noPrepay: noPrepay, setNoPrepay: setNoPrepay, creditBalance: creditBalance, openDebts: openDebts, debtView: debtView, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
     creditBackOrder: creditBackOrder, afterFinalChange: afterFinalChange, paymentByConfirmation: paymentByConfirmation, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending

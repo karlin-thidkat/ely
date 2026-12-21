@@ -43,6 +43,20 @@ var Finance = (function () {
       amount: r2(Util.sum(lines, function (l) { return l.amount; })) }, null, sale.id);
     return summary(sale.id);
   }
+  /** הוצאות המכירה (משגיח, הובלה וכו'): [{name, amount}] – מחליף את הרשימה כולה. */
+  function saveExpenses(actor, p) {
+    var sale = Sales.getOrThrow(Util.str(p.saleId, 64));
+    var list = (Array.isArray(p.expenses) ? p.expenses : []).slice(0, 50).map(function (x) {
+      return { name: Util.str(x && x.name, 80), amount: r2(x && x.amount) };
+    }).filter(function (x) { return x.name || x.amount; });
+    list.forEach(function (x) {
+      Util.assert(x.name, 'VALIDATION', 'חסר שם להוצאה');
+      Util.assert(x.amount >= 0 && x.amount < 10000000, 'VALIDATION', 'סכום לא תקין בהוצאה «' + x.name + '»');
+    });
+    Db.update('Sales', sale.id, { expenses: list });
+    Audit.log(actor, 'SALE_EXPENSES_SAVED', 'Sale', sale.id, { expenses: list }, null, sale.id);
+    return summary(sale.id);
+  }
   function clearSupplier(actor, p) {
     var sale = Sales.getOrThrow(Util.str(p.saleId, 64));
     Db.update('Sales', sale.id, { supplier: null });
@@ -159,6 +173,24 @@ var Finance = (function () {
     });
     var dups = Payments.creditCheck().rows.filter(function (r) { return r.saleId === sale.id && (r.kind === 'DUP_FIX' || r.kind === 'DUP'); })
       .map(function (r) { return { orderId: r.orderId, customerName: r.customerName, extra: r.extra, kindLabel: r.kind === 'DUP_FIX' ? 'נרשם פעמיים – אפשר לתקן בכלי «ביטול תשלומים כפולים»' : 'נרשם פעמיים – לתקן ידנית', text: r.text }; });
+    // נציגי התחנות: סכום קבוע לכל הזמנה מאושרת (חלק מדמי ההזמנה שהלקוח שילם)
+    var perOrder = Number(Settings.get('stationFeePerOrder'));
+    if (!isFinite(perOrder)) perOrder = 0;
+    var st = {};
+    orders.forEach(function (o) {
+      var k = o.stationId || '';
+      if (!st[k]) { var ss = k ? Db.get('SaleStations', k) : null; st[k] = { name: ss ? ss.name : 'ללא תחנה', orders: 0 }; }
+      st[k].orders++;
+    });
+    var stationPay = Object.keys(st).map(function (k) { return { name: st[k].name, orders: st[k].orders, amount: r2(st[k].orders * perOrder) }; })
+      .sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+    var expenses = Array.isArray(sale.expenses) ? sale.expenses : [];
+    var expensesTotal = r2(Util.sum(expenses, function (x) { return x.amount; }));
+    // תשלומים שסומנו ידנית – לבדיקת אמצעי התשלום (נדרים / העברה / צ'ק / מזומן)
+    var manualPays = Db.where('Payments', function (x) { return x.saleId === sale.id && x.status === 'SUCCESS' && CHARGE_TYPES.indexOf(x.type) >= 0 && x.payload && x.payload.manual && oid[x.orderId]; })
+      .sort(function (a, b) { return a.createdAt - b.createdAt; })
+      .map(function (x) { return { id: x.id, orderId: x.orderId, customerName: Auth.orderCustomerName(oid[x.orderId]), amount: x.amount, method: x.payload.method || 'NEDARIM',
+        reference: x.payload.reference || x.payload.confirmation || '', createdAtText: Time.fmt(x.createdAt) }; });
     var owedTotal = r2(Util.sum(owed, function (x) { return x.due; }));
     var iOweTotal = r2(Util.sum(credits, function (x) { return x.open; }));
     return {
@@ -174,9 +206,11 @@ var Finance = (function () {
       collected: collected, collectedTotal: r2(Util.sum(collected, function (x) { return x.amount; })), posPaid: posPaid, creditUsed: creditUsed, debtCarried: debtCarried,
       owed: owed, owedTotal: owedTotal,
       supplierMap: sup && sup.map ? sup.map : {},
+      stationFeePerOrder: perOrder, stations: stationPay, stationsTotal: r2(Util.sum(stationPay, function (x) { return x.amount; })),
+      expenses: expenses, expensesTotal: expensesTotal, profitAfterExpenses: r2(T.profit - expensesTotal), manualPayments: manualPays,
       credits: credits, dups: dups, iOweTotal: iOweTotal
     };
   }
 
-  return { summary: summary, saveSupplier: saveSupplier, clearSupplier: clearSupplier, suggestMap: suggestMap, _autoMatch: autoMatch };
+  return { summary: summary, saveSupplier: saveSupplier, saveExpenses: saveExpenses, clearSupplier: clearSupplier, suggestMap: suggestMap, _autoMatch: autoMatch };
 })();

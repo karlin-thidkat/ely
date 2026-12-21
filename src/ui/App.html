@@ -1659,7 +1659,7 @@
     ['sessionDays', 'משך התחברות (ימים)', 'number'], ['backupKeep', 'מספר גיבויים לשמירה', 'number'],
     ['paymentLinkUrl', 'קישור לדף התשלום בנדרים פלוס (למשל https://nedar.im/…). ריק = סליקת אשראי', 'url'],
     ['prepayMax', 'גבייה כבר באישור ההזמנה, לפי המשקל המרבי (ההפרש אחרי השקילה נשמר ללקוח כזיכוי למכירה הבאה). כבוי = תשלום אחרי עדכון המשקלים', 'checkbox'],
-    ['profitPerKg', 'סיכום כספי: רווח לכל ק"ג שנמכר (₪)', 'number'], ['profitPerUnit', 'סיכום כספי: רווח לכל יחידה שנמכרה, למשל חבילת כבד (₪)', 'number'],
+    ['profitPerKg', 'סיכום כספי: רווח לכל ק"ג שנמכר (₪)', 'number'], ['profitPerUnit', 'סיכום כספי: רווח לכל יחידה שנמכרה, למשל חבילת כבד (₪)', 'number'], ['stationFeePerOrder', 'סיכום כספי: תשלום לנציג התחנה על כל הזמנה מאושרת (₪, מתוך דמי ההזמנה)', 'number'],
     ['payDeadlineHours', 'מועד אחרון לתשלום מראש – תוך כמה שעות מאישור ההזמנה (לכל המאוחר שעתיים אחרי סגירת המכירה). 0 = ללא מועד אחרון', 'number'],
     ['payReminderHoursBefore', 'תזכורת תשלום במייל – כמה שעות לפני המועד האחרון (0 = ללא)', 'number'],
     ['autoCancelUnpaid', 'ביטול אוטומטי של הזמנה שלא שולמה עד המועד (מומלץ רק כשהתשלומים מנדרים נרשמים אוטומטית). כבוי = התראה, והביטול מהרשימה «הזמנות שלא שולמו בזמן» במכירה', 'checkbox'],
@@ -2264,6 +2264,36 @@
       busy(el, call('admin.finance.clearSupplier', { saleId: S.ctx.v.sale.id })).then(function (d) { S.ctx.fin = d; sb(financeHtml(d)); toast('הוסר'); });
     });
   };
+  var PAY_METHOD_OPTS = [{ value: 'NEDARIM', label: 'נדרים פלוס / אשראי' }, { value: 'TRANSFER', label: 'העברה בנקאית' }, { value: 'CHECK', label: 'צ\'ק' }, { value: 'CASH', label: 'מזומן' }, { value: 'OTHER', label: 'אחר' }];
+  var PAY_METHOD_NAME = { NEDARIM: 'נדרים פלוס / אשראי', TRANSFER: 'העברה בנקאית', CHECK: 'צ\'ק', CASH: 'מזומן', OTHER: 'אחר' };
+  /** תיקון אמצעי התשלום של תשלום שסומן ידנית. לא משנה סכום או מצב ההזמנה, ולא שולח מייל. */
+  A.payMethod = function (el) {
+    var id = el.getAttribute('data-id');
+    formModal({ title: 'שינוי אמצעי תשלום', submit: 'שמירה', note: 'רק תיקון הרישום: הסכום ומצב התשלום של ההזמנה לא משתנים, ולא נשלח מייל ללקוח. השינוי מתועד ביומן.', fields: [
+      { name: 'method', label: 'אמצעי התשלום', type: 'select', value: el.getAttribute('data-m') || 'NEDARIM', options: PAY_METHOD_OPTS },
+      { name: 'reference', label: 'אסמכתה / מספר צ\'ק (רשות)' }
+    ] }, function (d) {
+      return call('admin.payments.setMethod', { paymentId: id, method: d.method, reference: d.reference }).then(function () {
+        toast('אמצעי התשלום עודכן');
+        if (S.view === 'adminOrder' && S.ctx.o) return call('admin.orders.get', { orderId: S.ctx.o.id }).then(function (v) { S.ctx.o = v; renderAdminOrder(); });
+        if (S.ctx.tab && SALE_TAB[S.ctx.tab] && $('sale-body')) SALE_TAB[S.ctx.tab]();
+      });
+    });
+  };
+  A.finExpenses = function () {
+    var cur = (S.ctx.fin && S.ctx.fin.expenses) || [];
+    var rows = cur.concat([{ name: cur.length ? '' : 'משגיח', amount: '' }, { name: '', amount: '' }, { name: '', amount: '' }]);
+    var fields = [];
+    rows.forEach(function (x, i) {
+      fields.push({ name: 'n' + i, label: 'הוצאה ' + (i + 1) + ' – שם', value: x.name || '' });
+      fields.push({ name: 'a' + i, label: 'סכום (₪)', type: 'number', step: '0.01', min: 0, value: x.amount === '' ? '' : x.amount });
+    });
+    formModal({ title: 'הוצאות המכירה', submit: 'שמירה', note: 'למשל משגיח, הובלה, קירור. שורה ריקה לא נשמרת; כדי למחוק הוצאה – רוקנו את השם והסכום.', fields: fields }, function (d) {
+      var list = rows.map(function (x, i) { return { name: String(d['n' + i] || '').trim(), amount: d['a' + i] }; })
+        .filter(function (x) { return x.name || String(x.amount || '').trim() !== ''; });
+      return call('admin.finance.saveExpenses', { saleId: S.ctx.v.sale.id, expenses: list }).then(function (v) { S.ctx.fin = v; sb(financeHtml(v)); toast('ההוצאות נשמרו'); });
+    });
+  };
   function financeHtml(d) {
     var t = d.totals, sup = d.supplier;
     var big = function (label, val, note, color) {
@@ -2272,6 +2302,7 @@
     };
     var html = '<div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap;margin-bottom:14px">' +
       big('הרווח שלך (לפי הכלל)', money(t.profit), '₪' + d.settings.profitPerKg + ' לק"ג · ₪' + d.settings.profitPerUnit + ' ליחידה') +
+      big('רווח אחרי הוצאות', money(d.profitAfterExpenses), 'הוצאות: ' + money(d.expensesTotal)) +
       big('נגבה', money(d.collectedTotal), d.collected.map(function (c) { return esc(c.label) + ': ' + money(c.amount); }).join(' · ')) +
       big('חייבים לך', money(d.owedTotal), d.owed.length + ' הזמנות', d.owedTotal ? '#b45309' : '') +
       big('את חייבת (זיכויים פתוחים)', money(d.iOweTotal), d.credits.length + ' לקוחות', d.iOweTotal ? '#b91c1c' : '') + '</div>';
@@ -2305,6 +2336,23 @@
       '<tr class="tot"><td><b>סה"כ נגבה</b></td><td><b>' + money(d.collectedTotal) + '</b></td></tr></tbody></table></div>' +
       '<p class="small muted">' + (d.posPaid ? 'כולל קופה: ' + money(d.posPaid) + '. ' : '') + (d.creditUsed ? 'בנוסף קוזז מזיכויים ממכירות קודמות: ' + money(d.creditUsed) + '. ' : '') +
       (d.debtCarried ? 'כולל חובות ממכירות קודמות שנוספו להזמנות: ' + money(d.debtCarried) + '.' : '') + '</p></div>';
+    // תשלומים שסומנו ידנית
+    if (d.manualPayments.length) html += '<div class="card"><h2 style="margin-top:0">תשלומים שסומנו ידנית (' + d.manualPayments.length + ')</h2><p class="small muted">אם תשלום נרשם כאן כנדרים ובפועל היה העברה (או להפך) – תקני עם «שינוי». הסכום ומצב ההזמנה לא משתנים.</p>' +
+      '<div class="table-wrap lst"><table><thead><tr><th>לקוח</th><th>סכום</th><th>אמצעי</th><th>אסמכתה</th><th>מועד</th><th></th></tr></thead><tbody>' +
+      d.manualPayments.map(function (x) {
+        return '<tr><td><a href="#" ' + navAttr('adminOrder', { orderId: x.orderId }) + '>' + esc(x.customerName) + '</a></td><td>' + money(x.amount) + '</td><td>' + esc(PAY_METHOD_NAME[x.method] || x.method) + '</td>' +
+          '<td class="small ltr">' + esc(x.reference) + '</td><td class="small">' + esc(x.createdAtText) + '</td><td><button class="btn small" data-a="payMethod" data-id="' + x.id + '" data-m="' + esc(x.method) + '">שינוי</button></td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+    // הוצאות ונציגי תחנות
+    html += '<div class="card"><h2 style="margin-top:0">הוצאות המכירה – ' + money(d.expensesTotal) + '</h2>' +
+      (d.expenses.length ? '<div class="table-wrap"><table><tbody>' + d.expenses.map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td><b>' + money(x.amount) + '</b></td></tr>'; }).join('') +
+        '<tr class="tot"><td><b>סה"כ</b></td><td><b>' + money(d.expensesTotal) + '</b></td></tr></tbody></table></div>' : '<p class="muted">לא הוזנו הוצאות.</p>') +
+      '<p class="small">רווח לפי הכלל ' + money(d.totals.profit) + ' פחות הוצאות ' + money(d.expensesTotal) + ' = <b>' + money(d.profitAfterExpenses) + '</b></p>' +
+      '<button class="btn" data-a="finExpenses">' + (d.expenses.length ? 'עריכת ההוצאות…' : 'הוספת הוצאות (משגיח וכו\')…') + '</button></div>';
+    html += '<div class="card"><h2 style="margin-top:0">תשלום לנציגי התחנות – ' + money(d.stationsTotal) + '</h2><p class="small muted">' + money(d.stationFeePerOrder) + ' לכל הזמנה מאושרת (מתוך דמי ההזמנה שהלקוחות שילמו). אפשר לשנות בהגדרות.</p>' +
+      (d.stations.length ? '<div class="table-wrap"><table><thead><tr><th>תחנה</th><th>הזמנות</th><th>לתשלום</th></tr></thead><tbody>' +
+        d.stations.map(function (x) { return '<tr><td>' + esc(x.name) + '</td><td>' + x.orders + '</td><td><b>' + money(x.amount) + '</b></td></tr>'; }).join('') +
+        '<tr class="tot"><td><b>סה"כ</b></td><td><b>' + d.totals.orders + '</b></td><td><b>' + money(d.stationsTotal) + '</b></td></tr></tbody></table></div>' : '<p class="muted">אין הזמנות מאושרות.</p>') + '</div>';
     // חייבים לך
     html += '<div class="card"><h2 style="margin-top:0">חייבים לך – ' + money(d.owedTotal) + '</h2>' + (d.owed.length ? '<div class="table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>שלב</th><th>לתשלום</th></tr></thead><tbody>' +
       d.owed.map(function (r) { return '<tr><td><a href="#" ' + navAttr('adminOrder', { orderId: r.orderId }) + '>' + esc(r.customerName) + '</a></td><td class="ltr">' + esc(r.phone || '') + '</td><td>' + esc(r.stageLabel) + '</td><td><b>' + money(r.due) + '</b></td></tr>'; }).join('') +
@@ -3165,7 +3213,8 @@
         return '<tr><td class="small">' + esc(p.createdAtText) + '</td>' + (withCustomer ? '<td>' + esc(p.customerName) + '</td><td class="ltr">' + esc(p.customerPhone || '') + '</td>' : '') +
           '<td>' + esc(p.typeLabel) + '</td><td>' + money(p.amount) + '</td><td>' + chip(p.statusLabel, p.status === 'SUCCESS' ? 'ok' : (p.status === 'FAILED' ? 'bad' : '')) + '</td>' +
           '<td class="small ltr">' + esc(p.transactionId || '') + ' ' + esc(p.approvalNumber || '') + '</td><td class="small">' + esc(p.responseText || '') + '</td>' +
-          '<td>' + (p.refundable ? '<button class="btn small" data-a="refund" data-id="' + p.id + '" data-amount="' + p.amount + '"' + (p.manual ? ' data-manual="1"' : '') + (p.method && p.method !== 'NEDARIM' ? ' data-method="' + esc(p.method) + '"' : '') + '>זיכוי</button>' : '') + '</td></tr>';
+          '<td>' + (p.refundable ? '<button class="btn small" data-a="refund" data-id="' + p.id + '" data-amount="' + p.amount + '"' + (p.manual ? ' data-manual="1"' : '') + (p.method && p.method !== 'NEDARIM' ? ' data-method="' + esc(p.method) + '"' : '') + '>זיכוי</button>' : '') +
+            (p.manual && p.refundable ? ' <button class="btn small" data-a="payMethod" data-id="' + p.id + '" data-m="' + esc(p.method) + '">שינוי אמצעי תשלום</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
   A.refund = function (el) {
