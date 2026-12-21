@@ -212,6 +212,11 @@ var Auth = (function () {
       Db.insert('PasswordResets', { email: email, codeHash: '', createdAt: now, expiresAt: now, attempts: RESET_MAX_ATTEMPTS, used: true });
       return { message: GENERIC_RESET_MSG };
     }
+    issueReset(email, now);
+    return { message: GENERIC_RESET_MSG };
+  }
+  /** קוד חדש: מבטל קודים קודמים, שומר רק hash, ושולח מייל (בעדיפות בתור). מחזיר { row, sendAt }. */
+  function issueReset(email, now) {
     // ממתינים קודמים מבוטלים
     Db.where('PasswordResets', function (r) { return r.email === email && !r.used; })
       .forEach(function (r) { Db.update('PasswordResets', r.id, { used: true }); });
@@ -221,8 +226,27 @@ var Auth = (function () {
       email: email, codeHash: Util.hmacHex(code + ':' + email, Config.require('PASSWORD_PEPPER')),
       createdAt: now, expiresAt: sendAt + RESET_MINUTES * 60000, attempts: 0, used: false
     });
-    Email.enqueue('PASSWORD_RESET', email, Templates.passwordReset(code, RESET_MINUTES), { sendNow: true, dueAt: sendAt });
-    return { message: GENERIC_RESET_MSG };
+    var row = Email.enqueue('PASSWORD_RESET', email, Templates.passwordReset(code, RESET_MINUTES), { sendNow: true, dueAt: sendAt });
+    return { row: row, sendAt: sendAt };
+  }
+  /**
+   * המנהל שולח ללקוח קוד שחזור חדש (כשהקוד לא הגיע). הקוד נשלח רק ללקוח ולא מוצג למנהל.
+   * בלי ההגבלה של 3 בשעה, אבל עד 6 קודים בשעה לכתובת. מחזיר את מצב השליחה, למעקב במסך.
+   */
+  function adminSendReset(actor, p) {
+    var c = Db.getOrThrow('Customers', Util.str(p.customerId, 64), 'הלקוח לא נמצא');
+    Util.assert(c.status !== 'BLOCKED', 'STATE', 'הלקוח חסום – לא נשלח קוד');
+    var email = Util.normEmail(c.email);
+    Util.assert(Util.isEmail(email), 'VALIDATION', 'ללקוח אין כתובת דוא"ל תקינה');
+    var now = Time.now();
+    var recent = Db.where('PasswordResets', function (r) { return r.email === email && r.createdAt > now - 3600000; });
+    Util.assert(recent.length < 6, 'RATE_LIMIT', 'נשלחו כבר ' + recent.length + ' קודים לכתובת הזו בשעה האחרונה – כדאי לבדוק קודם את הכתובת ואת תיקיית הספאם, ולנסות שוב מאוחר יותר.');
+    var r = issueReset(email, now);
+    Util.assert(r.row, 'STATE', 'שליחת מיילי שחזור סיסמה כבויה בהגדרות הדוא"ל');
+    Audit.log(actor, 'PASSWORD_RESET_SENT_BY_ADMIN', 'Customer', c.id, null);
+    var q = Db.get('EmailQueue', r.row.id) || r.row;
+    return { email: email, queued: q.status, outboxId: q.outboxId || 0, lastError: q.lastError || '',
+      held: r.sendAt > now, sendAtText: Time.fmt(r.sendAt), minutes: RESET_MINUTES };
   }
 
   function resetPassword(p) {
@@ -369,7 +393,7 @@ var Auth = (function () {
     register: register, login: login, logout: logout, resolve: resolve, requestReset: requestReset,
     resetPassword: resetPassword, updateProfile: updateProfile, publicUser: publicUser,
     googleEnabled: googleEnabled, googleClientId: googleClientId, verifyGoogleIdToken: verifyGoogleIdToken,
-    hasPhone: hasPhone, profileComplete: profileComplete, activeStations: activeStations, stationOf: stationOf, firstNameOf: firstNameOf, lastNameOf: lastNameOf, displayName: displayName, orderCustomerName: orderCustomerName, orderCustomerPhone: orderCustomerPhone, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers, adminSetName: adminSetName,
+    hasPhone: hasPhone, profileComplete: profileComplete, activeStations: activeStations, stationOf: stationOf, firstNameOf: firstNameOf, lastNameOf: lastNameOf, displayName: displayName, orderCustomerName: orderCustomerName, orderCustomerPhone: orderCustomerPhone, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers, adminSetName: adminSetName, adminSendReset: adminSendReset,
     _hashPassword: hashPassword
   };
 })();

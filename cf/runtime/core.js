@@ -110,7 +110,7 @@ export class AppCore {
     const now = Date.now();
     // הודעות שחיכו «עד מחר» בגלל מכסה (גרסה קודמת) – מנסים שוב עכשיו: המכסה של Google מתחדשת בהדרגה (24 שעות אחורה), לא בחצות
     sql.exec("UPDATE _outbox SET next_at = ? WHERE status = 'PENDING' AND next_at > ? AND IFNULL(via, 0) = 0 AND last_error LIKE '%quota%'", now, now + RELAY_PAUSE);
-    const rows = sql.exec("SELECT * FROM _outbox WHERE status = 'PENDING' AND next_at <= ? ORDER BY id LIMIT 25", now).toArray();
+    const rows = sql.exec("SELECT * FROM _outbox WHERE status = 'PENDING' AND next_at <= ? ORDER BY IFNULL(prio, 0) DESC, id LIMIT 25", now).toArray();
     // כמה חשבונות Gmail: שולחים מהחשבון ששלח פחות ב-24 השעות האחרונות; כשהשליח עונה «מכסה» – החשבון מושהה לשעה
     // (לא עד סוף היום) ועוברים לבא בתור באותה הודעה. הגבול האמיתי הוא תשובת Google – השליח בודק את המכסה לפני כל שליחה.
     const google = String(env.MAIL_PROVIDER || '') === 'google';

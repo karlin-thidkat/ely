@@ -62,6 +62,21 @@ await test('registration + email goes to the outbox after commit, flushed by the
   assert.ok(core.recentMails(5).every((m) => m.status === 'SENT'));
 });
 
+await test('password reset code jumps the queue: sent before older pending emails', async () => {
+  const now = Date.now();
+  for (let i = 0; i < 30; i++) db.sql.exec("INSERT INTO _outbox (to_addr, subject, html, from_name, reply_to, status, attempts, created_at, next_at) VALUES ('x@example.test', 's', 'h', '', '', 'PENDING', 0, ?, ?)", now, now);
+  await ok('auth.requestReset', { email: 'c1@example.test' });
+  await core.tick();
+  await core.flushOutbox();
+  const reset = db.sql.exec("SELECT status, prio FROM _outbox WHERE to_addr = 'c1@example.test' ORDER BY id DESC LIMIT 1").toArray()[0];
+  assert.strictEqual(Number(reset.prio), 1);
+  assert.strictEqual(reset.status, 'SENT', 'the code went out in the first round');
+  const left = Number(db.sql.exec("SELECT COUNT(*) AS n FROM _outbox WHERE status = 'PENDING'").toArray()[0].n);
+  assert.ok(left > 0, 'older emails still waiting');
+  while (await core.flushOutbox()) { /* מרוקנים את התור לבדיקות הבאות */ }
+  db.sql.exec("UPDATE _outbox SET status = 'SENT' WHERE status = 'PENDING'");
+});
+
 await test('mail provider failure → retried later, then FAILED with an admin alert', async () => {
   core.setEnv(Object.assign({}, env, { MAIL_PROVIDER: 'resend', MAIL_FROM: 'noreply@example.test', RESEND_API_KEY: 'test-key' }));
   mailFail = true;

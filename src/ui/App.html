@@ -548,17 +548,25 @@
   VIEWS.forgot = function () {
     setMain(authLayout(null, '<h2 style="margin-top:0">שחזור סיסמה</h2><div id="fg">' +
       '<form data-submit="forgot1">' + fieldHtml({ name: 'email', label: 'מייל', type: 'email', required: true }) +
-      '<button class="btn primary block" type="submit">שליחת קוד</button></form></div>' +
+      '<button class="btn primary block" type="submit">שליחת קוד</button></form>' +
+      '<p class="small" style="margin-top:10px"><a href="#" data-a="haveCode">כבר קיבלתי קוד במייל</a> – הזינו את המייל למעלה ולחצו כאן</p></div>' +
       '<div class="auth-links"><a href="#" data-a="nav" data-v="login">חזרה לכניסה</a></div>'));
   };
+  function resetCodeForm(msg) {
+    $('fg').innerHTML = '<p class="note">' + esc(msg) + '</p><form data-submit="forgot2">' +
+      fieldHtml({ name: 'code', label: 'קוד בן 6 ספרות', required: true, autocomplete: 'one-time-code' }) +
+      fieldHtml({ name: 'newPassword', label: 'סיסמה חדשה', type: 'password', required: true, autocomplete: 'new-password' }) +
+      '<button class="btn primary block" type="submit">עדכון סיסמה</button></form>';
+  }
   A.forgot1 = function (f, d) {
-    return call('auth.requestReset', d).then(function (r) {
-      S.ctx.resetEmail = d.email;
-      $('fg').innerHTML = '<p class="note">' + esc(r.message) + '</p><form data-submit="forgot2">' +
-        fieldHtml({ name: 'code', label: 'קוד בן 6 ספרות', required: true, autocomplete: 'one-time-code' }) +
-        fieldHtml({ name: 'newPassword', label: 'סיסמה חדשה', type: 'password', required: true, autocomplete: 'new-password' }) +
-        '<button class="btn primary block" type="submit">עדכון סיסמה</button></form>';
-    });
+    return call('auth.requestReset', d).then(function (r) { S.ctx.resetEmail = d.email; resetCodeForm(r.message); });
+  };
+  /** קוד שכבר הגיע (למשל קוד שהמנהל שלח) – בלי לבקש קוד חדש, שהיה מבטל אותו. */
+  A.haveCode = function () {
+    var inp = document.querySelector('#fg [name=email]'), email = inp ? inp.value.trim() : '';
+    if (!email || (inp.checkValidity && !inp.checkValidity())) { toast('יש להזין קודם את המייל', true); if (inp) inp.focus(); return; }
+    S.ctx.resetEmail = email;
+    resetCodeForm('הזינו את הקוד שקיבלתם במייל ובחרו סיסמה חדשה.');
   };
   A.forgot2 = function (f, d) {
     d.email = S.ctx.resetEmail;
@@ -1246,7 +1254,7 @@
           var isAdm = c.role === 'admin';
           return '<tr><td>' + esc(c.displayName || c.name) + (c.profileComplete || isAdm ? '' : ' ' + chip('פרטים חסרים', 'warn')) +
             (c.nameCheck ? ' ' + chip('לבדיקת שם', 'warn') : '') + (isAdm ? '' : ' <button class="btn small" data-a="editName" data-id="' + esc(c.id) + '">עריכת שם</button>') + '</td><td>' + esc(c.wifeName || '') + '</td>' +
-            '<td class="ltr">' + esc(c.phone || '') + (c.phone2 ? '<br>' + esc(c.phone2) : '') + '</td><td class="ltr">' + esc(c.email) + '</td>' +
+            '<td class="ltr">' + esc(c.phone || '') + (c.phone2 ? '<br>' + esc(c.phone2) : '') + '</td><td class="ltr">' + esc(c.email) + (isAdm || c.status === 'BLOCKED' ? '' : '<br><button class="btn small" data-a="sendReset" data-id="' + esc(c.id) + '">שליחת קוד שחזור</button>') + '</td>' +
             '<td class="small">' + (c.city || c.street ? esc([c.street, c.city].filter(Boolean).join(', ')) : (isAdm ? '' : chip('חסרה', 'warn'))) + '</td>' +
             '<td class="small">' + (c.stationName ? esc(c.stationName) : (isAdm ? '' : chip('לא נבחרה', 'warn'))) + '</td>' +
             '<td>' + (c.creditBalance < 0 ? chip('חוב ' + money(-c.creditBalance), 'warn') + ' ' : c.creditBalance ? '<b>' + money(c.creditBalance) + '</b> ' : '<span class="muted">—</span> ') + '<button class="btn small" data-a="editCredit" data-id="' + esc(c.id) + '">עדכון</button></td>' +
@@ -1561,6 +1569,33 @@
     previewDoc({ title: 'אישור עסקה ' + x.ref, html: html });
   };
   var CREDIT_KIND_LABELS = { EARNED: 'הפרש משקל', CANCELLED: 'הזמנה ששולמה ובוטלה', APPLIED: 'נוצל בהזמנה', RETURNED: 'ניצול שבוטל', ADJUST: 'תיקון ידני' };
+  /** קוד שחזור סיסמה מחדש ללקוח שהקוד לא הגיע אליו: נשלח לפני כל התור, ומוצג מצב השליחה. הקוד עצמו לא מוצג. */
+  A.sendReset = function (el) {
+    var id = el.getAttribute('data-id');
+    var c = (S.ctx.customers || []).filter(function (x) { return x.id === id; })[0] || {};
+    confirmDialog('שליחת קוד שחזור', '<p>יישלח קוד חדש לשחזור סיסמה ל-<b class="ltr">' + esc(c.email) + '</b>, לפני כל המיילים שממתינים בתור. קודים קודמים יבוטלו.</p>' +
+      '<p class="small muted">הקוד מגיע רק ללקוח ולא מוצג כאן. אם הכתובת שגויה – תקנו אותה קודם.</p>', 'שליחה').then(function (yes) {
+      if (!yes) return;
+      busy(el, call('admin.customers.sendReset', { customerId: id })).then(function (r) {
+        openModal('<h2>קוד שחזור – ' + esc(c.displayName || c.name || '') + '</h2><p id="rs-res">שולח…</p>' +
+          '<p class="small muted">אחרי שהמייל נשלח: לבקש מהלקוח לבדוק גם בספאם ובקידומי מכירות. הקוד תקף ' + r.minutes + ' דקות, ובמסך הכניסה בוחרים «שכחתי סיסמה», מזינים את המייל ולוחצים «כבר קיבלתי קוד במייל» (לא «שליחת קוד» – זה ישלח קוד חדש ויבטל את הזה).</p>' +
+          '<div class="row" style="margin-top:14px"><button class="btn" type="button" id="rs-close">סגירה</button></div>');
+        $('rs-close').onclick = closeModal;
+        var res = $('rs-res'), done = function (h) { if (res) res.innerHTML = h; };
+        if (r.held) return done('<b>השליחה מתעכבת עד ' + esc(r.sendAtText) + '</b> (שבת/חג). הקוד יהיה תקף ' + r.minutes + ' דקות מאז.');
+        if (!r.outboxId) return done(r.queued === 'SENT' ? '<span style="color:var(--ok)">✓ המייל נשלח.</span>' : 'המייל בתור לשליחה' + (r.lastError ? ': ' + esc(r.lastError) : '') + '.');
+        var n = 0;
+        (function poll() {
+          call('admin.emails.testStatus', { id: r.outboxId }).then(function (s) {
+            if (s && s.status === 'SENT') return done('<span style="color:var(--ok)">✓ המייל נשלח' + (s.via ? ' (דרך חשבון Gmail ' + s.via + ')' : '') + '.</span>');
+            if (s && s.status === 'FAILED') return done('<span style="color:var(--bad)">✗ השליחה נכשלה: ' + esc(s.error) + '</span>');
+            if (++n > 20) return done('<b>עדיין ממתין לשליחה</b>' + (s && s.error ? ' (' + esc(s.error) + ')' : '') + '. כנראה כל חשבונות ה-Gmail הגיעו למכסה – ראו במסך «מיילים» מתי מתפנה מכסה, ואז שלחו קוד חדש.');
+            setTimeout(poll, 3000);
+          }).catch(function () { done('לא ניתן לבדוק את מצב השליחה – ראו במסך «מיילים».'); });
+        })();
+      });
+    });
+  };
   A.editName = function (el) {
     var id = el.getAttribute('data-id');
     var c = (S.ctx.customers || []).filter(function (x) { return x.id === id; })[0] || {};

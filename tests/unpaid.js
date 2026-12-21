@@ -184,6 +184,22 @@ test('names: an old full name split wrongly is flagged; the admin fixes it (or c
   assert.strictEqual(find().nameCheck, false, 'a real double last name, confirmed by the admin, stays unflagged');
 });
 
+test('admin re-sends a password reset code: only the customer gets it; it works; at most 6 an hour', () => {
+  const c = ok('admin.customers.list', {}, admin).find((x) => x.email === C[1]);
+  assert.strictEqual(call('admin.customers.sendReset', { customerId: c.id }, tok[C[1]]).ok, false, 'customers cannot');
+  const r = ok('admin.customers.sendReset', { customerId: c.id }, admin);
+  assert.strictEqual(r.email, C[1]);
+  assert.ok(!JSON.stringify(r).match(/\b\d{6}\b/), 'the code is not returned to the admin');
+  const m = queued('PASSWORD_RESET', C[1]).pop();
+  const code = m.html.match(/\b(\d{6})\b/)[1];
+  ok('auth.resetPassword', { email: C[1], code, newPassword: 'NewPassw0rd1' });
+  ok('auth.login', { email: C[1], password: 'NewPassw0rd1' });
+  for (let i = 0; i < 5; i++) ok('admin.customers.sendReset', { customerId: c.id }, admin);
+  const over = call('admin.customers.sendReset', { customerId: c.id }, admin);
+  assert.strictEqual(over.ok, false, 'limit 6 an hour');
+  assert.ok(rows('AuditLog').some((x) => x.action === 'PASSWORD_RESET_SENT_BY_ADMIN'));
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

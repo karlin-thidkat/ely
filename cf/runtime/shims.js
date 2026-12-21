@@ -100,6 +100,8 @@ export function createHost(opts) {
     'from_name TEXT, reply_to TEXT, status TEXT, attempts INTEGER, last_error TEXT, created_at INTEGER, next_at INTEGER, sent_at INTEGER)');
   // via – מאיזה חשבון Gmail נשלחה ההודעה (1/2); עמודה שנוספה אחר כך – בטבלה קיימת מוסיפים אותה
   try { host.sql.exec('ALTER TABLE _outbox ADD COLUMN via INTEGER'); } catch (e) { /* כבר קיימת */ }
+  // prio – הודעה דחופה (קוד שחזור סיסמה, תקף 15 דקות): נשלחת לפני כל התור
+  try { host.sql.exec('ALTER TABLE _outbox ADD COLUMN prio INTEGER'); } catch (e) { /* כבר קיימת */ }
   // אינדקסים לתיבת היוצא: בלעדיהם כל שאילתה קוראת את כל הטבלה, ו-Cloudflare סופר כל שורה שנקראה (מגבלה יומית)
   host.sql.exec('CREATE INDEX IF NOT EXISTS _outbox_st_next ON _outbox (status, next_at)');
   host.sql.exec('CREATE INDEX IF NOT EXISTS _outbox_st_sent ON _outbox (status, sent_at)');
@@ -206,8 +208,8 @@ export function createHost(opts) {
       const now = Date.now();
       // __relay (1/2): שליחה דרך חשבון Gmail מסוים בלבד (מייל בדיקה של המנהל)
       const via = o.__relay ? Number(o.__relay) : null;
-      host.sql.exec('INSERT INTO _outbox (to_addr, subject, html, from_name, reply_to, status, attempts, created_at, next_at, via) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)',
-        String(o.to || ''), String(o.subject || ''), String(o.htmlBody || ''), String(o.name || ''), String(o.replyTo || ''), 'PENDING', now, now, via);
+      host.sql.exec('INSERT INTO _outbox (to_addr, subject, html, from_name, reply_to, status, attempts, created_at, next_at, via, prio) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)',
+        String(o.to || ''), String(o.subject || ''), String(o.htmlBody || ''), String(o.name || ''), String(o.replyTo || ''), 'PENDING', now, now, via, o.__priority ? 1 : 0);
       host.outboxDirty = true;
       return Number(host.sql.exec('SELECT last_insert_rowid() AS id').toArray()[0].id);
     },

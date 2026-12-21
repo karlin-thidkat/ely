@@ -65,7 +65,7 @@ var SCHEMA = {
     'cancelledAt:n', 'cancelledBy', 'cancelReason', 'createdAt:n', 'updatedAt:n', 'customerFirstName', 'customerLastName', 'fee:n', 'stockReturned:b'],
 
   EmailQueue: ['id', 'type', 'to', 'subject', 'html', 'dueAt:n', 'status', 'attempts:n', 'lastError', 'dedupeKey',
-    'createdAt:n', 'sentAt:n'],
+    'createdAt:n', 'sentAt:n', 'outboxId:n'],   // outboxId – מספר ההודעה בתיבת היוצא (Cloudflare), למעקב אחרי השליחה בפועל
   AuditLog: ['id', 'ts:n', 'actorId', 'actorRole', 'action', 'entity', 'entityId', 'saleId', 'opId', 'details:j'],
   Alerts: ['id', 'ts:n', 'kind', 'message', 'entity', 'entityId', 'saleId', 'details:j', 'acknowledged:b', 'ackBy', 'ackAt:n'],
 

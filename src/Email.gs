@@ -48,7 +48,8 @@ var Email = (function () {
     };
     var replyTo = Settings.get('replyTo');
     if (replyTo) opts.replyTo = replyTo;
-    MailApp.sendEmail(opts);
+    if (row.type === 'PASSWORD_RESET') opts.__priority = true;   // קוד שחזור תקף 15 דקות – לפני כל התור
+    return MailApp.sendEmail(opts);
   }
 
   /** @return 'SENT' | 'HELD' | 'DROPPED' | 'ERROR' */
@@ -60,8 +61,8 @@ var Email = (function () {
     var now = Time.now();
     if (Time.isQuiet(now) || row.dueAt > now) return 'HELD';
     try {
-      send(row);
-      Db.update('EmailQueue', row.id, { status: 'SENT', sentAt: now, attempts: (row.attempts || 0) + 1, lastError: '' });
+      var oid = send(row);
+      Db.update('EmailQueue', row.id, { status: 'SENT', sentAt: now, attempts: (row.attempts || 0) + 1, lastError: '', outboxId: typeof oid === 'number' ? oid : 0 });
       return 'SENT';
     } catch (e) {
       var attempts = (row.attempts || 0) + 1;
