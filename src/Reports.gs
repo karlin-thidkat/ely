@@ -82,17 +82,25 @@ var Reports = (function () {
     var nm = function (id) { return NM[id] || ''; }, ph = function (id) { return PH[id] || ''; };
     orders.sort(function (a, b) { return nm(a.id).localeCompare(nm(b.id), 'he'); });
 
+    // מוצרים שנמכרים ביחידות (כבד וכו'): עמודה לכל מוצר, אחרי הקרטונים – כדי שבסיכום יופיע כמה קרטונים וכמה מכל מוצר כזה
+    var unitProds = Object.keys(cat.prods).map(function (k) { return cat.prods[k]; }).filter(function (p) { return Catalog.isUnit(p); })
+      .sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
+    var U = unitProds.length, sh = function (i) { return i + U; };
     writeSheet(ss, SHEETS[0],
-      ['מזהה הזמנה', 'מזהה לקוח', 'שם לקוח (משפחה פרטי)', 'טלפון', 'תחנה', 'סטטוס', 'קרטונים', 'סכום משוער', 'סכום מרבי', 'מסגרת פעילה', 'דמי הזמנה',
-        'מועד אישור', 'סטטוס משקלים', 'סכום סופי', 'נגבה', 'זוכה', 'סטטוס תשלום'],
+      ['מזהה הזמנה', 'מזהה לקוח', 'שם לקוח (משפחה פרטי)', 'טלפון', 'תחנה', 'סטטוס', 'קרטונים']
+        .concat(unitProds.map(function (p) { return p.name + ' (' + (p.unitLabel || 'יחידות') + ')'; }))
+        .concat(['סכום משוער', 'סכום מרבי', 'מסגרת פעילה', 'דמי הזמנה', 'מועד אישור', 'סטטוס משקלים', 'סכום סופי', 'נגבה', 'זוכה', 'סטטוס תשלום']),
       orders.map(function (o) {
         // רק קרטונים: מוצר שנמכר ביחידות (כבד וכו') לא נספר כקרטון
-        var cartons = (o.items || []).reduce(function (t, i) { return t + (Catalog.isUnit(cat.prods[i.saleProductId]) ? 0 : i.qty); }, 0);
-        return [o.id, o.customerId, nm(o.id), ph(o.id), stations[o.stationId] || '', ORDER_STATUS_LABELS[o.status] || o.status, cartons,
-          o.estimatedTotal, o.maxTotal, o.holdTotal, o.orderFee, Time.fmt(o.confirmedAt), WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
-          o.finalAmount, o.chargedAmount, o.refundedAmount, PAYMENT_STATUS_LABELS[o.paymentStatus || ''] || o.paymentStatus];
+        var cartons = 0, units = {};
+        (o.items || []).forEach(function (i) { if (Catalog.isUnit(cat.prods[i.saleProductId])) units[i.saleProductId] = (units[i.saleProductId] || 0) + i.qty; else cartons += i.qty; });
+        return [o.id, o.customerId, nm(o.id), ph(o.id), stations[o.stationId] || '', ORDER_STATUS_LABELS[o.status] || o.status, cartons]
+          .concat(unitProds.map(function (p) { return units[p.id] || 0; }))
+          .concat([o.estimatedTotal, o.maxTotal, o.holdTotal, o.orderFee, Time.fmt(o.confirmedAt), WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
+            o.finalAmount, o.chargedAmount, o.refundedAmount, PAYMENT_STATUS_LABELS[o.paymentStatus || ''] || o.paymentStatus]);
       }),
-      { only: function (r) { return r[5] === ORDER_STATUS_LABELS.CONFIRMED; }, onlyLabel: 'הזמנות מאושרות', sums: [6, 7, 8, 9, 10, 13, 14, 15], counts: [5, 4, 12, 16] });
+      { only: function (r) { return r[5] === ORDER_STATUS_LABELS.CONFIRMED; }, onlyLabel: 'הזמנות מאושרות',
+        sums: [6].concat(unitProds.map(function (p, i) { return 7 + i; })).concat([7, 8, 9, 10, 13, 14, 15].map(sh)), counts: [5, 4, sh(12), sh(16)] });
 
     var detail = [];
     var byProduct = {};
