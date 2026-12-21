@@ -2349,11 +2349,11 @@
       [['', 'הכל'], ['CONFIRMED', 'מאושרות'], ['DRAFT', 'טיוטות'], ['CANCELLED', 'בוטלו'], ['OPEN', 'ממתינות למשקלים'], ['AWAITING_PAYMENT', 'ממתינות לתשלום'], ['PAYMENT_CHECK', 'בדיקת תשלום מראש'], ['MISSING_WEIGHTS', 'חסר משקל – נדרשת עזרה'], ['CHARGE_FAILED', 'חיוב נכשל']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === filter ? ' selected' : '') + '>' + o[1] + '</option>';
       }).join('') + '</select><span class="muted small">' + list.length + ' הזמנות</span></div>' +
-      '<div class="card table-wrap lst" style="margin-top:10px"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>תחנה</th><th>סטטוס</th><th>קרטונים</th><th>מסגרת</th><th>משקלים</th><th>סופי</th><th>תשלום</th></tr></thead><tbody>' +
+      '<div class="card table-wrap lst" style="margin-top:10px"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>תחנה</th><th>סטטוס</th><th>קרטונים / יח׳</th><th>מסגרת</th><th>משקלים</th><th>סופי</th><th>תשלום</th></tr></thead><tbody>' +
       list.map(function (o) {
         return '<tr><td><a href="#" ' + navAttr('adminOrder', { orderId: o.id }) + '>' + esc(o.customerName) + '</a></td><td class="ltr">' + esc(o.customerPhone || '') + '</td><td>' + esc(o.stationName) + '</td>' +
           '<td>' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : (o.status === 'DRAFT' ? 'warn' : '')) + (o.hasDraft && o.status === 'CONFIRMED' ? ' ' + chip('שינויים לא מאושרים', 'warn') : '') + '</td>' +
-          '<td>' + o.cartons + '</td><td>' + money(o.holdTotal) + '</td><td class="small">' + esc(o.weightsStatusLabel) + (o.missingWeights ? '<br>' + chip('חסר משקל: ' + o.missingWeights + ' קרטונים', 'bad') : '') + '</td><td>' + money(o.finalAmount) + '</td>' +
+          '<td>' + o.cartons + (o.units ? ' <span class="small muted">+ ' + o.units + ' יח׳</span>' : '') + '</td><td>' + money(o.holdTotal) + '</td><td class="small">' + esc(o.weightsStatusLabel) + (o.missingWeights ? '<br>' + chip('חסר משקל: ' + o.missingWeights + ' קרטונים', 'bad') : '') + '</td><td>' + money(o.finalAmount) + '</td>' +
           '<td>' + (o.paymentStatus ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>');
   }
@@ -2666,7 +2666,8 @@
   }
   /** שורת סיכום מפורט לדוחות ההכנה והנציג: הזמנות, פריטים, תשלום, משקלים חסרים, סטטוסים. */
   function prepStats(orders, totals, stCount) {
-    var items = (totals || []).reduce(function (a, t) { return a + (Number(t.qty) || 0); }, 0);
+    var cartons = (totals || []).reduce(function (a, t) { return a + (t.unit ? 0 : Number(t.qty) || 0); }, 0);
+    var units = (totals || []).filter(function (t) { return t.unit; });
     var paid = orders.filter(function (o) { return o.payState === 'PAID'; }).length;
     var miss = orders.filter(function (o) { return o.missing; });
     var st = {}; orders.forEach(function (o) { if (o.statusLabel) st[o.statusLabel] = (st[o.statusLabel] || 0) + 1; });
@@ -2675,7 +2676,8 @@
     return '<h3>סיכום מפורט</h3><table class="sum"><tbody>' +
       (stCount ? '<tr><td>תחנות</td><td><b>' + stCount + '</b></td></tr>' : '') +
       '<tr><td>הזמנות</td><td><b>' + orders.length + '</b></td></tr>' +
-      '<tr><td>סה"כ פריטים (קרטונים ויחידות)</td><td><b>' + items + '</b></td></tr>' +
+      '<tr><td>סה"כ קרטונים</td><td><b>' + cartons + '</b></td></tr>' +
+      units.map(function (t) { return '<tr><td>' + esc(t.productName) + ' (יחידות, לא קרטונים)</td><td><b>' + t.qty + '</b>' + (t.unitLabel ? ' ' + esc(t.unitLabel) : '') + '</td></tr>'; }).join('') +
       '<tr><td>שולמו במלואן</td><td><b>' + paid + '</b> מתוך ' + orders.length + '</td></tr>' +
       (Object.keys(pay).length ? '<tr><td>לא שולמו במלואן</td><td>' + list(pay) + '</td></tr>' : '') +
       (Object.keys(st).length ? '<tr><td>סטטוס מיוחד</td><td>' + list(st) + '</td></tr>' : '') +

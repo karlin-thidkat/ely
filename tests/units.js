@@ -91,6 +91,12 @@ test('order total: units at fixed price are included in the estimate and the hol
   assert.ok(queued('ORDER_CONFIRMED', 'c1@example.test')[0].html.indexOf('ליחידה') >= 0);
 });
 
+test('admin orders list: units (liver) are counted apart from cartons', () => {
+  const o = ok('admin.orders.list', { saleId }, admin).find((x) => x.status === 'CONFIRMED');
+  assert.strictEqual(o.cartons, 1, 'only the chicken carton');
+  assert.strictEqual(o.units, 4, 'liver units apart');
+});
+
 test('weights: only the cartons need a weight; units are fixed and cannot be weighed', () => {
   setNow(at(2026, 12, 9, 20, 1)); tick();
   setNow(at(2026, 12, 10, 8, 3)); tick();

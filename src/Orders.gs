@@ -584,11 +584,14 @@ var Orders = (function () {
     var stations = {};
     Sales.stations(saleId).forEach(function (s) { stations[s.id] = s.name; });
     var missing = Weights.missingBySale(saleId);
+    var cat = catalog(saleId);
     return Db.where('Orders', function (o) { return o.saleId === saleId; }).map(function (o) {
-      var cartons = (o.items || []).reduce(function (t, i) { return t + i.qty; }, 0);
+      // מוצר שנמכר ביחידות (כבד וכו') נספר בנפרד – הוא לא קרטון
+      var cartons = 0, units = 0;
+      (o.items || []).forEach(function (i) { if (Catalog.isUnit(cat.prods[i.saleProductId])) units += i.qty; else cartons += i.qty; });
       return {
         id: o.id, customerId: o.customerId, customerName: Auth.orderCustomerName(o), customerPhone: Auth.orderCustomerPhone(o), status: o.status, statusLabel: ORDER_STATUS_LABELS[o.status],
-        stationName: stations[o.stationId] || '', cartons: cartons, estimatedTotal: o.estimatedTotal, maxTotal: o.maxTotal,
+        stationName: stations[o.stationId] || '', cartons: cartons, units: units, estimatedTotal: o.estimatedTotal, maxTotal: o.maxTotal,
         holdTotal: o.holdTotal, weightsStatus: o.weightsStatus || '', weightsStatusLabel: WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
         finalAmount: o.finalAmount, chargedAmount: o.chargedAmount, paymentStatus: o.paymentStatus || '',
         paymentStatusLabel: PAYMENT_STATUS_LABELS[o.paymentStatus || ''], hasDraft: o.draftItems != null && (o.draftItems || []).length > 0,

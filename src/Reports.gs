@@ -86,7 +86,8 @@ var Reports = (function () {
       ['מזהה הזמנה', 'מזהה לקוח', 'שם לקוח (משפחה פרטי)', 'טלפון', 'תחנה', 'סטטוס', 'קרטונים', 'סכום משוער', 'סכום מרבי', 'מסגרת פעילה', 'דמי הזמנה',
         'מועד אישור', 'סטטוס משקלים', 'סכום סופי', 'נגבה', 'זוכה', 'סטטוס תשלום'],
       orders.map(function (o) {
-        var cartons = (o.items || []).reduce(function (t, i) { return t + i.qty; }, 0);
+        // רק קרטונים: מוצר שנמכר ביחידות (כבד וכו') לא נספר כקרטון
+        var cartons = (o.items || []).reduce(function (t, i) { return t + (Catalog.isUnit(cat.prods[i.saleProductId]) ? 0 : i.qty); }, 0);
         return [o.id, o.customerId, nm(o.id), ph(o.id), stations[o.stationId] || '', ORDER_STATUS_LABELS[o.status] || o.status, cartons,
           o.estimatedTotal, o.maxTotal, o.holdTotal, o.orderFee, Time.fmt(o.confirmedAt), WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
           o.finalAmount, o.chargedAmount, o.refundedAmount, PAYMENT_STATUS_LABELS[o.paymentStatus || ''] || o.paymentStatus];
