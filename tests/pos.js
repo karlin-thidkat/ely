@@ -75,7 +75,7 @@ test('prep report before weighing: by station → last name, totals per station 
   assert.deepStrictEqual(d.stations.map((s) => s.name), ['אלעד', 'ביתר']);
   assert.deepStrictEqual(d.stations[1].orders.map((o) => o.lastName), ['אברהם', 'לוי']);
   const o = d.stations[1].orders[0];
-  assert.strictEqual(o.phone, '050-0000001');
+  assert.strictEqual(o.phone, '0500000001');
   assert.strictEqual(o.street, 'רחוב 1');
   assert.deepStrictEqual(o.items.map((i) => i.productName + ':' + i.qty), ['עוף שלם:2', 'כבד:3']);
   assert.strictEqual(o.missing, 0, 'no "missing weight" before the weights stage');
@@ -123,7 +123,7 @@ test('labels: one per carton, carton n of N per product in the order; name last-
   const mine = d.labels.filter((l) => l.orderId === ord.a.id);
   assert.deepStrictEqual(mine.map((l) => l.productName + ' ' + l.n + '/' + l.of), ['עוף שלם 1/2', 'עוף שלם 2/2', 'כבד 1/1']);
   assert.strictEqual(mine[0].name, 'אברהם דוד');
-  assert.strictEqual(mine[0].phone, '050-0000001');
+  assert.strictEqual(mine[0].phone, '0500000001');
   assert.strictEqual(mine[0].stationName, 'ביתר');
   assert.strictEqual(mine[0].stationAddress, 'כתובת 1');
   // סדר: מוצר ← תחנה ← שם משפחה
@@ -264,13 +264,13 @@ test('admin lists: names are last name then first name, with the main phone', ()
   const list = ok('admin.orders.list', { saleId }, admin);
   const a = list.find((o) => o.id === ord.a.id);
   assert.strictEqual(a.customerName, 'אברהם דוד');
-  assert.strictEqual(a.customerPhone, '050-0000001');
+  assert.strictEqual(a.customerPhone, '0500000001');
   assert.deepStrictEqual(list.map((o) => o.customerName), ['אברהם דוד', 'בן רות', 'כהן משה', 'לוי שרה']);
   const cs = ok('admin.customers.list', {}, admin).filter((c) => c.role !== 'admin');
   assert.deepStrictEqual(cs.map((c) => c.displayName), ['אברהם דוד', 'בן רות', 'כהן משה', 'לוי שרה']);
   const pays = ok('admin.payments.list', { saleId }, admin);
   const pa = pays.find((p) => p.orderId === ord.a.id);
-  assert.deepStrictEqual([pa.customerName, pa.customerPhone], ['אברהם דוד', '050-0000001']);
+  assert.deepStrictEqual([pa.customerName, pa.customerPhone], ['אברהם דוד', '0500000001']);
   const v = ok('admin.orders.get', { orderId: ord.a.id }, admin);
   assert.strictEqual(v.customer.name, 'אברהם דוד');
 });

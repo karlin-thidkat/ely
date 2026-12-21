@@ -80,7 +80,7 @@ var Labels = (function () {
       if (unpaid && opts.onlyPaid) { skippedUnpaid++; return; }
       var c = Db.get('Customers', o.customerId) || {};
       var st = stations[o.stationId] || { id: '', name: '', address: '', shape: '' };
-      var person = { firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), name: Auth.displayName(c) || o.customerName || '', phone: c.phone || '', phone2: c.phone2 || '' };
+      var person = { firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), name: Auth.displayName(c) || o.customerName || '', phone: Util.phoneLocal(c.phone), phone2: Util.phoneLocal(c.phone2) };
       var byProd = {};
       Db.where('OrderCartons', function (x) { return x.orderId === o.id && x.status !== 'REMOVED'; })
         .sort(function (a, b) { return a.seq - b.seq; })

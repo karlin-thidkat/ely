@@ -64,6 +64,18 @@ var Util = (function () {
   function assert(cond, code, message, data) {
     if (!cond) throw new AppError(code, message, data);
   }
+  /**
+   * טלפון בפורמט ישראלי מקומי: +972 / 972 / 00972 בהתחלה → 0 (למשל +972501234567 → 0501234567).
+   * רווחים, מקפים וסוגריים מוסרים. מספר שאינו ישראלי (קידומת אחרת) נשאר כמו שהוא, בלי רווחים.
+   */
+  function phoneLocal(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return '';
+    var d = s.replace(/[\s\-().]/g, '');
+    var m = /^(?:\+|00)?9720?(\d{8,9})$/.exec(d);
+    if (m) return '0' + m[1];
+    return d;
+  }
   function normEmail(e) { return String(e || '').trim().toLowerCase(); }
   function isEmail(e) { return /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']{2,}$/.test(String(e || '')); }
   function str(v, max) {
@@ -129,7 +141,7 @@ var Util = (function () {
 
   return {
     uuid: uuid, id: id, token: token, sha256Hex: sha256Hex, hmacHex: hmacHex, safeEqual: safeEqual,
-    randomDigits: randomDigits, money: money, kg: kg, assert: assert, normEmail: normEmail, isEmail: isEmail,
+    randomDigits: randomDigits, money: money, kg: kg, assert: assert, normEmail: normEmail, isEmail: isEmail, phoneLocal: phoneLocal,
     str: str, num: num, escapeHtml: escapeHtml, fmtMoney: fmtMoney, sum: sum,
     withLock: withLock, inLock: inLock, rethrowControl: rethrowControl, sameItems: sameItems
   };

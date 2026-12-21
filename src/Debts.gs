@@ -26,7 +26,7 @@ var Debts = (function () {
       var since = o.weightsFinishedAt || o.confirmedAt || 0;
       return {
         orderId: o.id, orderRef: Payments.orderRef(o), customerId: o.customerId,
-        customerName: c ? Auth.displayName(c) : Auth.orderCustomerName(o), phone: c ? (c.phone || '') : '', email: c ? c.email : '',
+        customerName: c ? Auth.displayName(c) : Auth.orderCustomerName(o), phone: c ? Util.phoneLocal(c.phone) : '', email: c ? c.email : '',
         saleId: o.saleId, saleName: s.name || '', stage: st, stageLabel: STAGES[st], due: Payments.dueOf(o),
         finalAmount: o.finalAmount, paid: Payments.chargedTotal(o.id),
         since: since, sinceText: since ? Time.fmtDate(since) : '', days: since ? Math.floor((now - since) / 86400000) : null,
@@ -39,7 +39,7 @@ var Debts = (function () {
     Db.all('Credits').forEach(function (r) { bal[r.customerId] = Util.money((bal[r.customerId] || 0) + (Number(r.amount) || 0)); });
     var balances = Object.keys(bal).filter(function (k) { return bal[k] < 0; }).map(function (k) {
       var c = cust(k);
-      return { customerId: k, customerName: c ? Auth.displayName(c) : '', phone: c ? (c.phone || '') : '', email: c ? c.email : '', amount: -bal[k] };
+      return { customerId: k, customerName: c ? Auth.displayName(c) : '', phone: c ? Util.phoneLocal(c.phone) : '', email: c ? c.email : '', amount: -bal[k] };
     }).sort(function (a, b) { return b.amount - a.amount; });
     var salesList = {};
     rows.forEach(function (r) { salesList[r.saleId] = r.saleName; });

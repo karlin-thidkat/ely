@@ -31,7 +31,7 @@ var Unpaid = (function () {
   function row(o, sale, now) {
     var dl = deadlineOf(o, sale), c = Db.get('Customers', o.customerId) || {};
     return {
-      orderId: o.id, orderRef: Payments.orderRef(o), customerName: Auth.orderCustomerName(o), phone: c.phone || '',
+      orderId: o.id, orderRef: Payments.orderRef(o), customerName: Auth.orderCustomerName(o), phone: Util.phoneLocal(c.phone),
       due: Payments.dueOf(o), confirmedAtText: Time.fmt(startOf(o)), deadline: dl, deadlineText: Time.fmt(dl),
       overdue: now >= dl, remindedAtText: Time.fmt(o.payRemindedAt), payUrl: Payments.payUrl(o)
     };

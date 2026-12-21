@@ -200,6 +200,16 @@ test('admin re-sends a password reset code: only the customer gets it; it works;
   assert.ok(rows('AuditLog').some((x) => x.action === 'PASSWORD_RESET_SENT_BY_ADMIN'));
 });
 
+test('phones: +972 is saved and shown as 05…; old +972 numbers are shown as 05… too', () => {
+  ok('auth.register', { city: 'עיר', street: 'רחוב 1', name: 'טלפון בדיקה', email: 'u8@example.test', password: 'Passw0rd8', phone: '+972 50-000-0088' });
+  const row = rows('Customers').find((c) => c.email === 'u8@example.test');
+  assert.strictEqual(row.phone, '0500000088', 'stored as 05');
+  g.Db.update('Customers', row.id, { phone: '+972500000088', phone2: '972-50-0000089' });   // מספר ישן שנשמר לפני התיקון
+  const c = ok('admin.customers.list', {}, admin).find((x) => x.email === 'u8@example.test');
+  assert.strictEqual(c.phone, '0500000088');
+  assert.strictEqual(c.phone2, '0500000089');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

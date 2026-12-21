@@ -111,7 +111,7 @@ var Prep = (function () {
       st.orders.push({
         orderId: o.id, orderRef: Payments.orderRef(o), firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), name: Auth.displayName(c) || o.customerName || '',
         status: o.status, statusLabel: confirmed ? '' : (o.status === 'DRAFT' ? 'סל שלא אושר – לא למסור' : 'בוטלה – לא למסור'), payState: ps.state, payLabel: ps.label, due: ps.due,
-        phone: c.phone || '', phone2: c.phone2 || '', wifeName: c.wifeName || '', city: c.city || '', street: c.street || '',
+        phone: Util.phoneLocal(c.phone), phone2: Util.phoneLocal(c.phone2), wifeName: c.wifeName || '', city: c.city || '', street: c.street || '',
         unpaid: unpaid, weighing: weighing, missing: miss, items: items, notes: o.adminNotes || ''
       });
     });

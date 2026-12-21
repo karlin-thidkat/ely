@@ -44,7 +44,7 @@ test('register: phone is required and validated', () => {
   fails('auth.register', Object.assign({}, base, { phone: '123' }), null, 'VALIDATION');
   fails('auth.register', Object.assign({}, base, { phone: 'abc-defghij' }), null, 'VALIDATION');
   const r = ok('auth.register', Object.assign({}, base, { phone: '050-1234567' }));
-  assert.strictEqual(r.user.phone, '050-1234567');
+  assert.strictEqual(r.user.phone, '0501234567', 'saved as digits only');
   c1 = r.token; c1Id = r.user.id;
   ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח שתיים', email: 'c2@example.test', password: 'Passw0rd2', phone: '+972 50 123 4567' });
 });
@@ -59,7 +59,7 @@ test('register: a full name (first and last) is required', () => {
 
 test('profile: phone cannot be removed', () => {
   fails('profile.update', { name: 'לקוח אחד', phone: '' }, c1, 'VALIDATION');
-  assert.strictEqual(ok('profile.update', { name: 'לקוח אחד', phone: '052-7654321' }, c1).phone, '052-7654321');
+  assert.strictEqual(ok('profile.update', { name: 'לקוח אחד', phone: '052-7654321' }, c1).phone, '0527654321');
 });
 
 test('setup: open sale', () => {
@@ -116,12 +116,12 @@ test('separate first and last name, city, street and an optional second phone', 
   const r = ok('auth.register', Object.assign({ firstName: 'שרה', lastName: 'בן דוד', phone2: '02-6543210' }, base));
   assert.strictEqual(r.user.name, 'שרה בן דוד');
   assert.strictEqual(r.user.lastName, 'בן דוד');
-  assert.strictEqual(r.user.phone2, '02-6543210');
+  assert.strictEqual(r.user.phone2, '026543210');
   assert.strictEqual(r.user.profileComplete, false, 'city and street are still missing');
   fails('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token, 'PROFILE_INCOMPLETE');
   const u = ok('profile.update', { firstName: 'שרה', lastName: 'בן דוד', phone: '050-1234567', city: 'ביתר עילית', street: 'הרב 5' }, r.token);
   assert.strictEqual(u.profileComplete, true);
-  assert.strictEqual(u.phone2, '02-6543210', 'a field that was not sent is kept');
+  assert.strictEqual(u.phone2, '026543210', 'a field that was not sent is kept');
   ok('shop.saveDraft', { saleId, items: [{ saleProductId: item, qty: 1 }], stationId }, r.token);
 });
 

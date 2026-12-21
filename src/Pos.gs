@@ -67,12 +67,12 @@ var Pos = (function () {
     var customerId = Util.str(p.customerId, 64), customerName = '', customerPhone = '', first = '', last = '';
     if (customerId) {
       var c = Db.getOrThrow('Customers', customerId, 'הלקוח לא נמצא');
-      first = Auth.firstNameOf(c); last = Auth.lastNameOf(c); customerName = Auth.displayName(c); customerPhone = c.phone || '';
+      first = Auth.firstNameOf(c); last = Auth.lastNameOf(c); customerName = Auth.displayName(c); customerPhone = Util.phoneLocal(c.phone);
     } else {
       first = Util.str(p.customerFirstName, 40); last = Util.str(p.customerLastName, 60);
       Util.assert(!!first === !!last, 'VALIDATION', 'ללקוח יש להזין גם שם פרטי וגם שם משפחה');
       customerName = (last + ' ' + first).trim();
-      customerPhone = Util.str(p.customerPhone, 20);
+      customerPhone = Util.phoneLocal(Util.str(p.customerPhone, 20));
       if (customerPhone) Util.assert(/^\+?[0-9]{9,15}$/.test(customerPhone.replace(/[\s\-]/g, '')), 'VALIDATION', 'מספר הטלפון לא תקין');
     }
     var needs = {}, spOf = {};
@@ -106,7 +106,7 @@ var Pos = (function () {
     return {
       id: x.id, ref: ref(x), status: x.status, statusLabel: POS_STATUS_LABELS[x.status] || x.status, items: x.items || [], total: x.total,
       fee: x.fee || 0, subtotal: Util.money(x.total - (x.fee || 0)),
-      saleId: x.saleId, saleName: sale.name || '', customerId: x.customerId || '', customerName: x.customerName || '', customerPhone: x.customerPhone || '',
+      saleId: x.saleId, saleName: sale.name || '', customerId: x.customerId || '', customerName: x.customerName || '', customerPhone: Util.phoneLocal(x.customerPhone),
       note: x.note || '', createdAt: x.createdAt, createdAtText: Time.fmt(x.createdAt), createdByName: nameOf(x.createdBy),
       paidAmount: x.paidAmount || 0, paidAtText: Time.fmt(x.paidAt), confirmation: x.confirmation || '', paymentSource: x.paymentSource || '',
       paymentSourceLabel: x.paymentSource === 'NEDARIM_AUTO' ? 'אושר אוטומטית מנדרים פלוס' : (x.paymentSource === 'MANUAL' ? 'נרשם ידנית לפי מספר אישור מנדרים' : ''),

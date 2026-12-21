@@ -606,7 +606,7 @@ var Orders = (function () {
     var cat = catalog(sale.id);
     var c = Db.get('Customers', o.customerId);
     var v = view(o, sale, cat);
-    v.customer = c ? { id: c.id, name: Auth.displayName(c), firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), email: c.email, phone: c.phone, phone2: c.phone2 || '', wifeName: c.wifeName || '' } : null;
+    v.customer = c ? { id: c.id, name: Auth.displayName(c), firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), email: c.email, phone: Util.phoneLocal(c.phone), phone2: Util.phoneLocal(c.phone2), wifeName: c.wifeName || '' } : null;
     v.adminNotes = o.adminNotes || '';
     v.noPrepay = !!o.noPrepay; v.customerNoPrepay = !!(c && c.noPrepay);
     v.sale = Sales.summary(sale);

@@ -89,7 +89,7 @@ test('one label per carton, unit products in one carton per order, sorted produc
   ]);
   const l = d.labels[2];
   assert.strictEqual(l.firstName, 'דוד');
-  assert.strictEqual(l.phone, '050-0000001');
+  assert.strictEqual(l.phone, '0500000001');
   assert.strictEqual(l.shape, 'circle');
   assert.ok(/^[A-Z0-9]{8}$/.test(l.orderRef));
   assert.strictEqual(l.qtyText, '', 'no weight or carton type on a carton label');

@@ -35,7 +35,7 @@ var Auth = (function () {
     var phone = Util.str(v, 20);
     Util.assert(phone, 'VALIDATION', 'יש להזין מספר טלפון');
     Util.assert(/^\+?[0-9]{9,15}$/.test(phone.replace(/[\s\-]/g, '')), 'VALIDATION', 'מספר טלפון לא תקין');
-    return phone;
+    return Util.phoneLocal(phone);
   }
   function hasPhone(c) { return !!(c && String(c.phone || '').trim()); }
   /** שם מלא: לפחות שתי מילים (פרטי ומשפחה), ולא כתובת דוא"ל (Google לפעמים לא מחזירה שם). */
@@ -65,7 +65,7 @@ var Auth = (function () {
     var c = o && o.customerId ? Db.get('Customers', o.customerId) : null;
     return c ? displayName(c) : String((o && o.customerName) || '');
   }
-  function orderCustomerPhone(o) { var c = o && o.customerId ? Db.get('Customers', o.customerId) : null; return c ? String(c.phone || '') : ''; }
+  function orderCustomerPhone(o) { var c = o && o.customerId ? Db.get('Customers', o.customerId) : null; return c ? Util.phoneLocal(c.phone) : ''; }
   // ---------- תחנת חלוקה קבועה ללקוח (מקטלוג התחנות) ----------
   function activeStations() {
     return Db.where('Stations', function (s) { return s.active; })
@@ -89,7 +89,7 @@ var Auth = (function () {
     var s = Util.str(v, 20);
     if (!s) return '';
     Util.assert(/^\+?[0-9]{9,15}$/.test(s.replace(/[\s\-]/g, '')), 'VALIDATION', 'מספר הטלפון של האישה לא תקין');
-    return s;
+    return Util.phoneLocal(s);
   }
   /**
    * שם מהטופס: שם פרטי ושם משפחה בשדות נפרדים (או שם מלא – תאימות לאחור).
@@ -124,8 +124,8 @@ var Auth = (function () {
     if (!c) return null;
     var st = stationOf(c);
     return {
-      id: c.id, name: c.name, email: c.email, phone: c.phone, role: c.role, hasPassword: !!c.passwordHash, hasGoogle: !!c.googleSub,
-      firstName: firstNameOf(c), lastName: lastNameOf(c), displayName: displayName(c), city: c.city || '', street: c.street || '', phone2: c.phone2 || '',
+      id: c.id, name: c.name, email: c.email, phone: Util.phoneLocal(c.phone), role: c.role, hasPassword: !!c.passwordHash, hasGoogle: !!c.googleSub,
+      firstName: firstNameOf(c), lastName: lastNameOf(c), displayName: displayName(c), city: c.city || '', street: c.street || '', phone2: Util.phoneLocal(c.phone2),
       wifeName: c.wifeName || '', stationId: st ? st.id : '', stationName: st ? st.name : '',
       profileComplete: profileComplete(c)
     };

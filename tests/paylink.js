@@ -102,7 +102,7 @@ test('after weights are confirmed: awaiting payment, pay link with locked amount
   assert.strictEqual(q.Amount, String(fin));
   assert.strictEqual(q.AmountLock, '1');
   assert.strictEqual(q.ClientName, 'לקוח אחד');
-  assert.strictEqual(q.Phone, '050-0000000');
+  assert.strictEqual(q.Phone, '0500000000');   // הטלפון נשמר בספרות בלבד (05…)
   assert.ok(q.comment.indexOf(done.order.orderRef) >= 0 && q.comment.indexOf('מכירת בדיקה') >= 0);
   assert.strictEqual(q.OnlyShekel, '1');
   assert.ok(!rows('Payments').some((p) => p.orderId === o1), 'nothing is charged automatically');

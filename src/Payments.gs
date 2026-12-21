@@ -356,7 +356,7 @@ var Payments = (function () {
     var c = Db.get('Customers', order.customerId) || {};
     var sale = Sales.get(order.saleId) || {};
     var q = [
-      ['Amount', String(due)], ['AmountLock', '1'], ['ClientName', c.name || ''], ['Phone', c.phone || ''],
+      ['Amount', String(due)], ['AmountLock', '1'], ['ClientName', c.name || ''], ['Phone', Util.phoneLocal(c.phone)],
       ['comment', 'הזמנה ' + orderRef(order) + (sale.name ? ' – ' + sale.name : '')],
       // מספר ההזמנה בשדה ההערות, נעול – כך התשלום מזוהה אוטומטית בעדכון מנדרים (Webhook)
       ['Avour', 'הזמנה ' + orderRef(order)], ['AvourLock', '1'],

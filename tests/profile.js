@@ -61,7 +61,7 @@ test('several stations: station is required, must be an active catalog station; 
   assert.strictEqual(u.stationId, catB);
   assert.strictEqual(u.stationName, 'תחנה ב');
   assert.strictEqual(u.wifeName, 'רחל');
-  assert.strictEqual(u.phone2, '052-0000002');
+  assert.strictEqual(u.phone2, '0520000002');
   assert.strictEqual(u.displayName, 'משפחהfull יוסף', 'display name = family + husband');
   const plain = ok('auth.register', base('plain', { stationId: catA })).user;
   assert.strictEqual(plain.wifeName, '');
@@ -136,7 +136,7 @@ test('admin customer list shows wife name, phones and station', () => {
   const c = list.find((x) => x.email === 'full@example.test');
   assert.strictEqual(c.wifeName, 'רחל');
   assert.strictEqual(c.stationName, 'תחנה ג');
-  assert.strictEqual(c.phone2, '052-0000002');
+  assert.strictEqual(c.phone2, '0520000002');
 });
 
 console.log(results.join('\n'));
