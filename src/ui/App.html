@@ -2325,8 +2325,6 @@
     // קובץ החברה
     html += '<div class="card"><h2 style="margin-top:0">קובץ החברה</h2><input type="file" id="fin-file" accept=".xlsx" data-ch="finFile" style="display:none">' +
       (sup ? '<p><b>' + esc(sup.fileName || 'קובץ') + '</b> · הועלה ' + esc(sup.uploadedAtText) + ' · ' + kg(sup.kg) + ' · ' + sup.cartons + ' קרטונים' + (sup.cartonsMissing ? ' (+' + sup.cartonsMissing + ' שורות בלי מספר קרטונים)' : '') + ' · לתשלום לחברה <b>' + money(sup.amount) + '</b></p>' +
-        '<div class="table-wrap"><table><thead><tr><th>תחנה (גיליון)</th><th>קרטונים</th><th>ק"ג</th><th>לתשלום</th></tr></thead><tbody>' +
-        sup.stations.map(function (s) { return '<tr><td>' + esc(s.name) + '</td><td>' + (s.cartons || '') + '</td><td>' + kg(s.kg) + '</td><td>' + money(s.amount) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
         (sup.unmatched.length ? '<p class="note small"><b>מוצרים מהקובץ שלא הותאמו למוצר באתר</b> (לא נכנסים להשוואה): ' + sup.unmatched.map(function (u) { return esc(u.name) + ' – ' + kg(u.kg) + ', ' + money(u.amount); }).join(' · ') + '. להתאמה – העלו את הקובץ שוב.</p>' : '') +
         '<div class="row"><button class="btn" data-a="finUpload">העלאת קובץ מעודכן…</button><button class="btn" data-a="finClear">הסרת הקובץ</button></div>'
         : '<p class="small">העלו את קובץ האקסל שקיבלתם מהחברה (מה הגיע לכל תחנה, כמה ק"ג ובכמה). הקובץ נקרא בדפדפן, ונשמרות רק שורות המוצרים.</p><button class="btn primary" data-a="finUpload">העלאת קובץ החברה…</button>') + '</div>';
