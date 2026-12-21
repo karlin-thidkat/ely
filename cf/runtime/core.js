@@ -125,6 +125,7 @@ export class AppCore {
     const pick = () => relays.filter((x) => !full[x.i] && !pausedUntil(x.i)).sort((a, b) => sentBy(a.i) - sentBy(b.i) || a.i - b.i)[0];
     const resumeAt = () => Math.min.apply(null, relays.map((x) => pausedUntil(x.i) || now + RELAY_PAUSE));
     let allFull = false;
+    const broken = {};   // חשבון שהחזיר שגיאה שאינה מכסה בסבב הזה (סוד שגוי, תקלה) – מספר החשבון → השגיאה
     for (const r of rows) {
       let relay = null;
       const forced = r.via != null;
@@ -144,6 +145,11 @@ export class AppCore {
           quotaHit = !!(e && e.quota);
           if (e && e.quota && relay && !forced) {
             full[relay.i] = true; sql.exec('INSERT OR REPLACE INTO _props (k, v) VALUES (?, ?)', 'relayfull:' + relay.i, String(Date.now()));
+            const next = pick();
+            if (next) { relay = next; continue; }
+          } else if (relay && !forced && relays.length > 1) {
+            // שגיאה אחרת בחשבון (סוד שגוי, השליח לא זמין…) – עד סוף הסבב לא שולחים ממנו, ומנסים את אותה הודעה מהחשבון הבא
+            full[relay.i] = true; broken[relay.i] = err;
             const next = pick();
             if (next) { relay = next; continue; }
           }
@@ -182,6 +188,16 @@ export class AppCore {
         if (app.Db.first('Alerts', (a) => a.kind === 'EMAIL_QUOTA' && a.entityId === 'relays:' + hour)) return;
         app.Alerts.safeRaise('EMAIL_QUOTA', 'חשבונות ה-Gmail הגיעו למכסת השליחה של Google. ' + waiting + ' מיילים ממתינים בתור, והאתר ינסה לשלוח אותם שוב בעוד שעה – אין צורך לעשות דבר.', 'Email', 'relays:' + hour, null);
       });
+    }
+    const brokenIds = Object.keys(broken);
+    if (brokenIds.length) {
+      // התראה בלוח הבקרה (פעם בשעה לכל חשבון): המיילים יצאו מחשבון אחר, אבל צריך לתקן את החשבון התקול
+      const hour = Math.floor(now / RELAY_PAUSE);
+      await this.run((app) => brokenIds.forEach((i) => {
+        if (app.Db.first('Alerts', (a) => a.kind === 'EMAIL_RELAY_ERROR' && a.entityId === 'relay' + i + ':' + hour)) return;
+        app.Alerts.safeRaise('EMAIL_RELAY_ERROR', 'חשבון Gmail ' + i + ' מחזיר שגיאה ולכן המיילים נשלחים מחשבון אחר: ' + broken[i] +
+          (/forbidden/.test(broken[i]) ? ' (הסוד GAS_RELAY_SECRET_' + (Number(i) === 1 ? '' : i) + ' ב-Cloudflare שונה מהסוד בפרויקט של החשבון).' : '.'), 'Email', 'relay' + i + ':' + hour, null);
+      }));
     }
     const left = sql.exec("SELECT COUNT(*) AS n FROM _outbox WHERE status = 'PENDING'").toArray()[0].n;
     return Number(left) > 0;

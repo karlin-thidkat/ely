@@ -324,6 +324,20 @@ await test('two Gmail accounts: the second sends when the first reaches its dail
   await c3.flushOutbox();
   assert.strictEqual(db3.sql.exec('SELECT status FROM _outbox WHERE id = ?', id3).toArray()[0].status, 'SENT');
   assert.strictEqual(sent2.length, n3 + 1, 'sent through account 3');
+  // חשבון 3 עם סוד שגוי: מיילים רגילים עוברים לחשבון אחר ונשלחים, ונוצרת התראה
+  c3.setEnv(Object.assign({}, env3, { GAS_RELAY_URL_3: R2, GAS_RELAY_SECRET_3: 'wrong' }));
+  db3.sql.exec("UPDATE _outbox SET via = 1 WHERE via IS NULL");
+  db3.sql.exec("INSERT INTO _outbox (to_addr, subject, html, from_name, reply_to, status, attempts, created_at, next_at) VALUES ('f@example.test', 'fb', 'x', '', '', 'PENDING', 0, 0, 0)");
+  const idFb = Number(db3.sql.exec('SELECT last_insert_rowid() AS id').toArray()[0].id);
+  // חשבון 3 שלח הכי פחות – הוא ייבחר ראשון ויחזיר forbidden
+  db3.sql.exec("UPDATE _outbox SET sent_at = CASE WHEN via = 3 THEN 0 ELSE ? END WHERE status = 'SENT'", Date.now());
+  await c3.flushOutbox();
+  const fb = db3.sql.exec('SELECT status, via FROM _outbox WHERE id = ?', idFb).toArray()[0];
+  assert.strictEqual(fb.status, 'SENT', 'fell back to another account');
+  assert.notStrictEqual(fb.via, 3);
+  const alerts = db3.sql.exec('SELECT data FROM "t_Alerts"').toArray().map((x) => JSON.parse(x.data)).filter((x) => x.kind === 'EMAIL_RELAY_ERROR');
+  assert.strictEqual(alerts.length, 1, 'one alert for the broken account');
+  assert.ok(/Gmail 3/.test(alerts[0].message) && /GAS_RELAY_SECRET_3/.test(alerts[0].message), alerts[0].message);
   // חשבון 2 לא מוגדר
   c3.setEnv(Object.assign({}, env3, { GAS_RELAY_URL_2: '' }));
   const idNo = ins(2);
