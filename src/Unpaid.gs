@@ -1,0 +1,104 @@
+/**
+ * מועד אחרון לתשלום מראש (גבייה מראש בקישור נדרים פלוס).
+ *
+ * הזמנה מאושרת שלא שולם עליה דבר צריכה להיות משולמת עד מועד אחרון:
+ *   - המועד: payDeadlineHours שעות מאישור ההזמנה, אבל לא יותר משעתיים אחרי סגירת המכירה
+ *     (ולפחות שעה מהאישור – כדי שמי שמזמין ברגע האחרון יספיק לשלם). 0 = הכלי כבוי.
+ *   - payReminderHoursBefore שעות לפני המועד – מייל תזכורת עם כפתור התשלום (פעם אחת להזמנה).
+ *   - אחרי המועד:
+ *       autoCancelUnpaid כבוי (ברירת המחדל) – התראה למנהל, והמנהל מבטל מהרשימה «הזמנות שלא שולמו בזמן» אחרי תצוגה מקדימה.
+ *       autoCancelUnpaid פעיל – ההזמנה מתבטלת אוטומטית, והלקוח מקבל מייל.
+ * הזמנה ששולמה בה חלק מהסכום (למשל הלקוח הוסיף קרטון) לא נחשבת «לא שולמה» – היא מופיעה רק במסך החובות.
+ */
+var Unpaid = (function () {
+  var HOUR = 3600000;
+
+  function hours() { return Math.max(0, Number(Settings.get('payDeadlineHours')) || 0); }
+  function enabled() { return Payments.prepayMode() && hours() > 0; }
+
+  function startOf(o) { return o.payClockAt || o.confirmedAt || 0; }
+  function deadlineOf(o, sale) {
+    var start = startOf(o);
+    var d = start + hours() * HOUR;
+    if (sale && sale.closeAt) d = Math.min(d, Math.max(sale.closeAt + 2 * HOUR, start + HOUR));
+    return d;
+  }
+  /** הזמנה מאושרת, לפני השקילה, עם יתרה לתשלום – ולא שולם עליה שום סכום. */
+  function isUnpaid(o) {
+    return o.status === 'CONFIRMED' && o.finalAmount == null && o.paymentStatus === 'AWAITING_PAYMENT' &&
+      !(Payments.chargedTotal(o.id) > 0) && Payments.dueOf(o) > 0;
+  }
+  function row(o, sale, now) {
+    var dl = deadlineOf(o, sale), c = Db.get('Customers', o.customerId) || {};
+    return {
+      orderId: o.id, orderRef: Payments.orderRef(o), customerName: Auth.orderCustomerName(o), phone: c.phone || '',
+      due: Payments.dueOf(o), confirmedAtText: Time.fmt(startOf(o)), deadline: dl, deadlineText: Time.fmt(dl),
+      overdue: now >= dl, remindedAtText: Time.fmt(o.payRemindedAt), payUrl: Payments.payUrl(o)
+    };
+  }
+
+  /** רשימה למנהל: כל ההזמנות במכירה שלא שולם עליהן דבר, עם המועד האחרון. */
+  function list(saleId) {
+    var sale = Sales.getOrThrow(saleId), now = Time.now();
+    var rows = Db.where('Orders', function (o) { return o.saleId === saleId && isUnpaid(o); })
+      .map(function (o) { return row(o, sale, now); })
+      .sort(function (a, b) { return a.deadline - b.deadline; });
+    return {
+      enabled: enabled(), hours: hours(), auto: Settings.get('autoCancelUnpaid') === true, prepay: Payments.prepayMode(),
+      rows: rows, overdue: rows.filter(function (r) { return r.overdue; }).length
+    };
+  }
+
+  /**
+   * ביטול הזמנות שלא שולמו (המנהל, מתוך הרשימה). כל הזמנה נבדקת שוב ברגע הביטול: אם בינתיים נרשם תשלום – היא לא מבוטלת.
+   * dryRun – רק מחזיר מה יבוטל.
+   */
+  function adminCancel(actor, p) {
+    var sale = Sales.getOrThrow(p.saleId);
+    var ids = (p.orderIds || []).map(String);
+    Util.assert(ids.length, 'VALIDATION', 'לא נבחרו הזמנות');
+    var out = { cancelled: [], skipped: [] };
+    ids.forEach(function (id) {
+      var o = Db.get('Orders', id);
+      if (!o || o.saleId !== sale.id) { out.skipped.push({ orderId: id, reason: 'ההזמנה לא נמצאה במכירה' }); return; }
+      if (!isUnpaid(o)) { out.skipped.push({ orderId: id, customerName: Auth.orderCustomerName(o), reason: 'כבר לא ממתינה לתשלום (אולי נרשם תשלום בינתיים)' }); return; }
+      if (!p.dryRun) Orders.cancelUnpaid(o, sale, actor, deadlineOf(o, sale));
+      out.cancelled.push({ orderId: id, customerName: Auth.orderCustomerName(o), orderRef: Payments.orderRef(o) });
+    });
+    if (!p.dryRun && out.cancelled.length) Audit.log(actor, 'UNPAID_CANCELLED', 'Sale', sale.id, { orders: out.cancelled.map(function (x) { return x.orderId; }) }, null, sale.id);
+    return out;
+  }
+
+  /** משימה מתוזמנת: תזכורות לפני המועד, ואחריו – ביטול אוטומטי או התראה למנהל. */
+  function tick() {
+    if (!enabled()) return;
+    var now = Time.now(), before = Math.max(0, Number(Settings.get('payReminderHoursBefore')) || 0) * HOUR;
+    var auto = Settings.get('autoCancelUnpaid') === true;
+    Db.where('Sales', function (s) { return s.status === 'OPEN' || s.status === 'CLOSED'; }).forEach(function (s) {
+      Util.withLock(function () {
+        var sale = Sales.get(s.id), overdue = [];
+        Db.where('Orders', function (o) { return o.saleId === s.id && isUnpaid(o); }).forEach(function (o) {
+          var dl = deadlineOf(o, sale);
+          if (now >= dl) { overdue.push(o); return; }
+          if (before && !o.payRemindedAt && now >= dl - before) {
+            Notify.payDeadlineReminder(o, sale, dl);
+            Db.update('Orders', o.id, { payRemindedAt: now });
+          }
+        });
+        if (!overdue.length) return;
+        if (auto) {
+          overdue.forEach(function (o) { Orders.cancelUnpaid(o, sale, Actor.system, deadlineOf(o, sale)); });
+          Audit.log(Actor.system, 'UNPAID_CANCELLED', 'Sale', sale.id, { orders: overdue.map(function (o) { return o.id; }), auto: true }, null, sale.id);
+        } else {
+          var key = sale.id + ':' + Time.dayKey(now);
+          if (!Db.first('Alerts', function (a) { return a.kind === 'UNPAID_OVERDUE' && a.entityId === key; })) {
+            Alerts.raise('UNPAID_OVERDUE', overdue.length + ' הזמנות במכירה "' + sale.name + '" לא שולמו עד המועד האחרון. ' +
+              'לפני ביטול כדאי לייבא את קובץ התשלומים מנדרים, ואז לפתוח במכירה את «הזמנות שלא שולמו בזמן…».', 'Sale', key, { saleId: sale.id }, sale.id);
+          }
+        }
+      });
+    });
+  }
+
+  return { enabled: enabled, deadlineOf: deadlineOf, isUnpaid: isUnpaid, list: list, adminCancel: adminCancel, tick: tick };
+})();

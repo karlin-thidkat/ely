@@ -342,6 +342,7 @@ var Auth = (function () {
       var u = publicUser(c);
       u.createdAtText = Time.fmt(c.createdAt);
       u.status = c.status;
+      u.noPrepay = !!c.noPrepay;
       return u;
     }).sort(function (a, b) { return String(a.displayName).localeCompare(String(b.displayName), 'he'); });
   }

@@ -92,6 +92,7 @@ var Templates = (function () {
       (applied > 0 ? '<br>זיכוי מהזמנה קודמת: <b>−' + Util.fmtMoney(applied) + '</b>' : '') +
       (applied < 0 ? '<br>יתרה לתשלום ממכירה קודמת: <b>+' + Util.fmtMoney(-applied) + '</b>' : '') +
       (due > 0 ? '<br><b>לתשלום עכשיו: ' + Util.fmtMoney(due) + '</b>' : '<br><b>לא נדרש תשלום נוסף.</b>') + '</p>' +
+      (due > 0 && Unpaid.enabled() && Unpaid.isUnpaid(order) ? '<p><b>יש לשלם עד ' + e(Time.fmtLong(Unpaid.deadlineOf(order, Sales.get(order.saleId)))) + '.</b> הזמנה שלא תשולם עד מועד זה תבוטל.</p>' : '') +
       (due > 0 ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + button(Payments.payUrl(order), 'לתשלום מאובטח') : '');
   }
 
@@ -132,7 +133,7 @@ var Templates = (function () {
       };
     },
     orderConfirmed: function (c, sale, calc, isUpdate, order) {
-      var prepay = Payments.prepayMode() && order;
+      var prepay = Payments.prepayMode() && order && !Payments.noPrepay(order);
       var due = prepay ? Payments.dueOf(order) : 0;
       return {
         subject: (isUpdate ? 'עדכון הזמנה – ' : 'אישור הזמנה – ') + sale.name,
@@ -148,11 +149,13 @@ var Templates = (function () {
           button(link('sale', { sale: sale.id }), 'לאזור האישי'))
       };
     },
-    orderCancelled: function (c, sale, credited) {
+    orderCancelled: function (c, sale, credited, unpaidDeadline) {
       return {
         subject: 'ביטול הזמנה – ' + sale.name,
         html: layout('ההזמנה בוטלה', '<p>שלום ' + e(c.name) + ',</p><p>הזמנתך במכירה "' + e(sale.name) +
-          '" בוטלה' + (Payments.linkMode() ? '.' : ' ותפיסת המסגרת בכרטיס האשראי שוחררה.') + '</p>' +
+          '" בוטלה' + (unpaidDeadline ? ', כי לא התקבל עליה תשלום עד ' + e(Time.fmtLong(unpaidDeadline)) + '.' : Payments.linkMode() ? '.' : ' ותפיסת המסגרת בכרטיס האשראי שוחררה.') + '</p>' +
+          (unpaidDeadline && Sales.phase(sale) === 'open' ? '<p>המכירה עדיין פתוחה – אפשר להזמין שוב ולשלם מיד באזור האישי.</p>' + button(link('sale', { sale: sale.id }), 'לאזור האישי') : '') +
+          (unpaidDeadline ? '<p>אם כבר שילמת – אנא השב/י למייל זה ונבדוק.</p>' : '') +
           (credited > 0 ? '<p><b>' + Util.fmtMoney(credited) + ' נשמרו לזכותך</b> וינוכו אוטומטית מההזמנה הבאה.</p>' : ''))
       };
     },
@@ -216,6 +219,17 @@ var Templates = (function () {
           '<p>שלום ' + e(c.name) + ',</p><p>נפתחה טבלת המשקלים האישית שלך. יש להזין את המשקל בפועל של כל קרטון וללחוץ «אישור, סיימתי להזין את כל המשקלים».</p>' +
           '<p>קרטון שלא יוזן לו משקל עד ' + e(Time.fmtLong(deadline)) + ' יחויב לפי המשקל המרבי שלו.</p>' +
           button(link('home', {}), 'לטבלת המשקלים'))
+      };
+    },
+    payDeadlineReminder: function (c, sale, order, due, deadline) {
+      return {
+        subject: 'תזכורת: תשלום ההזמנה – ' + sale.name,
+        html: layout('ההזמנה שלך עדיין לא שולמה',
+          '<p>שלום ' + e(c.name) + ',</p><p>הזמנתך במכירה "' + e(sale.name) + '" אושרה, אבל עדיין לא התקבל עליה תשלום.</p>' +
+          '<p><b>יש לשלם עד ' + e(Time.fmtLong(deadline)) + '.</b> הזמנה שלא תשולם עד מועד זה תבוטל.</p>' +
+          '<p>לתשלום: <b>' + Util.fmtMoney(due) + '</b>. התשלום בדף המאובטח של נדרים פלוס, והסכום כבר ממולא.</p>' +
+          button(Payments.payUrl(order), 'לתשלום מאובטח') +
+          '<p style="font-size:13px;color:#666">אם כבר שילמת – אין צורך לעשות דבר. אם שילמת לפני יותר מכמה שעות וההזמנה עדיין מופיעה כלא משולמת, אנא השב/י למייל זה.</p>')
       };
     },
     weightsReminder: function (c, sale, deadline) {
@@ -343,9 +357,13 @@ var Notify = (function () {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue(isUpdate ? 'ORDER_UPDATED' : 'ORDER_CONFIRMED', c.email, Templates.orderConfirmed(c, sale, calc, isUpdate, order), { sendNow: true });
     },
-    orderCancelled: function (order, sale, credited) {
+    orderCancelled: function (order, sale, credited, unpaidDeadline) {
       var c = customer(order.customerId); if (!c) return;
-      Email.enqueue('ORDER_CANCELLED', c.email, Templates.orderCancelled(c, sale, credited), { sendNow: true });
+      Email.enqueue('ORDER_CANCELLED', c.email, Templates.orderCancelled(c, sale, credited, unpaidDeadline), { sendNow: true });
+    },
+    payDeadlineReminder: function (order, sale, deadline) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('PAY_DEADLINE_REMINDER', c.email, Templates.payDeadlineReminder(c, sale, order, Payments.dueOf(order), deadline), { dedupeKey: 'payrem:' + order.id + ':' + deadline });
     },
     creditEarned: function (order, sale, paid, credit, balance) {
       var c = customer(order.customerId); if (!c) return;

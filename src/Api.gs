@@ -135,6 +135,9 @@ var Api = (function () {
 
   route('admin.settings.get', 'admin', false, function () { return { settings: Settings.all(), toggles: Settings.emailToggles() }; });
   route('admin.settings.save', 'admin', true, function (ctx, p) { return Settings.save(ctx.actor, p.settings, p.toggles); });
+  route('admin.payments.setNoPrepay', 'admin', true, function (ctx, p) { return Payments.setNoPrepay(ctx.actor, { orderId: p.orderId, customerId: p.customerId, on: !!p.on }); });
+  route('admin.orders.unpaid', 'admin', false, function (ctx, p) { return Unpaid.list(Util.str(p.saleId, 64)); });
+  route('admin.orders.cancelUnpaid', 'admin', true, function (ctx, p) { return Unpaid.adminCancel(ctx.actor, { saleId: Util.str(p.saleId, 64), orderIds: [].concat(p.orderIds || []).slice(0, 500), dryRun: !!p.dryRun }); });
   route('admin.emails.list', 'admin', false, function (ctx, p) { return Email.list(p.limit); });
   route('admin.emails.test', 'admin', true, function (ctx, p) { return Email.testSend(ctx.actor, p.to, p.relay); });
   route('admin.emails.relayStats', 'admin', false, function () { return Email.relayStats(); });

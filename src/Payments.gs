@@ -50,10 +50,16 @@ var Payments = (function () {
    * אחרי השקילה: אם שולם יותר מהסכום הסופי – ההפרש נזקף ליתרת זיכוי של הלקוח ומנוכה אוטומטית בהזמנה הבאה.
    */
   function prepayMode() { return linkMode() && Settings.get('prepayMax') !== false; }
+  /** המנהל פטר מתשלום מראש את ההזמנה, או את הלקוח (לקוח קבוע): התשלום אחרי השקילה, כמו כשהגבייה מראש כבויה. */
+  function noPrepay(order) {
+    if (order.noPrepay) return true;
+    var c = Db.get('Customers', order.customerId);
+    return !!(c && c.noPrepay);
+  }
   /** הסכום שההזמנה צריכה לכסות: הסכום הסופי אחרי השקילה; לפני כן – בגבייה מראש, הסכום המרבי. */
   function targetOf(order) {
     if (order.finalAmount != null) return order.finalAmount;
-    return prepayMode() && order.status === 'CONFIRMED' ? (order.maxTotal || 0) : 0;
+    return prepayMode() && order.status === 'CONFIRMED' && !noPrepay(order) ? (order.maxTotal || 0) : 0;
   }
   /** יתרה לתשלום: היעד פחות מה ששולם ופחות זיכוי שנוצל. לעולם לא שלילי. */
   function dueOf(order) { return Util.money(Math.max(0, targetOf(order) - chargedTotal(order.id) - (order.creditApplied || 0))); }
@@ -130,7 +136,10 @@ var Payments = (function () {
     else if (delta < 0) addCredit(order.customerId, -delta, 'RETURNED', order, actor, 'החזרת זיכוי שלא נוצל (ההזמנה הוקטנה)');
     Db.update('Orders', order.id, { creditApplied: want });
     order = Db.get('Orders', order.id);
-    var status = !prepayMode() ? 'PAY_LATER' : (dueOf(order) > 0 ? 'AWAITING_PAYMENT' : 'PREPAID');
+    // פטור מתשלום מראש: «ייגבה אחרי השקילה», אלא אם הלקוח כבר שילם את כל הסכום המרבי
+    var status = !prepayMode() ? 'PAY_LATER'
+      : noPrepay(order) ? (chargedTotal(order.id) + Math.max(0, order.creditApplied || 0) >= (order.maxTotal || 0) - 0.005 && order.maxTotal > 0 ? 'PREPAID' : 'PAY_LATER')
+      : (dueOf(order) > 0 ? 'AWAITING_PAYMENT' : 'PREPAID');
     return Db.update('Orders', order.id, { paymentStatus: status, chargedAmount: chargedTotal(order.id) });
   }
   /**
@@ -151,6 +160,30 @@ var Payments = (function () {
     }
     Db.update('Orders', order.id, { creditApplied: 0, chargedAmount: 0 });
     return Util.money(applied + total);
+  }
+  /**
+   * פטור מתשלום מראש (המנהל): להזמנה אחת (orderId) או ללקוח קבוע (customerId – כל ההזמנות שלו, גם הבאות).
+   * הזמנות פתוחות (מאושרות, לפני השקילה) מתעדכנות מיד: יוצאות מ«ממתין לתשלום», בלי תזכורת ובלי ביטול לפי המועד האחרון.
+   */
+  function setNoPrepay(actor, p) {
+    var on = !!p.on, orders;
+    if (p.customerId) {
+      var c = Db.getOrThrow('Customers', String(p.customerId), 'הלקוח לא נמצא');
+      Db.update('Customers', c.id, { noPrepay: on });
+      Audit.log(actor, on ? 'NO_PREPAY_ON' : 'NO_PREPAY_OFF', 'Customer', c.id, null);
+      orders = Db.where('Orders', function (o) { return o.customerId === c.id && o.status === 'CONFIRMED' && o.finalAmount == null; });
+    } else {
+      var o = Db.getOrThrow('Orders', String(p.orderId), 'ההזמנה לא נמצאה');
+      Db.update('Orders', o.id, { noPrepay: on });
+      Audit.log(actor, on ? 'NO_PREPAY_ON' : 'NO_PREPAY_OFF', 'Order', o.id, { saleId: o.saleId }, null, o.saleId);
+      orders = o.status === 'CONFIRMED' && o.finalAmount == null ? [Db.get('Orders', o.id)] : [];
+    }
+    orders.forEach(function (o) {
+      if (linkMode()) syncLinkOrder(o.id, actor);
+      if (on) Db.update('Orders', o.id, { payClockAt: Time.now(), payRemindedAt: 0 });   // אם יבוטל הפטור – מועד אחרון חדש מעכשיו
+      Sales.markDirty(o.saleId);
+    });
+    return { on: on, orders: orders.length };
   }
   /** עדכון מצב ההזמנה אחרי שנרשם תשלום (ידני או אוטומטי). */
   function afterPayment(orderId, actor) {
@@ -1223,7 +1256,7 @@ var Payments = (function () {
     resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
     listForOrder: listForOrder, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
     linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
-    prepayMode: prepayMode, creditBalance: creditBalance, openDebts: openDebts, debtView: debtView, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
+    prepayMode: prepayMode, noPrepay: noPrepay, setNoPrepay: setNoPrepay, creditBalance: creditBalance, openDebts: openDebts, debtView: debtView, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
     creditBackOrder: creditBackOrder, afterFinalChange: afterFinalChange, paymentByConfirmation: paymentByConfirmation, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending
   };
 })();

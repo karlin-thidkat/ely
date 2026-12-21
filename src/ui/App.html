@@ -237,9 +237,10 @@
     if (!o || o.status !== 'CONFIRMED' || o.finalAmount != null) return '';
     var credit = o.creditApplied > 0 ? '<br>זיכוי מהזמנה קודמת: <b>' + money(o.creditApplied) + '</b>'
       : (o.creditApplied < 0 ? '<br>כולל יתרה לתשלום ממכירה קודמת: <b>' + money(-o.creditApplied) + '</b>' : '');
-    if (o.payUrl) return paidNote(o) + '<div class="note"><p>' + PREPAY_NOTICE + '</p><p>לתשלום ' + ((o.paid || []).length ? 'ההפרש' : 'עכשיו') + ': <b>' + money(o.due) + '</b>' + credit +
+    if (o.payUrl) return paidNote(o) + '<div class="note"><p>' + PREPAY_NOTICE + '</p>' + (o.payDeadlineText ? '<p style="color:#b91c1c"><b>יש לשלם עד ' + esc(o.payDeadlineText) + '.</b> הזמנה שלא תשולם עד מועד זה תבוטל.</p>' : '') + '<p>לתשלום ' + ((o.paid || []).length ? 'ההפרש' : 'עכשיו') + ': <b>' + money(o.due) + '</b>' + credit +
       '<br><span class="small">התשלום בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא.</span></p>' + payButton(o) + '</div>';
     if (o.paymentStatus === 'PREPAID') return paidNote(o) + '<p class="note small">' + (credit ? credit.slice(4) + '<br>' : '') + PREPAY_SHORT + '</p>';
+    if (o.paymentStatus === 'PAY_LATER' && prepay()) return '<p class="note small">ההזמנה אושרה בלי תשלום מראש. התשלום יתבקש אחרי עדכון המשקלים.</p>';
     return '';
   }
   /** כפתור לתשלום בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). */
@@ -1243,7 +1244,8 @@
             '<td class="small">' + (c.city || c.street ? esc([c.street, c.city].filter(Boolean).join(', ')) : (isAdm ? '' : chip('חסרה', 'warn'))) + '</td>' +
             '<td class="small">' + (c.stationName ? esc(c.stationName) : (isAdm ? '' : chip('לא נבחרה', 'warn'))) + '</td>' +
             '<td>' + (c.creditBalance < 0 ? chip('חוב ' + money(-c.creditBalance), 'warn') + ' ' : c.creditBalance ? '<b>' + money(c.creditBalance) + '</b> ' : '<span class="muted">—</span> ') + '<button class="btn small" data-a="editCredit" data-id="' + esc(c.id) + '">עדכון</button></td>' +
-            '<td>' + (c.role === 'admin' ? chip('מנהל', 'warn') : 'לקוח') + '</td>' +
+            '<td>' + (c.role === 'admin' ? chip('מנהל', 'warn') : 'לקוח' + (prepay() ? '<div>' + (c.noPrepay ? chip('בלי תשלום מראש', 'ok') + ' <button class="btn small" data-a="noPrepay" data-on="0" data-cid="' + esc(c.id) + '">ביטול</button>'
+              : '<button class="btn small" data-a="noPrepay" data-on="1" data-cid="' + esc(c.id) + '">פטור מתשלום מראש</button>') + '</div>' : '')) + '</td>' +
             '<td class="small">' + (c.hasPassword ? 'סיסמה ' : '') + (c.hasGoogle ? 'Google' : '') + '</td><td class="small">' + esc(c.createdAtText) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     });
@@ -1583,6 +1585,9 @@
     ['sessionDays', 'משך התחברות (ימים)', 'number'], ['backupKeep', 'מספר גיבויים לשמירה', 'number'],
     ['paymentLinkUrl', 'קישור לדף התשלום בנדרים פלוס (למשל https://nedar.im/…). ריק = סליקת אשראי', 'url'],
     ['prepayMax', 'גבייה כבר באישור ההזמנה, לפי המשקל המרבי (ההפרש אחרי השקילה נשמר ללקוח כזיכוי למכירה הבאה). כבוי = תשלום אחרי עדכון המשקלים', 'checkbox'],
+    ['payDeadlineHours', 'מועד אחרון לתשלום מראש – תוך כמה שעות מאישור ההזמנה (לכל המאוחר שעתיים אחרי סגירת המכירה). 0 = ללא מועד אחרון', 'number'],
+    ['payReminderHoursBefore', 'תזכורת תשלום במייל – כמה שעות לפני המועד האחרון (0 = ללא)', 'number'],
+    ['autoCancelUnpaid', 'ביטול אוטומטי של הזמנה שלא שולמה עד המועד (מומלץ רק כשהתשלומים מנדרים נרשמים אוטומטית). כבוי = התראה, והביטול מהרשימה «הזמנות שלא שולמו בזמן» במכירה', 'checkbox'],
     ['confirmPauseUntil', 'חסימת אישור הזמנות עד (הלקוחות יכולים רק למלא סל; בסיום תישלח תזכורת לסגירת ההזמנה). ריק = ללא חסימה', 'datetime'],
     ['weightsPauseUntil', 'חסימת עדכון משקלים עד (הלקוחות רואים את הטבלה אך לא יכולים להזין או לאשר; החיוב האוטומטי והתזכורת נדחים – החיוב לא לפני 3 שעות מסיום החסימה). ריק = ללא חסימה', 'datetime']
   ];
@@ -1739,7 +1744,8 @@
       acts.map(function (a) { return '<button class="btn ' + a[2] + '" data-a="saleAction" data-op="' + a[0] + '">' + esc(a[1]) + '</button>'; }).join('') +
       '<button class="btn" data-a="rebuildReport">עדכון הדוח</button><button class="btn" data-a="downloadXlsx">הורדת Excel</button>' +
       (['CLOSED', 'WEIGHTS_OPEN', 'COMPLETED'].indexOf(s.status) >= 0 ? '<button class="btn" data-a="weightsPdf">דוח משקלים (PDF)</button>' : '') +
-      (payByLink() ? '<button class="btn" data-a="importPayments">ייבוא תשלומים מנדרים…</button><button class="btn" data-a="voidDupImports">ביטול תשלומים כפולים מייבוא…</button>' : '') + '</div></div>' +
+      (payByLink() ? '<button class="btn" data-a="importPayments">ייבוא תשלומים מנדרים…</button><button class="btn" data-a="voidDupImports">ביטול תשלומים כפולים מייבוא…</button>' : '') +
+      (prepay() ? '<button class="btn" data-a="unpaidOrders">הזמנות שלא שולמו בזמן…</button>' : '') + '</div></div>' +
       tabs(SALE_TABS, S.ctx.tab, 'saleTab') + '<div id="sale-body"></div>';
     setMain(html);
     SALE_TAB[S.ctx.tab]();
@@ -1949,6 +1955,53 @@
             toast('התשלומים הכפולים בוטלו');
             $('dup-cancel').onclick = function () { closeModal(); if (fromCheck) go('admin', { tab: 'customers' }); else go('adminSale', { saleId: saleId, tab: S.ctx.tab }); };
           }, function (e) { if (e && e.code === 'STALE') { closeModal(); toast('הנתונים השתנו – פתחו שוב את הכלי לתצוגה מקדימה חדשה', true); } });
+        });
+      };
+    });
+  };
+  /** הזמנות שלא שולם עליהן דבר: המועד האחרון, תזכורת, וביטול (רק מה שהמנהל סימן) אחרי בדיקה חוזרת בשרת. */
+  function unpaidHtml(d) {
+    if (!d.rows.length) return '<p class="note">אין הזמנות שממתינות לתשלום מראש במכירה זו.</p>';
+    return '<div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="up-all" title="סימון כל ההזמנות שהמועד שלהן עבר"></th><th>לקוח</th><th>הזמנה</th><th>לתשלום</th><th>אושרה</th><th>מועד אחרון</th><th>תזכורת</th></tr></thead><tbody>' +
+      d.rows.map(function (r) {
+        return '<tr' + (r.overdue ? ' class="hl"' : '') + '><td><input type="checkbox" class="up-pick" value="' + esc(r.orderId) + '"' + (r.overdue ? ' data-over="1"' : '') + '></td>' +
+          '<td>' + esc(r.customerName) + '</td><td class="ltr small">' + esc(r.orderRef) + '</td><td>' + money(r.due) + '</td>' +
+          '<td class="small">' + esc(r.confirmedAtText) + '</td><td class="small">' + (r.overdue ? chip('עבר', 'bad') + ' ' : '') + esc(r.deadlineText) + '</td>' +
+          '<td class="small">' + (r.remindedAtText ? esc(r.remindedAtText) : '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  A.unpaidOrders = function (el) {
+    var saleId = S.ctx.v.sale.id;
+    busy(el, call('admin.orders.unpaid', { saleId: saleId })).then(function (d) {
+      var head = !d.enabled
+        ? '<p class="note bad small">לא הוגדר מועד אחרון לתשלום (הגדרות ← «מועד אחרון לתשלום מראש»), ולכן אין תזכורות ואין ביטול לפי מועד. אפשר בכל זאת לבטל מכאן הזמנות שלא שולמו.</p>'
+        : '<p class="small">מועד אחרון: ' + d.hours + ' שעות מאישור ההזמנה. ' + (d.auto ? '<b>ביטול אוטומטי פעיל</b> – הזמנה שהמועד שלה עבר מתבטלת לבד.' : 'ביטול אוטומטי כבוי – מבטלים מכאן.') + '</p>';
+      openModal('<h2>הזמנות שלא שולמו בזמן</h2>' + head +
+        '<p class="small">ברשימה רק הזמנות שלא נרשם עליהן <b>שום</b> תשלום. <b>לפני ביטול – ייבאו את קובץ התשלומים מנדרים</b>, כדי שלקוח ששילם לא יבוטל. ' +
+        'ההזמנות שנבחרו נבדקות שוב ברגע הביטול: הזמנה שנרשם בה תשלום בינתיים לא תבוטל. הלקוח מקבל מייל שההזמנה בוטלה כי לא שולמה, וזיכוי או חוב שנוצלו בה חוזרים לחשבונו.</p>' +
+        '<div id="up-out">' + unpaidHtml(d) + '</div><div class="row" style="margin-top:14px"><button class="btn danger" id="up-go">ביטול</button><button class="btn" type="button" id="up-close">סגירה</button></div>');
+      $('up-close').onclick = closeModal;
+      var picks = function () { return Array.prototype.filter.call(document.querySelectorAll('.up-pick'), function (i) { return i.checked; }).map(function (i) { return i.value; }); };
+      var label = function () { var n = picks().length; $('up-go').textContent = n ? 'ביטול ' + n + ' הזמנות' : 'לא נבחרה הזמנה'; $('up-go').disabled = !n; };
+      if ($('up-all')) $('up-all').onchange = function () {
+        var on = this.checked;
+        Array.prototype.forEach.call(document.querySelectorAll('.up-pick'), function (i) { i.checked = on && i.getAttribute('data-over') === '1'; });
+        label();
+      };
+      Array.prototype.forEach.call(document.querySelectorAll('.up-pick'), function (i) { i.onchange = label; });
+      label();
+      $('up-go').onclick = function () {
+        var btn = this, ids = picks();
+        if (!ids.length) return;
+        confirmDialogKeep('<p>לבטל <b>' + ids.length + '</b> הזמנות שלא שולמו? כל לקוח יקבל מייל שההזמנה בוטלה. אי אפשר לבטל את שליחת המיילים.</p>', 'up-out', 'כן, לבטל').then(function (yes) {
+          if (!yes) return;
+          busy(btn, call('admin.orders.cancelUnpaid', { saleId: saleId, orderIds: ids })).then(function (r) {
+            $('up-out').innerHTML = '<p class="note">בוטלו <b>' + r.cancelled.length + '</b> הזמנות.</p>' +
+              (r.skipped.length ? '<p class="note bad small">לא בוטלו:<br>' + r.skipped.map(function (x) { return esc((x.customerName || x.orderId) + ' – ' + x.reason); }).join('<br>') + '</p>' : '');
+            btn.style.display = 'none';
+            toast('ההזמנות בוטלו');
+            $('up-close').onclick = function () { closeModal(); go('adminSale', { saleId: saleId, tab: S.ctx.tab }); };
+          });
         });
       };
     });
@@ -2850,6 +2903,21 @@
   VIEWS.adminOrder = function (p) {
     return call('admin.orders.get', { orderId: p.orderId }).then(function (o) { S.ctx.o = o; renderAdminOrder(); });
   };
+  /** פטור מתשלום מראש: להזמנה (מדף ההזמנה) או ללקוח קבוע (מרשימת הלקוחות). */
+  A.noPrepay = function (el) {
+    var on = el.getAttribute('data-on') === '1', cid = el.getAttribute('data-cid');
+    var ask = on
+      ? (cid ? 'הלקוח יוכל להזמין בלי לשלם מראש, בכל המכירות, עד שתבטלו. הוא ישלם אחרי השקילה, ולא יקבל תזכורות או ביטול לפי המועד האחרון לתשלום.'
+        : 'ההזמנה תאושר בלי תשלום מראש: הלקוח ישלם אחרי השקילה, ולא יקבל תזכורת או ביטול לפי המועד האחרון לתשלום.')
+      : (cid ? 'לבטל את הפטור של הלקוח? בהזמנות הבאות (ובהזמנות פתוחות שלא נשקלו) הוא יתבקש לשלם מראש.' : 'לבטל את הפטור? הלקוח יתבקש לשלם מראש, עם מועד אחרון חדש מעכשיו.');
+    confirmDialog(on ? 'אישור בלי תשלום מראש' : 'ביטול הפטור', '<p>' + esc(ask) + '</p>', on ? 'אישור' : 'ביטול הפטור').then(function (yes) {
+      if (!yes) return;
+      busy(el, call('admin.payments.setNoPrepay', cid ? { customerId: cid, on: on } : { orderId: S.ctx.o.id, on: on })).then(function () {
+        toast(on ? 'נשמר – תשלום אחרי השקילה' : 'הפטור בוטל');
+        if (cid) go('admin', { tab: 'customers' }); else go('adminOrder', S.params);
+      });
+    });
+  };
   function renderAdminOrder() {
     var o = S.ctx.o, qty = {};
     (o.confirmedItems || []).forEach(function (i) { qty[i.saleProductId] = i.qty; });
@@ -2859,7 +2927,12 @@
       (o.customer.wifeName || o.customer.phone2 ? '<dt>האישה</dt><dd>' + esc(o.customer.wifeName || '') + (o.customer.phone2 ? ' · <span class="ltr">' + esc(o.customer.phone2) + '</span>' : '') + '</dd>' : '') +
       '<dt>אושרה</dt><dd>' + esc(o.confirmedAtText || '—') + '</dd><dt>מסגרת פעילה</dt><dd>' + money(o.holdTotal) + '</dd>' +
       '<dt>משקלים</dt><dd>' + esc(o.weightsStatusLabel) + '</dd><dt>סכום סופי</dt><dd>' + money(o.finalAmount) + ' (נגבה ' + money(o.chargedAmount) + ')</dd>' +
-      '<dt>תשלום</dt><dd>' + esc(o.paymentStatusLabel) + '</dd>' + (o.hasPendingChanges ? '<dt>שינויי לקוח</dt><dd>' + chip('ממתינים לאישור הלקוח', 'warn') + '</dd>' : '') + '</dl></div>';
+      '<dt>תשלום</dt><dd>' + esc(o.paymentStatusLabel) + '</dd>' +
+      (prepay() && o.status === 'CONFIRMED' && o.finalAmount == null ? '<dt>תשלום מראש</dt><dd>' + (o.customerNoPrepay
+        ? chip('הלקוח פטור (לקוח קבוע)', 'ok') + ' <span class="small muted">משנים ברשימת הלקוחות</span>'
+        : (o.noPrepay ? chip('ההזמנה פטורה – תשלום אחרי השקילה', 'ok') + ' <button class="btn small" data-a="noPrepay" data-on="0">ביטול הפטור</button>'
+          : '<button class="btn small" data-a="noPrepay" data-on="1">אישור בלי תשלום מראש…</button>')) + '</dd>' : '') +
+      (o.hasPendingChanges ? '<dt>שינויי לקוח</dt><dd>' + chip('ממתינים לאישור הלקוח', 'warn') + '</dd>' : '') + '</dl></div>';
     if (o.editable) {
       html += '<form data-submit="adminSaveOrder" class="card"><h2>עריכת הזמנה (מנהל)</h2><p class="small muted">הגדלה תתפוס מסגרת נוספת באמצעות האסימון השמור; הקטנה תשחרר את המסגרת המתאימה. כל שינוי מתועד ביומן.</p>' +
         '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון / יחידה</th><th>מחיר</th><th>כמות</th></tr></thead><tbody>' +

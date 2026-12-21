@@ -1,0 +1,161 @@
+'use strict';
+/**
+ * מועד אחרון לתשלום מראש: תזכורת, רשימה למנהל, ביטול (ידני / אוטומטי).
+ *   node tests/unpaid.js            (Apps Script)
+ *   RUNTIME=cf node tests/unpaid.js (Cloudflare)
+ * כל הנתונים סינתטיים (כתובות example.test).
+ */
+const assert = require('assert');
+const CF = process.env.RUNTIME === 'cf';
+const { load } = require(CF ? './harness-cf' : './harness');
+
+let passed = 0, failed = 0;
+const results = [];
+function test(name, fn) {
+  try { fn(); passed++; results.push('  ✓ ' + name); }
+  catch (e) { failed++; results.push('  ✗ ' + name + '\n      ' + (e && e.stack ? e.stack.split('\n').slice(0, 4).join('\n      ') : e)); }
+}
+const J = (x) => JSON.parse(JSON.stringify(x));
+const ADMIN = 'admin@example.test';
+const g = load({ props: { ENV: 'prod', CARDCOM_MODE: 'off', ADMIN_EMAILS: ADMIN, WEBAPP_URL: 'https://app.test/exec' } });
+if (!CF) g.setup();
+const at = (y, m, d, h, mi) => g.Time.fromLocal(y, m, d, h, mi || 0);
+const setNow = (ms) => g.Time.setNow(ms);
+const call = (a, p, t) => J(g.Api.handle(a, p || {}, t));
+function ok(a, p, t) { const r = call(a, p, t); if (!r.ok) throw new Error(a + ' failed: ' + JSON.stringify(r.error)); return r.data; }
+const rows = (t) => J(g.Db.all(t));
+const tick = () => { g.Db.reset(); g.Scheduler.run(); g.Db.reset(); };
+const queued = (type, to) => rows('EmailQueue').filter((r) => r.type === type && (!to || r.to === to));
+const items = (pid, qty) => [{ saleProductId: pid, qty }];
+const status = (id) => rows('Orders').find((o) => o.id === id).status;
+
+let admin, sale, p1, st1;
+const C = ['u1@example.test', 'u2@example.test', 'u3@example.test', 'u4@example.test'];
+const tok = {}, oid = {};
+
+setNow(at(2026, 12, 1, 10, 0));
+console.log('Running unpaid-deadline tests (' + (CF ? 'Cloudflare' : 'Apps Script') + ')…');
+
+test('setup: pay link + prepay; deadline 24h, reminder 6h before; auto-cancel off by default', () => {
+  admin = ok('auth.register', { city: 'עיר', street: 'רחוב 1', name: 'מנהל בדיקה', email: ADMIN, password: 'Admin1234', phone: '050-1234567' }).token;
+  C.forEach((e, i) => { tok[e] = ok('auth.register', { city: 'עיר', street: 'רחוב 1', name: 'לקוח ' + (i + 1), email: e, password: 'Passw0rd' + i, phone: '050-000000' + i }).token; });
+  ok('admin.settings.save', { settings: { paymentLinkUrl: 'https://nedar.im/TEST1', payDeadlineHours: 24, payReminderHoursBefore: 6 } }, admin);
+  const s = ok('admin.settings.get', {}, admin).settings;
+  assert.strictEqual(s.autoCancelUnpaid, false);
+  const ct = ok('admin.catalog.saveCartonType', { name: 'קרטון', maxWeightKg: 10, estWeightKg: 9 }, admin).id;
+  ok('admin.catalog.saveProduct', { name: 'עוף שלם', cartonTypeId: ct, pricePerKg: 40 }, admin);
+  ok('admin.catalog.saveStation', { name: 'תחנה', address: 'רחוב 1' }, admin);
+  sale = ok('admin.sales.create', { name: 'מכירה', openAt: '2026-12-06T08:00', closeAt: '2026-12-10T20:00', orderFee: 0 }, admin).id;
+  const v = ok('admin.sales.get', { saleId: sale }, admin);
+  p1 = v.products[0].id; st1 = v.stations[0].id;
+  ok('admin.sales.publish', { saleId: sale }, admin);
+  setNow(at(2026, 12, 6, 9, 0)); tick();
+});
+
+test('confirmation shows the deadline (customer page + email)', () => {
+  C.forEach((e) => {
+    oid[e] = ok('shop.saveDraft', { saleId: sale, items: items(p1, 1), stationId: st1 }, tok[e]).id;
+    ok('shop.confirm', { saleId: sale }, tok[e]);
+  });
+  const o = ok('shop.sale', { saleId: sale }, tok[C[0]]).order;
+  assert.ok(o.payDeadlineText, 'deadline shown to the customer');
+  const m = queued('ORDER_CONFIRMED', C[0]);
+  assert.ok(m.length && m[0].html.includes('יש לשלם עד') && m[0].html.includes('תבוטל'), 'deadline in the confirmation email');
+});
+
+test('paid orders are not on the list; partial payment is not "unpaid"', () => {
+  ok('admin.payments.markPaid', { orderId: oid[C[1]], amount: 400, reference: 'A1' }, admin);
+  ok('admin.payments.markPaid', { orderId: oid[C[2]], amount: 100, reference: 'A2' }, admin);
+  const d = ok('admin.orders.unpaid', { saleId: sale }, admin);
+  assert.strictEqual(d.enabled, true);
+  assert.deepStrictEqual(d.rows.map((r) => r.orderId).sort(), [oid[C[0]], oid[C[3]]].sort());
+  assert.strictEqual(d.overdue, 0);
+});
+
+test('reminder 6h before the deadline, once', () => {
+  setNow(at(2026, 12, 7, 2, 0)); tick();
+  assert.strictEqual(queued('PAY_DEADLINE_REMINDER').length, 0, 'not yet');
+  setNow(at(2026, 12, 7, 3, 30)); tick();
+  const r = queued('PAY_DEADLINE_REMINDER');
+  assert.strictEqual(r.length, 2);
+  assert.ok(r[0].html.includes('יש לשלם עד') && r[0].html.includes('Amount=400'), 'pay button with the amount');
+  setNow(at(2026, 12, 7, 5, 0)); tick();
+  assert.strictEqual(queued('PAY_DEADLINE_REMINDER').length, 2, 'only once per order');
+});
+
+test('after the deadline (auto off): nothing is cancelled, one admin alert; the admin cancels from the list', () => {
+  setNow(at(2026, 12, 7, 9, 30)); tick(); tick();
+  assert.strictEqual(status(oid[C[0]]), 'CONFIRMED');
+  assert.strictEqual(rows('Alerts').filter((a) => a.kind === 'UNPAID_OVERDUE').length, 1);
+  const d = ok('admin.orders.unpaid', { saleId: sale }, admin);
+  assert.strictEqual(d.overdue, 2);
+  // the customer paid in the meantime → not cancelled
+  ok('admin.payments.markPaid', { orderId: oid[C[3]], amount: 400, reference: 'A3' }, admin);
+  const r = ok('admin.orders.cancelUnpaid', { saleId: sale, orderIds: [oid[C[0]], oid[C[3]], oid[C[1]]] }, admin);
+  assert.strictEqual(r.cancelled.length, 1);
+  assert.strictEqual(r.skipped.length, 2);
+  assert.strictEqual(status(oid[C[0]]), 'CANCELLED');
+  assert.strictEqual(status(oid[C[3]]), 'CONFIRMED');
+  const m = queued('ORDER_CANCELLED', C[0]);
+  assert.ok(m.length === 1 && m[0].html.includes('לא התקבל עליה תשלום'), 'cancellation email explains why');
+});
+
+test('re-ordering after a cancellation starts a new deadline', () => {
+  ok('shop.saveDraft', { saleId: sale, items: items(p1, 1), stationId: st1 }, tok[C[0]]);
+  ok('shop.confirm', { saleId: sale }, tok[C[0]]);
+  const d = ok('admin.orders.unpaid', { saleId: sale }, admin);
+  const row = d.rows.find((r) => r.orderId === oid[C[0]]);
+  assert.ok(row && !row.overdue, 'fresh deadline');
+});
+
+test('auto-cancel on: the overdue order is cancelled by the scheduler', () => {
+  ok('admin.settings.save', { settings: { autoCancelUnpaid: true } }, admin);
+  setNow(at(2026, 12, 8, 12, 0)); tick();
+  assert.strictEqual(status(oid[C[0]]), 'CANCELLED');
+  assert.strictEqual(status(oid[C[1]]), 'CONFIRMED', 'paid order untouched');
+  assert.strictEqual(status(oid[C[2]]), 'CONFIRMED', 'partly paid order untouched');
+});
+
+test('deadline is at most 2 hours after the sale closes', () => {
+  setNow(at(2026, 12, 10, 19, 30));
+  ok('shop.saveDraft', { saleId: sale, items: items(p1, 1), stationId: st1 }, tok[C[0]]);
+  ok('shop.confirm', { saleId: sale }, tok[C[0]]);
+  const row = ok('admin.orders.unpaid', { saleId: sale }, admin).rows.find((r) => r.orderId === oid[C[0]]);
+  assert.strictEqual(row.deadline, at(2026, 12, 10, 22, 0));
+});
+
+test('exemption: one order without prepayment – not on the list, not cancelled; turning it off asks for payment again', () => {
+  setNow(at(2026, 12, 10, 19, 40));
+  let r = ok('admin.payments.setNoPrepay', { orderId: oid[C[0]], on: true }, admin);
+  assert.strictEqual(r.orders, 1);
+  let o = ok('shop.sale', { saleId: sale }, tok[C[0]]).order;
+  assert.strictEqual(o.paymentStatus, 'PAY_LATER'); assert.strictEqual(o.payUrl, ''); assert.strictEqual(o.payDeadlineText, '');
+  assert.ok(!ok('admin.orders.unpaid', { saleId: sale }, admin).rows.some((x) => x.orderId === oid[C[0]]));
+  assert.strictEqual(ok('admin.orders.get', { orderId: oid[C[0]] }, admin).noPrepay, true);
+  setNow(at(2026, 12, 10, 23, 0)); tick();
+  assert.strictEqual(status(oid[C[0]]), 'CONFIRMED', 'exempt order not auto-cancelled');
+  ok('admin.payments.setNoPrepay', { orderId: oid[C[0]], on: false }, admin);
+  o = ok('shop.sale', { saleId: sale }, tok[C[0]]).order;
+  assert.strictEqual(o.paymentStatus, 'AWAITING_PAYMENT'); assert.strictEqual(o.due, 400);
+  ok('admin.payments.setNoPrepay', { orderId: oid[C[0]], on: true }, admin);
+});
+
+test('exemption: regular customer – all their open orders and new ones pay after weighing', () => {
+  const cid = ok('admin.customers.list', {}, admin).find((c) => c.email === C[3]).id;
+  ok('admin.payments.setNoPrepay', { customerId: cid, on: true }, admin);
+  assert.strictEqual(ok('admin.customers.list', {}, admin).find((c) => c.id === cid).noPrepay, true);
+  const v = ok('admin.orders.get', { orderId: oid[C[3]] }, admin);
+  assert.strictEqual(v.customerNoPrepay, true);
+  assert.strictEqual(v.paymentStatus, 'PREPAID', 'already paid stays paid');
+});
+
+test('setting 0 = no deadline (no reminders, nothing cancelled)', () => {
+  ok('admin.settings.save', { settings: { payDeadlineHours: 0 } }, admin);
+  setNow(at(2026, 12, 11, 12, 0)); tick();
+  assert.strictEqual(status(oid[C[0]]), 'CONFIRMED');
+  assert.strictEqual(ok('shop.sale', { saleId: sale }, tok[C[0]]).order.payDeadlineText, '');
+});
+
+console.log(results.join('\n'));
+console.log('\n' + passed + ' passed, ' + failed + ' failed');
+process.exit(failed ? 1 : 0);

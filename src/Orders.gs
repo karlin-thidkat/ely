@@ -189,6 +189,7 @@ var Orders = (function () {
       paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''] || order.paymentStatus,
       due: (order.finalAmount != null || (isConfirmed && Payments.prepayMode())) ? Payments.dueOf(order) : null,
       payUrl: order.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(order) : '',
+      payDeadlineText: Unpaid.enabled() && Unpaid.isUnpaid(order) ? Time.fmtLong(Unpaid.deadlineOf(order, sale)) : '',
       creditApplied: order.creditApplied || 0, creditEarned: order.creditEarned || 0,
       payPending: Payments.payPending(order), paidLock: paidLock(order), paid: paymentsSummary(order),
       orderRef: Payments.orderRef(order)
@@ -302,7 +303,9 @@ var Orders = (function () {
     Db.update('Orders', order.id, {
       status: 'CONFIRMED', items: items, stationId: stationId, draftItems: isNew ? null : draftLeft, draftStationId: '',
       maxTotal: c.maxTotal, estimatedTotal: c.estTotal, orderFee: c.fee,
-      confirmedAt: order.confirmedAt || Time.now(), cancelledAt: null, pendingOpId: '', paymentStatus: Payments.linkMode() ? 'PAY_LATER' : 'HELD', updatedBy: actor.id
+      confirmedAt: order.confirmedAt || Time.now(), cancelledAt: null,
+      payClockAt: order.status === 'CONFIRMED' ? (order.payClockAt || order.confirmedAt || Time.now()) : Time.now(),
+      payRemindedAt: order.status === 'CONFIRMED' ? (order.payRemindedAt || 0) : 0, pendingOpId: '', paymentStatus: Payments.linkMode() ? 'PAY_LATER' : 'HELD', updatedBy: actor.id
     });
     syncCartons(Db.get('Orders', order.id), items, sale, cat);
     Payments.recalcHoldTotal(order.id);
@@ -375,10 +378,10 @@ var Orders = (function () {
     return { applied: true };
   }
 
-  function doCancel(order, sale, actor, reason) {
+  function doCancel(order, sale, actor, reason, unpaidDeadline) {
     Payments.releaseHolds(order, null, actor, 'ORDER_CANCELLED');
     // תשלום בקישור: מה ששולם (וזיכוי שנוצל) עובר ליתרת הזיכוי של הלקוח
-    var credited = Payments.creditBackOrder(Db.get('Orders', order.id), actor, reason === 'CUSTOMER' ? 'ביטול ע"י הלקוח' : 'ביטול ע"י המנהל');
+    var credited = Payments.creditBackOrder(Db.get('Orders', order.id), actor, reason === 'CUSTOMER' ? 'ביטול ע"י הלקוח' : reason === 'UNPAID' ? 'ביטול – לא התקבל תשלום במועד' : 'ביטול ע"י המנהל');
     syncCartons(order, [], sale);
     Db.update('Orders', order.id, {
       status: 'CANCELLED', items: [], draftItems: null, draftStationId: '', cancelledAt: Time.now(),
@@ -386,8 +389,10 @@ var Orders = (function () {
     });
     Audit.log(actor, 'ORDER_CANCELLED', 'Order', order.id, { saleId: sale.id, reason: reason, items: order.items, credited: credited }, null, sale.id);
     Sales.markDirty(sale.id);
-    Notify.orderCancelled(order, sale, credited);
+    Notify.orderCancelled(order, sale, credited, reason === 'UNPAID' ? unpaidDeadline : 0);
   }
+  /** ביטול הזמנה שלא שולמה עד המועד האחרון (Unpaid.gs). */
+  function cancelUnpaid(order, sale, actor, deadline) { doCancel(order, sale, actor, 'UNPAID', deadline); }
 
   function cancel(user, p) {
     var order = getOwned(user, p.orderId);
@@ -598,6 +603,7 @@ var Orders = (function () {
     var v = view(o, sale, cat);
     v.customer = c ? { id: c.id, name: Auth.displayName(c), firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), email: c.email, phone: c.phone, phone2: c.phone2 || '', wifeName: c.wifeName || '' } : null;
     v.adminNotes = o.adminNotes || '';
+    v.noPrepay = !!o.noPrepay; v.customerNoPrepay = !!(c && c.noPrepay);
     v.sale = Sales.summary(sale);
     v.products = Sales.products(sale.id).map(function (p) {
       return { id: p.id, name: p.name, pricePerKg: p.pricePerKg, active: p.active, soldBy: p.soldBy || 'KG', unitPrice: p.unitPrice, unitLabel: p.unitLabel || '',
@@ -686,7 +692,7 @@ var Orders = (function () {
   return {
     paymentsSummary: paymentsSummary, catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
     saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
-    adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminRemoveAdded: adminRemoveAdded, adminCancel: adminCancel, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
+    adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminRemoveAdded: adminRemoveAdded, adminCancel: adminCancel, cancelUnpaid: cancelUnpaid, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
     customerHome: customerHome, customerSale: customerSale, saleStationFor: saleStationFor, myStation: myStation, syncCartons: syncCartons, applyProfileStation: applyProfileStation
   };
 })();

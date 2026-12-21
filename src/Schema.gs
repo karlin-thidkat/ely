@@ -12,7 +12,8 @@ var SCHEMA = {
   Customers: ['id', 'email', 'name', 'phone', 'role', 'passwordHash', 'passwordSalt', 'googleSub',
     'status', 'createdAt:n', 'updatedAt:n', 'lastLoginAt:n', 'firstName', 'lastName', 'city', 'street', 'phone2',
     // firstName = שם הבעל, phone = טלפון הבעל, wifeName/phone2 = שם וטלפון האישה (רשות), stationId = תחנת חלוקה מהקטלוג
-    'wifeName', 'stationId'],
+    'wifeName', 'stationId',
+    'noPrepay:b'],   // לקוח קבוע שהמנהל פטר מתשלום מראש – משלם אחרי השקילה
   Sessions: ['id', 'tokenHash', 'customerId', 'createdAt:n', 'expiresAt:n', 'revoked:b'],
   PasswordResets: ['id', 'email', 'codeHash', 'createdAt:n', 'expiresAt:n', 'attempts:n', 'used:b'],
 
@@ -38,7 +39,9 @@ var SCHEMA = {
     'chargeRound:n', 'retryAllowance:n', 'adminNotes', 'createdAt:n', 'updatedAt:n', 'updatedBy',
     'creditApplied:n', 'creditEarned:n', 'payStartedAt:n', 'payStartedDue:n', 'payBeforeWeights', 'weightsFixUntil:n',
     'weightFixAt:n', 'weightFixExtra:n', 'weightFixLocked:b','weightFixPaidBefore:n',
-    'debtCarriedTo', 'debtRemindedAt:n'],   // יתרה שלא שולמה הועברה לתשלום בהזמנה זו (מזהה ההזמנה החדשה)
+    'debtCarriedTo', 'debtRemindedAt:n',
+    'payClockAt:n', 'payRemindedAt:n',
+    'noPrepay:b'],   // המנהל פטר את ההזמנה מתשלום מראש – משלמים אחרי השקילה, בלי מועד אחרון   // מועד אחרון לתשלום מראש: ממתי סופרים (אישור ראשון / אישור מחדש אחרי ביטול), ומתי נשלחה התזכורת   // יתרה שלא שולמה הועברה לתשלום בהזמנה זו (מזהה ההזמנה החדשה)
   OrderCartons: ['id', 'orderId', 'saleId', 'customerId', 'saleProductId', 'productName', 'cartonTypeName', 'seq:n',
     'maxWeightKg:n', 'status', 'weightKg:n', 'weightEnteredAt:n', 'finalWeightKg:n', 'weightSource', 'pricePerKg:n',
     'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n', 'unit:b', 'unitPrice:n', 'weightBy',

@@ -162,6 +162,7 @@ var Scheduler = (function () {
       step('weightsReminders', weightsReminders);
       step('defaultCharges', function () { defaultCharges(deadline); });
       step('pendingPayments', pendingPayments);
+      step('unpaidOrders', function () { Unpaid.tick(); });
       step('morningReminders', morningReminders);
       step('emails', emails);
       if (Date.now() < deadline) step('reports', function () { reports(deadline); });
