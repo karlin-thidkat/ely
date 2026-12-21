@@ -2843,7 +2843,7 @@
       ls.forEach(function (l) { items.push({ html: labelHtml(l, d.shapes) }); count++; });
     });
     var name = pid ? prods[0].productName : 'כל המוצרים';
-    previewDoc(labelsDoc(items, 'מדבקות – ' + name + ' – ' + d.sale.name, d.layout), function () {
+    previewDoc(labelsDoc(items, (BOOT.businessName || 'מכירת עופות') + ' ' + d.sale.name + ' – מדבקות' + (pid ? ' – ' + name : ''), d.layout), function () {
       call('admin.labels.logPrint', { saleId: d.sale.id, count: count, product: pid ? prods[0].productName : 'הכול' }).catch(function () {});
     });
   };
@@ -3147,7 +3147,14 @@
     var fr = box.querySelector('iframe');
     fr.srcdoc = doc.html;
     $('pv-close').onclick = function () { box.remove(); };
-    $('pv-print').onclick = function () { fr.contentWindow.focus(); fr.contentWindow.print(); if (onPrint) onPrint(); };
+    // שם קובץ ה-PDF נלקח מכותרת הדף הראשי – בזמן ההדפסה מחליפים אותה בכותרת המסמך (גרשיים " לא חוקיים בשם קובץ → ״)
+    $('pv-print').onclick = function () {
+      var keep = document.title;
+      document.title = String(doc.title || keep).replace(/"/g, '״').replace(/[\\/:*?<>|]/g, ' ');
+      fr.contentWindow.focus(); fr.contentWindow.print();
+      setTimeout(function () { document.title = keep; }, 1000);
+      if (onPrint) onPrint();
+    };
     $('pv-close').focus();
   }
   A.prepPreview = function (el) {
