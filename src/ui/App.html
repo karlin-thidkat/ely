@@ -1237,12 +1237,15 @@
   ADMIN.customers = function () {
     return call('admin.customers.list').then(function (list) {
       S.ctx.customers = list;
-      return (payByLink() ? '<div class="row" style="margin-bottom:12px"><button class="btn" data-a="creditCheck">בדיקת זיכויים חשודים…</button>' +
+      var toCheck = list.filter(function (c) { return c.nameCheck; }).length;
+      return (toCheck ? '<p class="note small"><b>' + toCheck + ' לקוחות מסומנים «לבדיקת שם»</b> – שם המשפחה שלהם בן כמה מילים, ולרוב זה שם ישן שפוצל אוטומטית (למשל «שמואל מאיר שיין» נשמר כשם פרטי «שמואל» ושם משפחה «מאיר שיין»). לחצו «עריכת שם», תקנו או אשרו כמו שהוא – והסימון יורד.</p>' : '') +
+        (payByLink() ? '<div class="row" style="margin-bottom:12px"><button class="btn" data-a="creditCheck">בדיקת זיכויים חשודים…</button>' +
         '<span class="small muted">מוצא אוטומטית הזמנות ששולם בהן יותר מפעם אחת, ומסביר למה נוצר הזיכוי</span></div>' : '') +
         '<div class="card table-wrap lst"><table><thead><tr><th>שם (משפחה + הבעל)</th><th>שם האישה</th><th>טלפון בעל / אישה</th><th>דוא"ל</th><th>כתובת</th><th>תחנה</th><th>זיכוי</th><th>תפקיד</th><th>התחברות</th><th>נרשם</th></tr></thead><tbody>' +
         list.map(function (c) {
           var isAdm = c.role === 'admin';
-          return '<tr><td>' + esc(c.displayName || c.name) + (c.profileComplete || isAdm ? '' : ' ' + chip('פרטים חסרים', 'warn')) + '</td><td>' + esc(c.wifeName || '') + '</td>' +
+          return '<tr><td>' + esc(c.displayName || c.name) + (c.profileComplete || isAdm ? '' : ' ' + chip('פרטים חסרים', 'warn')) +
+            (c.nameCheck ? ' ' + chip('לבדיקת שם', 'warn') : '') + (isAdm ? '' : ' <button class="btn small" data-a="editName" data-id="' + esc(c.id) + '">עריכת שם</button>') + '</td><td>' + esc(c.wifeName || '') + '</td>' +
             '<td class="ltr">' + esc(c.phone || '') + (c.phone2 ? '<br>' + esc(c.phone2) : '') + '</td><td class="ltr">' + esc(c.email) + '</td>' +
             '<td class="small">' + (c.city || c.street ? esc([c.street, c.city].filter(Boolean).join(', ')) : (isAdm ? '' : chip('חסרה', 'warn'))) + '</td>' +
             '<td class="small">' + (c.stationName ? esc(c.stationName) : (isAdm ? '' : chip('לא נבחרה', 'warn'))) + '</td>' +
@@ -1558,6 +1561,17 @@
     previewDoc({ title: 'אישור עסקה ' + x.ref, html: html });
   };
   var CREDIT_KIND_LABELS = { EARNED: 'הפרש משקל', CANCELLED: 'הזמנה ששולמה ובוטלה', APPLIED: 'נוצל בהזמנה', RETURNED: 'ניצול שבוטל', ADJUST: 'תיקון ידני' };
+  A.editName = function (el) {
+    var id = el.getAttribute('data-id');
+    var c = (S.ctx.customers || []).filter(function (x) { return x.id === id; })[0] || {};
+    formModal({ title: 'עריכת שם – ' + (c.displayName || c.name || ''), submit: 'שמירה',
+      note: 'השם מוצג בכל המסכים, במדבקות ובדוחות כ«שם משפחה + שם פרטי», וממוין לפי שם המשפחה. אם השם נכון – שמרו בלי שינוי, והסימון «לבדיקת שם» יורד.', fields: [
+        { name: 'firstName', label: 'שם פרטי (הבעל)', value: c.firstName || '', required: true },
+        { name: 'lastName', label: 'שם משפחה', value: c.lastName || '', required: true }
+      ] }, function (d) {
+      return call('admin.customers.setName', { customerId: id, firstName: d.firstName, lastName: d.lastName }).then(reloadAdmin('customers'));
+    });
+  };
   A.editCredit = function (el) {
     var id = el.getAttribute('data-id');
     var c = (S.ctx.customers || []).filter(function (x) { return x.id === id; })[0] || {};

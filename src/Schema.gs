@@ -13,7 +13,7 @@ var SCHEMA = {
     'status', 'createdAt:n', 'updatedAt:n', 'lastLoginAt:n', 'firstName', 'lastName', 'city', 'street', 'phone2',
     // firstName = שם הבעל, phone = טלפון הבעל, wifeName/phone2 = שם וטלפון האישה (רשות), stationId = תחנת חלוקה מהקטלוג
     'wifeName', 'stationId',
-    'noPrepay:b'],   // לקוח קבוע שהמנהל פטר מתשלום מראש – משלם אחרי השקילה
+    'noPrepay:b', 'nameChecked:b'],   // nameChecked – המנהל בדק/תיקן את השם. noPrepay – לקוח קבוע שהמנהל פטר מתשלום מראש – משלם אחרי השקילה
   Sessions: ['id', 'tokenHash', 'customerId', 'createdAt:n', 'expiresAt:n', 'revoked:b'],
   PasswordResets: ['id', 'email', 'codeHash', 'createdAt:n', 'expiresAt:n', 'attempts:n', 'used:b'],
 

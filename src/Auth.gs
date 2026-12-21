@@ -337,12 +337,30 @@ var Auth = (function () {
     Db.removeWhere('PasswordResets', function (r) { return r.createdAt < now - 86400000; });
   }
 
+  /**
+   * «לבדיקת שם»: שם משפחה של שתי מילים או יותר, שהמנהל עוד לא בדק. לרוב זה שם ישן שפוצל אוטומטית
+   * («שמואל מאיר שיין» → פרטי «שמואל», משפחה «מאיר שיין»).
+   */
+  function nameCheck(c) {
+    if (!c || c.role === 'admin' || c.nameChecked) return false;
+    return lastNameOf(c).split(/\s+/).filter(Boolean).length >= 2;
+  }
+  /** תיקון שם על ידי המנהל: שם פרטי ושם משפחה. השם המתוקן מוצג מיד בכל המסכים, המדבקות והדוחות. */
+  function adminSetName(actor, p) {
+    var c = Db.getOrThrow('Customers', Util.str(p.customerId, 64), 'הלקוח לא נמצא');
+    var nm = readName({ firstName: p.firstName, lastName: p.lastName });
+    var before = { firstName: firstNameOf(c), lastName: lastNameOf(c) };
+    Db.update('Customers', c.id, { name: nm.name, firstName: nm.firstName, lastName: nm.lastName, nameChecked: true, updatedAt: Time.now() });
+    Audit.log(actor, 'CUSTOMER_NAME_FIXED', 'Customer', c.id, { before: before, after: { firstName: nm.firstName, lastName: nm.lastName } });
+    return publicUser(Db.get('Customers', c.id));
+  }
   function listCustomers() {
     return Db.all('Customers').map(function (c) {
       var u = publicUser(c);
       u.createdAtText = Time.fmt(c.createdAt);
       u.status = c.status;
       u.noPrepay = !!c.noPrepay;
+      u.nameCheck = nameCheck(c);
       return u;
     }).sort(function (a, b) { return String(a.displayName).localeCompare(String(b.displayName), 'he'); });
   }
@@ -351,7 +369,7 @@ var Auth = (function () {
     register: register, login: login, logout: logout, resolve: resolve, requestReset: requestReset,
     resetPassword: resetPassword, updateProfile: updateProfile, publicUser: publicUser,
     googleEnabled: googleEnabled, googleClientId: googleClientId, verifyGoogleIdToken: verifyGoogleIdToken,
-    hasPhone: hasPhone, profileComplete: profileComplete, activeStations: activeStations, stationOf: stationOf, firstNameOf: firstNameOf, lastNameOf: lastNameOf, displayName: displayName, orderCustomerName: orderCustomerName, orderCustomerPhone: orderCustomerPhone, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers,
+    hasPhone: hasPhone, profileComplete: profileComplete, activeStations: activeStations, stationOf: stationOf, firstNameOf: firstNameOf, lastNameOf: lastNameOf, displayName: displayName, orderCustomerName: orderCustomerName, orderCustomerPhone: orderCustomerPhone, googleSignIn: googleSignIn, linkGoogle: linkGoogle, cleanup: cleanup, listCustomers: listCustomers, adminSetName: adminSetName,
     _hashPassword: hashPassword
   };
 })();

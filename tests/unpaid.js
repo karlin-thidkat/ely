@@ -167,6 +167,23 @@ test('setting 0 = no deadline (no reminders, nothing cancelled)', () => {
   assert.strictEqual(ok('shop.sale', { saleId: sale }, tok[C[0]]).order.payDeadlineText, '');
 });
 
+test('names: an old full name split wrongly is flagged; the admin fixes it (or confirms) and the flag goes away', () => {
+  ok('auth.register', { city: 'עיר', street: 'רחוב 1', name: 'שמואל מאיר שיין', email: 'u9@example.test', password: 'Passw0rd9', phone: '050-0000009' });
+  const find = () => ok('admin.customers.list', {}, admin).find((c) => c.email === 'u9@example.test');
+  let c = find();
+  assert.strictEqual(c.displayName, 'מאיר שיין שמואל');
+  assert.strictEqual(c.nameCheck, true, 'flagged');
+  assert.strictEqual(ok('admin.customers.list', {}, admin).find((x) => x.email === C[0]).nameCheck, false, 'one-word last name is not flagged');
+  assert.strictEqual(call('admin.customers.setName', { customerId: c.id, firstName: 'x', lastName: 'y' }, tok[C[0]]).ok, false, 'customers cannot rename');
+  assert.strictEqual(call('admin.customers.setName', { customerId: c.id, firstName: 'שמואל מאיר', lastName: '' }, admin).ok, false, 'last name required');
+  ok('admin.customers.setName', { customerId: c.id, firstName: 'שמואל מאיר', lastName: 'שיין' }, admin);
+  c = find();
+  assert.strictEqual(c.displayName, 'שיין שמואל מאיר');
+  assert.strictEqual(c.nameCheck, false);
+  ok('admin.customers.setName', { customerId: c.id, firstName: 'יוסף', lastName: 'בן דוד' }, admin);
+  assert.strictEqual(find().nameCheck, false, 'a real double last name, confirmed by the admin, stays unflagged');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
