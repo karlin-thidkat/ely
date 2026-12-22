@@ -1829,7 +1829,7 @@
 
   ADMIN.emails = function () {
     var cf = appInfo().platform === 'cloudflare';
-    return Promise.all([call('admin.emails.list', { limit: 200 }), cf ? call('admin.emails.relayStats') : null]).then(function (res) {
+    return Promise.all([call('admin.emails.list', { limit: 500 }), cf ? call('admin.emails.relayStats') : null]).then(function (res) {
       var rows = res[0], st = res[1];
       var summary = st && st.relays.length ? '<div class="card"><h3 style="margin-top:0">שליחה לפי חשבון Gmail</h3>' +
         '<p class="small muted">Google מאפשרת בערך 100 מיילים ב-24 שעות לכל חשבון. המכסה מתפנה בהדרגה: כל מייל «חוזר» 24 שעות אחרי שנשלח.</p>' +
@@ -1845,15 +1845,24 @@
         '<label>דרך חשבון<select name="relay">' + ((appInfo().mailRelays && appInfo().mailRelays.length ? appInfo().mailRelays : [1, 2]).map(function (i) { return '<option value="' + i + '">Gmail ' + i + '</option>'; }).join('')) + '</select></label>' +
         '<button class="btn" type="submit">שליחת מייל בדיקה</button><div id="email-test-res" class="small" style="flex-basis:100%"></div></form>' : '';
       if (!rows.length) return summary + test + '<div class="card muted">עדיין לא נשלחו מיילים.</div>';
-      return summary + test + '<p class="small muted">200 ההודעות האחרונות. בחלון השבת (שישי בצהריים עד שבת 22:00) הודעות ממתינות ויוצאות במוצאי שבת.</p>' +
-        '<div class="card table-wrap lst"><table><thead><tr><th>נוצרה</th><th>סוג</th><th>נמען</th><th>נושא</th><th>סטטוס</th><th>נשלחה</th></tr></thead><tbody>' +
+      // סיכום 24 השעות האחרונות לפי סוג: כמה יצאו באמת, כמה ממתינות וכמה נכשלו
+      var by = {}, order = [];
+      rows.forEach(function (r) {
+        if (!r.recent) return;
+        var b = by[r.typeLabel]; if (!b) { b = by[r.typeLabel] = { SENT: 0, PENDING: 0, FAILED: 0 }; order.push(r.typeLabel); }
+        b[r.status] = (b[r.status] || 0) + 1;
+      });
+      var types = order.length ? '<div class="card"><h3 style="margin-top:0">24 השעות האחרונות, לפי סוג הודעה</h3><div class="table-wrap"><table><thead><tr><th>סוג</th><th>נשלחו</th><th>ממתינות</th><th>נכשלו</th></tr></thead><tbody>' +
+        order.map(function (k) { var b = by[k]; return '<tr><td class="small">' + esc(k) + '</td><td><b>' + b.SENT + '</b></td><td>' + (b.PENDING || '—') + '</td><td>' + (b.FAILED ? '<b class="bad">' + b.FAILED + '</b>' : '—') + '</td></tr>'; }).join('') + '</tbody></table></div></div>' : '';
+      return summary + test + types + '<p class="small muted">500 ההודעות האחרונות. בתיבת החיפוש אפשר לחפש לפי שם, מייל, סוג או «Gmail 4». בחלון השבת (שישי בצהריים עד שבת 22:00) הודעות ממתינות ויוצאות במוצאי שבת.</p>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>נוצרה</th><th>סוג</th><th>למי</th><th>נושא</th><th>סטטוס</th><th>נשלחה</th><th>מאיזה חשבון</th></tr></thead><tbody>' +
         rows.map(function (r) {
           var kind = r.status === 'SENT' ? 'ok' : (r.status === 'FAILED' ? 'bad' : 'warn');
           return '<tr><td class="small">' + esc(r.createdAtText) + '</td><td class="small">' + esc(r.typeLabel) + '</td>' +
-            '<td class="small ltr">' + esc(r.to) + '</td><td class="small">' + esc(r.subject) + '</td>' +
+            '<td class="small">' + (r.customerName ? '<b>' + esc(r.customerName) + '</b><br>' : '') + '<span class="ltr">' + esc(r.to) + '</span></td><td class="small">' + esc(r.subject) + '</td>' +
             '<td>' + chip(r.statusLabel, kind) + (r.lastError ? '<div class="small" style="color:var(--bad)">' + esc(r.lastError) + '</div>' : '') +
             (r.status === 'PENDING' ? '<div class="small muted">יעד: ' + esc(r.dueAtText) + '</div>' : '') + '</td>' +
-            '<td class="small">' + esc(r.sentAtText) + '</td></tr>';
+            '<td class="small">' + esc(r.sentAtText) + '</td><td class="small">' + (r.via ? 'Gmail ' + r.via : '—') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     });
   };

@@ -188,6 +188,27 @@ await test('requests are serialized: concurrent confirms cannot interleave', asy
   assert.ok(order.indexOf('b1') > order.indexOf('a1'));
 });
 
+await test('email list for the admin: customer name, the real outbox status and the sending account', async () => {
+  const find = async (q) => (await ok('admin.emails.list', { limit: 500 }, adminTok)).find((r) => r.id === q);
+  await ok('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה 1', name: 'לקוח מיילים', email: 'mails@example.test', password: 'Passw0rd1', phone: '050-0000009' });
+  await ok('auth.requestReset', { email: 'mails@example.test' });
+  await core.tick();
+  const tbl = db.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%EmailQueue'").toArray()[0].name;
+  const q = db.sql.exec('SELECT data FROM "' + tbl + '"').toArray().map((x) => JSON.parse(x.data)).filter((x) => x.status === 'SENT' && x.outboxId > 0 && x.type !== 'ADMIN_ALERT').pop();
+  assert.ok(q, 'an email that reached the outbox');
+  const keep = db.sql.exec('SELECT status, via, sent_at, last_error FROM _outbox WHERE id = ?', q.outboxId).toArray()[0];
+  const set = (st, via, err) => db.sql.exec('UPDATE _outbox SET status = ?, via = ?, sent_at = ?, last_error = ? WHERE id = ?', st, via, st === 'SENT' ? Date.now() : null, err, q.outboxId);
+  set('SENT', 4, null);
+  let r = await find(q.id);
+  assert.strictEqual(r.status, 'SENT'); assert.strictEqual(r.via, 4); assert.ok(r.customerName, 'customer name'); assert.ok(r.sentAtText);
+  set('PENDING', null, 'quota');
+  r = await find(q.id);
+  assert.strictEqual(r.status, 'PENDING', 'still waiting in the outbox – not shown as sent'); assert.strictEqual(r.via, 0); assert.strictEqual(r.sentAtText, ''); assert.strictEqual(r.lastError, 'quota');
+  set('FAILED', 5, 'forbidden');
+  assert.strictEqual((await find(q.id)).status, 'FAILED');
+  db.sql.exec('UPDATE _outbox SET status = ?, via = ?, sent_at = ?, last_error = ? WHERE id = ?', keep.status, keep.via, keep.sent_at, keep.last_error, q.outboxId);
+});
+
 await test('admin test email: queued for the chosen account, status readable; customers cannot use it', async () => {
   const r = await ok('admin.emails.test', { to: 'probe@example.test', relay: 2 }, adminTok);
   assert.strictEqual(r.relay, 2);

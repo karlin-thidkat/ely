@@ -129,12 +129,18 @@ var Email = (function () {
   /** יומן הודעות למסך הניהול (ללא גוף ההודעה). */
   function list(limit) {
     var LABELS = { PENDING: 'ממתינה', SENT: 'נשלחה', FAILED: 'נכשלה' };
+    var names = {}, real = typeof MailApp.__outboxStatus === 'function';
+    Db.all('Customers').forEach(function (c) { if (c.email) names[Util.normEmail(c.email)] = Auth.displayName(c); });
     return Db.all('EmailQueue').sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); })
       .slice(0, Math.min(Number(limit) || 200, 500)).map(function (r) {
+        // «נשלחה» בתור = עברה לתיבת היוצא. ב-Cloudflare המצב האמיתי (יצאה / ממתינה / נכשלה, ומאיזה חשבון Gmail) נמצא בתיבת היוצא.
+        var o = real && r.status === 'SENT' && r.outboxId ? MailApp.__outboxStatus(r.outboxId) : null;
+        var st = !o ? r.status : o.status === 'SENDING' ? 'PENDING' : o.status;
         return {
+          customerName: names[Util.normEmail(r.to)] || '', via: o && o.status === 'SENT' ? (o.via || 1) : 0,
           id: r.id, type: r.type, typeLabel: EMAIL_TYPES[r.type] || r.type, to: r.to, subject: r.subject,
-          status: r.status, statusLabel: LABELS[r.status] || r.status, attempts: r.attempts || 0, lastError: r.lastError || '',
-          createdAtText: Time.fmt(r.createdAt), dueAtText: Time.fmt(r.dueAt), sentAtText: Time.fmt(r.sentAt),
+          status: st, statusLabel: LABELS[st] || st, attempts: r.attempts || 0, lastError: (o && o.status !== 'SENT' && o.error) || r.lastError || '',
+          createdAtText: Time.fmt(r.createdAt), dueAtText: Time.fmt(r.dueAt), sentAtText: st === 'SENT' ? Time.fmt((o && o.sentAt) || r.sentAt) : '', recent: (r.createdAt || 0) >= Time.now() - 86400000,
           heldForShabbat: r.status === 'PENDING' && Time.isQuiet(Time.now())
         };
       });

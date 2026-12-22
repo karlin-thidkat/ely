@@ -240,8 +240,8 @@ export function createHost(opts) {
     },
     /** (Cloudflare בלבד) מצב הודעה בתיבת היוצא – למייל הבדיקה. */
     __outboxStatus(id) {
-      const r = host.sql.exec('SELECT status, last_error, via, attempts FROM _outbox WHERE id = ?', id).toArray()[0];
-      return r ? { status: r.status, error: r.last_error || '', via: r.via, attempts: Number(r.attempts || 0) } : null;
+      const r = host.sql.exec('SELECT status, last_error, via, attempts, sent_at FROM _outbox WHERE id = ?', id).toArray()[0];
+      return r ? { status: r.status, error: r.last_error || '', via: r.via, attempts: Number(r.attempts || 0), sentAt: Number(r.sent_at || 0) } : null;
     },
     getRemainingDailyQuota() {
       // המכסה היומית: MAIL_DAILY_LIMIT, או 100 לכל חשבון Gmail מוגדר (MAIL_RELAY_DAILY)
