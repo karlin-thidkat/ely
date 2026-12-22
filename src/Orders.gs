@@ -296,7 +296,7 @@ var Orders = (function () {
     return { status: 'CONFIRMED', order: view(Db.get('Orders', order.id), sale, cat) };
   }
 
-  function applyItems(order, sale, items, stationId, actor, isNew, cat) {
+  function applyItems(order, sale, items, stationId, actor, isNew, cat, silent) {
     cat = cat || catalog(sale.id);
     var c = calc(sale, items, cat);
     var draftLeft = order.draftItems != null && !Util.sameItems(order.draftItems, items) && !isNew ? order.draftItems : null;
@@ -313,7 +313,29 @@ var Orders = (function () {
     Audit.log(actor, isNew ? 'ORDER_CONFIRMED' : 'ORDER_CHANGED', 'Order', order.id,
       { saleId: sale.id, before: isNew ? null : order.items, after: items, stationId: stationId, maxTotal: c.maxTotal }, null, sale.id);
     Sales.markDirty(sale.id);
-    Notify.orderConfirmed(Db.get('Orders', order.id), sale, c, !isNew);
+    if (!silent) Notify.orderConfirmed(Db.get('Orders', order.id), sale, c, !isNew);
+  }
+
+  /** הביטול האחרון של ההזמנה מיומן הפעולות, אם היה «לא שולמה במועד» – שם נשמרו המוצרים והכמויות. */
+  function unpaidCancels(saleId) {
+    var last = {};
+    Db.where('AuditLog', function (a) { return a.action === 'ORDER_CANCELLED' && a.saleId === saleId; }).forEach(function (a) {
+      if (!last[a.entityId] || a.ts >= last[a.entityId].ts) last[a.entityId] = a;
+    });
+    return Object.keys(last).map(function (k) { return last[k]; }).filter(function (a) {
+      var o = Db.get('Orders', a.entityId);
+      return o && o.status === 'CANCELLED' && a.details && a.details.reason === 'UNPAID' && (a.details.items || []).length;
+    });
+  }
+  /** החזרת הזמנה שבוטלה כי לא שולמה, עם אותם מוצרים, כמויות ותחנה. בלי מייל (השולח: Unpaid.restore). */
+  function restoreUnpaid(order, sale, items, actor) {
+    var cat = catalog(sale.id);
+    validateItems(sale, items, items, cat, true);
+    Util.assert(validStation(sale.id, order.stationId), 'VALIDATION', 'התחנה של ההזמנה כבר לא פעילה במכירה');
+    applyItems(order, sale, items, order.stationId, actor, false, cat, true);
+    Db.update('Orders', order.id, { draftItems: null, draftStationId: '' });
+    Audit.log(actor, 'ORDER_RESTORED', 'Order', order.id, { saleId: sale.id, items: items }, null, sale.id);
+    return { order: Db.get('Orders', order.id), calc: calc(sale, items, cat) };
   }
 
   /** מסנכרן את שורות הקרטונים (קרטון = שורה) לכמויות בהזמנה. */
@@ -699,7 +721,7 @@ var Orders = (function () {
   return {
     paymentsSummary: paymentsSummary, catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
     saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
-    adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminRemoveAdded: adminRemoveAdded, adminCancel: adminCancel, cancelUnpaid: cancelUnpaid, cancelStationMin: cancelStationMin, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
+    adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminRemoveAdded: adminRemoveAdded, adminCancel: adminCancel, cancelUnpaid: cancelUnpaid, unpaidCancels: unpaidCancels, restoreUnpaid: restoreUnpaid, cancelStationMin: cancelStationMin, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
     customerHome: customerHome, customerSale: customerSale, saleStationFor: saleStationFor, myStation: myStation, syncCartons: syncCartons, applyProfileStation: applyProfileStation
   };
 })();

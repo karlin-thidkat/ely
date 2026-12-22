@@ -47,6 +47,20 @@ var Unpaid = (function () {
     };
   }
 
+  /** הזמנות שבוטלו כי לא שולמו (אוטומטית או מהרשימה), ואפשר להחזיר אותן. */
+  function cancelledRows(sale) {
+    var names = {}, phase = Sales.phase(sale);
+    if (phase !== 'open' && phase !== 'closed') return [];
+    Sales.products(sale.id).forEach(function (p) { names[p.id] = p.name; });
+    return Orders.unpaidCancels(sale.id).sort(function (a, b) { return b.ts - a.ts; }).map(function (a) {
+      var o = Db.get('Orders', a.entityId), st = Db.get('SaleStations', o.stationId) || {};
+      return {
+        orderId: o.id, orderRef: Payments.orderRef(o), customerName: Auth.orderCustomerName(o), stationName: st.name || '', cancelledAtText: Time.fmt(a.ts), auto: a.actorId === Actor.system.id,
+        itemsText: a.details.items.map(function (i) { return (names[i.saleProductId] || '?') + ' × ' + i.qty; }).join(', ')
+      };
+    });
+  }
+
   /** רשימה למנהל: כל ההזמנות במכירה שלא שולם עליהן דבר, עם המועד האחרון. */
   function list(saleId) {
     var sale = Sales.getOrThrow(saleId), now = Time.now();
@@ -55,7 +69,7 @@ var Unpaid = (function () {
       .sort(function (a, b) { return a.deadline - b.deadline; });
     return {
       enabled: enabled(), hours: hours(), auto: Settings.get('autoCancelUnpaid') === true, prepay: Payments.prepayMode(), replyTo: Settings.get('replyTo') || '',
-      rows: rows, overdue: rows.filter(function (r) { return r.overdue; }).length
+      cancelled: cancelledRows(sale), rows: rows, overdue: rows.filter(function (r) { return r.overdue; }).length
     };
   }
 
@@ -105,6 +119,33 @@ var Unpaid = (function () {
       done.push(id);
     });
     if (done.length) Audit.log(actor, 'UNPAID_KEPT', 'Sale', sale.id, { orders: done }, null, sale.id);
+    return out;
+  }
+
+  /**
+   * החזרת הזמנות שבוטלו כי לא שולמו. ההזמנה חוזרת כמו שהייתה ומסומנת «נקלטה» (בלי מועד ובלי ביטול אוטומטי).
+   * תשלום שנרשם אחרי הביטול נשמר כזיכוי, והוא מנוצל כאן. הלקוח מקבל מייל אחד: «ההזמנה נקלטה, נא לשלם», ואם אין יתרה – אישור הזמנה.
+   */
+  function restore(actor, p) {
+    var sale = Sales.getOrThrow(p.saleId), phase = Sales.phase(sale), now = Time.now();
+    Util.assert(Payments.prepayMode(), 'STATE', 'ההחזרה פועלת רק בגבייה מראש בקישור התשלום');
+    Util.assert(phase === 'open' || phase === 'closed', 'STATE', 'אפשר להחזיר הזמנות רק לפני פתיחת המשקלים');
+    Util.assert(!Time.isQuiet(now), 'STATE', 'לא נשלחים מיילים בשבת');
+    var ids = (p.orderIds || []).map(String), byId = {}, out = { restored: 0, sent: 0, paid: 0, noEmail: [], skipped: [] };
+    Util.assert(ids.length, 'VALIDATION', 'לא נבחרו הזמנות');
+    Orders.unpaidCancels(sale.id).forEach(function (a) { byId[a.entityId] = a; });
+    ids.forEach(function (id) {
+      var o = Db.get('Orders', id), name = o ? Auth.orderCustomerName(o) : '', r;
+      if (!byId[id]) { out.skipped.push({ orderId: id, customerName: name, reason: 'ההזמנה כבר לא ברשימת המבוטלות' }); return; }
+      try { r = Orders.restoreUnpaid(o, sale, byId[id].details.items, actor); }
+      catch (e) { if (!(e instanceof AppError)) throw e; out.skipped.push({ orderId: id, customerName: name, reason: e.message }); return; }
+      out.restored++;
+      o = Db.update('Orders', id, { payKeepAt: Time.now() });
+      if (!isUnpaid(o)) { out.paid++; Notify.orderConfirmed(o, sale, r.calc, false); }
+      else if (Settings.emailEnabled('ORDER_KEPT_UNPAID') && Notify.orderKept(o, sale, now)) out.sent++;
+      else out.noEmail.push({ orderId: id, customerName: name });
+    });
+    if (out.restored) Audit.log(actor, 'UNPAID_RESTORED', 'Sale', sale.id, { restored: out.restored, skipped: out.skipped.length }, null, sale.id);
     return out;
   }
 
@@ -159,5 +200,5 @@ var Unpaid = (function () {
     });
   }
 
-  return { enabled: enabled, hasDeadline: hasDeadline, notice: notice, keep: keep, deadlineOf: deadlineOf, isUnpaid: isUnpaid, list: list, adminCancel: adminCancel, tick: tick };
+  return { enabled: enabled, hasDeadline: hasDeadline, notice: notice, keep: keep, restore: restore, deadlineOf: deadlineOf, isUnpaid: isUnpaid, list: list, adminCancel: adminCancel, tick: tick };
 })();

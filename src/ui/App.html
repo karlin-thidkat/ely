@@ -2207,6 +2207,14 @@
           '<td class="small">' + (r.remindedAtText ? esc(r.remindedAtText) : '—') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
+  /** הזמנות שבוטלו כי לא שולמו – לבחירה ולהחזרה. */
+  function cancelledHtml(rows) {
+    return '<b>' + rows.length + ' הזמנות בוטלו כי לא שולמו</b><p class="small">אפשר להחזיר אותן כמו שהיו: אותם מוצרים, כמויות ותחנה. הן לא יתבטלו שוב לפי מועד. כל לקוח יקבל מייל «ההזמנה שלך נקלטה», ומי ששילם בינתיים יקבל אישור הזמנה רגיל.</p>' +
+      '<div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="ur-all" title="סימון כולם" aria-label="סימון כולם"></th><th>לקוח</th><th>הזמנה</th><th>מוצרים</th><th>תחנה</th><th>בוטלה</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return '<tr><td><input type="checkbox" class="ur-pick" value="' + esc(r.orderId) + '"></td><td>' + esc(r.customerName) + '</td><td class="ltr small">' + esc(r.orderRef) + '</td><td class="small">' + esc(r.itemsText) + '</td><td class="small">' + esc(r.stationName) + '</td><td class="small">' + esc(r.cancelledAtText) + '<br>' + (r.auto ? 'אוטומטית' : 'על ידי מנהל') + '</td></tr>';
+      }).join('') + '</tbody></table></div><button class="btn primary" type="button" id="ur-go" disabled>לא נבחרה הזמנה</button>';
+  }
   /** ברירת מחדל למועד בהודעה: סגירת המכירה, אם היא ב-24 השעות הקרובות; אחרת בעוד שעה וחצי, בעיגול לחצי שעה. */
   function noticeDefault(closeAt) {
     var now = Date.now(), half = 1800000, t = closeAt > now + half && closeAt < now + 48 * half ? closeAt : Math.ceil((now + 3 * half) / half) * half;
@@ -2223,6 +2231,7 @@
       openModal('<h2>הזמנות שלא שולמו בזמן</h2>' + head +
         '<p class="small">ברשימה רק הזמנות שלא נרשם עליהן <b>שום</b> תשלום. <b>לפני ביטול – ייבאו את קובץ התשלומים מנדרים</b>, כדי שלקוח ששילם לא יבוטל. ' +
         'ההזמנות שנבחרו נבדקות שוב ברגע הביטול: הזמנה שנרשם בה תשלום בינתיים לא תבוטל. הלקוח מקבל מייל שההזמנה בוטלה כי לא שולמה, וזיכוי או חוב שנוצלו בה חוזרים לחשבונו.</p>' +
+        (d.cancelled.length ? '<div class="note" id="ur-box">' + cancelledHtml(d.cancelled) + '</div>' : '') +
         (d.rows.length ? '<div class="note" id="up-note"><b>הודעה לפני ביטול</b><p class="small">מייל ללקוחות שסומנו: «אם התשלום לא יתקבל עד השעה שנבחרה, ההזמנה תבוטל», עם כפתור תשלום. ההודעה עצמה לא מבטלת דבר. אפשר לשלוח שוב עם שעה חדשה.' +
           (d.auto ? ' <b class="bad">שימו לב: ביטול אוטומטי פעיל, ולכן ההזמנות יתבטלו לבד בשעה שנבחרה, גם אם קובץ נדרים עוד לא עלה.</b>' : '') + '</p>' +
           '<div class="row" style="gap:8px;flex-wrap:wrap"><label style="margin:0" for="up-until">לשלם עד:</label><input type="datetime-local" id="up-until" style="max-width:230px" value="' + esc(noticeDefault(S.ctx.v.sale.closeAt)) + '"><button class="btn primary" type="button" id="up-notice">שליחת הודעה</button></div></div>' +
@@ -2259,6 +2268,30 @@
           }).catch(function () {});
         });
       };
+      if ($('ur-go')) {
+        var urPicks = function () { return Array.prototype.map.call(document.querySelectorAll('.ur-pick:checked'), function (i) { return i.value; }); };
+        var urLabel = function () { var n = urPicks().length; $('ur-go').textContent = n ? 'החזרת ' + n + ' הזמנות ושליחת מייל' : 'לא נבחרה הזמנה'; $('ur-go').disabled = !n; };
+        $('ur-all').onchange = function () { var on = this.checked; Array.prototype.forEach.call(document.querySelectorAll('.ur-pick'), function (i) { i.checked = on; }); urLabel(); };
+        Array.prototype.forEach.call(document.querySelectorAll('.ur-pick'), function (i) { i.onchange = urLabel; });
+        $('ur-go').onclick = function () {
+          var btn = this, ids = urPicks();
+          if (!ids.length) return;
+          confirmDialogKeep('<p>להחזיר <b>' + ids.length + '</b> הזמנות שבוטלו, ולשלוח לכל לקוח מייל שההזמנה נקלטה? אי אפשר לבטל את שליחת המיילים. כדאי לייבא קודם קובץ עדכני מנדרים, כדי שמי ששילם לא יתבקש לשלם שוב.</p>', 'ur-box', 'כן, להחזיר').then(function (yes) {
+            if (!yes) return;
+            busy(btn, call('admin.orders.unpaidRestore', { saleId: saleId, orderIds: ids })).then(function (r) {
+              var names = function (a) { return a.map(function (x) { return esc((x.customerName || x.orderId) + (x.reason ? ' – ' + x.reason : '')); }).join('<br>'); };
+              toast('הוחזרו ' + r.restored + ' הזמנות' + (r.skipped.length ? ' · דולגו ' + r.skipped.length : ''));
+              return call('admin.orders.unpaid', { saleId: saleId }).then(function (d2) {
+                $('ur-box').innerHTML = '<b>הוחזרו ' + r.restored + ' הזמנות.</b><p class="small">' + r.sent + ' קיבלו מייל «ההזמנה נקלטה, נא לשלם»' + (r.paid ? ', ו-' + r.paid + ' שכבר שילמו קיבלו אישור הזמנה' : '') + '. המיילים יוצאים בתוך כמה דקות.</p>' +
+                  (r.noEmail.length ? '<p class="small">הוחזרו בלי מייל – כדאי להתקשר:<br>' + names(r.noEmail) + '</p>' : '') +
+                  (r.skipped.length ? '<p class="small bad">לא הוחזרו:<br>' + names(r.skipped) + '</p>' : '');
+                $('up-out').innerHTML = unpaidHtml(d2); wire(); label();
+                $('up-close').onclick = function () { closeModal(); go('adminSale', { saleId: saleId, tab: S.ctx.tab }); };
+              });
+            }).catch(function () {});
+          });
+        };
+      }
       if ($('up-keep')) $('up-keep').onclick = function () {
         var btn = this, ids = picks();
         if (!ids.length) return;

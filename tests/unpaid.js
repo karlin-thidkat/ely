@@ -183,6 +183,41 @@ test('auto-cancel on: the overdue order is cancelled by the scheduler', () => {
   assert.strictEqual(status(oid[C[2]]), 'CONFIRMED', 'partly paid order untouched');
 });
 
+test('restore: orders cancelled as unpaid come back as they were; a payment recorded after the cancellation is used', () => {
+  const R = (ids, t) => call('admin.orders.unpaidRestore', { saleId: sale, orderIds: ids }, t || admin);
+  const active = (id) => rows('OrderCartons').filter((x) => x.orderId === id && x.status === 'ACTIVE').length;
+  const id = oid[C[0]];
+  setNow(at(2026, 12, 9, 9, 0));
+  let d = ok('admin.orders.unpaid', { saleId: sale }, admin);
+  assert.strictEqual(d.cancelled.length, 1); assert.strictEqual(d.cancelled[0].orderId, id);
+  assert.ok(d.cancelled[0].auto && d.cancelled[0].itemsText === 'עוף שלם × 1' && d.cancelled[0].stationName === 'תחנה');
+  assert.strictEqual(active(id), 0);
+  assert.strictEqual(R([id], tok[C[0]]).ok, false, 'customers cannot');
+  const kept = queued('ORDER_KEPT_UNPAID').length, conf = () => queued('ORDER_CONFIRMED', C[0]).length + queued('ORDER_UPDATED', C[0]).length, c0 = conf();
+  let r = R([id, oid[C[1]]]).data;
+  assert.strictEqual(r.restored, 1); assert.strictEqual(r.sent, 1); assert.strictEqual(r.skipped.length, 1, 'an order that was not cancelled is skipped');
+  const o = rows('Orders').find((x) => x.id === id);
+  assert.strictEqual(o.status, 'CONFIRMED'); assert.strictEqual(o.maxTotal, 400); assert.strictEqual(o.stationId, st1); assert.strictEqual(active(id), 1);
+  assert.strictEqual(o.paymentStatus, 'AWAITING_PAYMENT');
+  assert.strictEqual(queued('ORDER_KEPT_UNPAID').length, kept + 1); assert.strictEqual(conf(), c0, 'one mail only');
+  tick(); setNow(at(2026, 12, 10, 18, 0)); tick();
+  assert.strictEqual(status(id), 'CONFIRMED', 'not cancelled again although auto-cancel is on');
+  assert.strictEqual(R([id]).data.restored, 0, 'not twice');
+  // בוטלה, ואז נרשם תשלום (נשמר כזיכוי) – ההחזרה מנצלת אותו
+  ok('admin.orders.cancelUnpaid', { saleId: sale, orderIds: [id] }, admin);
+  const pr = [{ line: 2, ref: g.Payments.orderRef(o), confirmation: '0088001', amount: '400', payer: 'משלם' }];
+  assert.strictEqual(ok('admin.payments.import', { saleId: sale, rows: pr, dryRun: false }, admin).recorded, 1, 'the Nedarim import records a payment for the cancelled order');
+  assert.strictEqual(g.Payments.creditBalance(o.customerId), 400);
+  r = R([id]).data;
+  assert.strictEqual(r.paid, 1); assert.strictEqual(r.sent, 0);
+  assert.strictEqual(rows('Orders').find((x) => x.id === id).paymentStatus, 'PREPAID');
+  assert.strictEqual(queued('ORDER_KEPT_UNPAID').length, kept + 1, 'who paid is not asked to pay'); assert.strictEqual(conf(), c0 + 1);
+  // לקוח שביטל בעצמו לא ברשימה
+  ok('admin.orders.cancel', { orderId: id }, admin);
+  assert.strictEqual(ok('admin.orders.unpaid', { saleId: sale }, admin).cancelled.length, 0, 'a regular cancellation is not offered');
+  if (g.Payments.creditBalance(o.customerId)) g.Db.insert('Credits', { customerId: o.customerId, amount: -g.Payments.creditBalance(o.customerId), kind: 'ADJUST', orderId: '', saleId: '', note: 'איפוס לבדיקה', actorId: 'system' });
+});
+
 test('deadline is at most 2 hours after the sale closes', () => {
   setNow(at(2026, 12, 10, 19, 30));
   ok('shop.saveDraft', { saleId: sale, items: items(p1, 1), stationId: st1 }, tok[C[0]]);
