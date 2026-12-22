@@ -269,6 +269,28 @@ test('confirmation numbers match without leading zeros (Excel drops the 0): no n
   assert.strictEqual(ok('admin.payments.creditCheck', {}, admin).rows.find((r) => r.orderId === ord.d.id).kind, 'TWO_PAID', 'what is left: two different payments');
 });
 
+test('imported twice (0 dropped), then the actual weight leaves a balance: the duplicate is voided and the order owes only the difference, no email', () => {
+  const o = order('c');
+  pays('c').forEach((p) => g.Db.update('Payments', p.id, { status: 'VOIDED' }));
+  const paid = g.Util.money(o.finalAmount - 78.53);
+  const mk = (id, conf, t) => g.Db.insert('Payments', { id, orderId: o.id, customerId: o.customerId, saleId, type: 'CHARGE', amount: paid, status: 'SUCCESS', transactionId: conf,
+    responseText: 'שולם בנדרים פלוס – יובא מקובץ', payload: { imported: true, confirmation: conf }, actorId: 'x', createdAt: t });
+  mk('imp_c1', '45999', g.Time.now() - 5000); mk('imp_c2', '045999', g.Time.now() - 1000);
+  g.Payments.afterFinalChange(o.id, { id: 'admin', role: 'admin' }, { silent: true });
+  const over = g.Util.money(2 * paid - o.finalAmount);
+  assert.strictEqual(order('c').creditEarned, over);
+  const base = g.Util.money(balance('c') - over), mails = rows('EmailQueue').length;
+  const pv = scan(), it = pv.items.find((x) => x.orderId === o.id);
+  assert.ok(it, 'not left for manual review: ' + JSON.stringify(pv.review.map((x) => x.reason)));
+  assert.strictEqual(it.pairs[0].imported.id, 'imp_c2'); assert.strictEqual(it.newDue, 78.53); assert.strictEqual(it.creditToReverse, over); assert.ok(!it.notify);
+  ok('admin.payments.voidDupImports', { saleId, hash: pv.hash, orderIds: [o.id], notify: true }, admin);
+  assert.strictEqual(balance('c'), base, 'the wrong credit is gone');
+  assert.strictEqual(order('c').paymentStatus, 'AWAITING_PAYMENT'); assert.strictEqual(order('c').creditEarned, 0);
+  assert.strictEqual(g.Payments.dueOf(g.Db.get('Orders', o.id)), 78.53);
+  assert.strictEqual(rows('EmailQueue').length, mails, 'no email to the customer');
+  assert.ok(!scan().items.some((x) => x.orderId === o.id));
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

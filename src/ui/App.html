@@ -2125,7 +2125,7 @@
       r.items.map(function (x) {
         return '<tr>' + (done ? '' : '<td><input type="checkbox" class="dup-pick" value="' + esc(x.orderId) + '" data-notify="' + (x.notify ? 1 : 0) + '" checked></td>') + '<td class="ltr">' + esc(x.ref) + '</td><td>' + esc(x.customerName) +
           '<div class="small muted ltr">' + esc(x.customerPhone || '') + '</div></td><td class="small">' + dupPairsHtml(x) + '</td><td>' + money(x.creditToReverse) + '</td><td>' + money(x.balance) + '</td>' +
-          '<td>' + money(x.newOver) + '</td><td class="small">' + (x.notify ? 'כן – קיבל מייל עם זיכוי שגוי' : '—') + '</td></tr>';
+          '<td>' + money(x.newOver) + (x.newDue > 0.009 ? '<div class="small bad"><b>' + (done ? 'נשאר' : 'יישאר') + ' לתשלום: ' + money(x.newDue) + '</b><br>יופיע ב«חובות פתוחים». לא נשלח מייל.</div>' : '') + '</td><td class="small">' + (x.notify ? 'כן – קיבל מייל עם זיכוי שגוי' : '—') + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<p>' + (done ? 'לא בוטל דבר.' : 'לא נמצאו תשלומים כפולים לביטול.') + '</p>') +
       (done ? (r.totals.emails ? '<p>נשלחו <b>' + r.totals.emails + '</b> מיילי תיקון ללקוחות (דרך תור השליחה).</p>' : '<p>לא נשלחו מיילים ללקוחות.</p>')
         : r.sample ? '<h3>נוסח מייל התיקון (דוגמה: ' + esc(r.sample.customerName) + ')</h3><p class="small">נושא: <b>' + esc(r.sample.subject) + '</b></p>' +

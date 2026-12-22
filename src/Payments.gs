@@ -632,7 +632,9 @@ var Payments = (function () {
         var want = Math.min(Util.money(item.balance + applied), Math.max(0, Util.money(target - item.newCharged)));
         item.newDue = Math.max(0, Util.money(target - item.newCharged - want));
       }
-      if (item.newDue > 0.009) {
+      // אותו מספר אישור יובא פעמיים – ודאי תשלום אחד. אם אחרי השקילה נשארת יתרה, היא חוב אמיתי: מבטלים את הכפילות וההזמנה חוזרת ל«ממתין לתשלום».
+      var certain = o.finalAmount != null && pairs.every(function (pr) { return pr.twice; });
+      if (item.newDue > 0.009 && !certain) {
         item.reason = 'אחרי הביטול תישאר יתרה לתשלום של ' + Util.fmtMoney(item.newDue) + ' – ייתכן ששולמו באמת שני תשלומים. יש לבדוק בנדרים פלוס';
         review.push(item); return;
       }
@@ -645,10 +647,11 @@ var Payments = (function () {
       balances[o.customerId] = Util.money(balances[o.customerId] - item.creditToReverse);
       // הלקוח קיבל מייל «נשמרו לזכותך» עם הזיכוי השגוי → מייל תיקון עם הזיכוי הנכון (רק אם המנהל בוחר לשלוח)
       if (o.finalAmount != null && item.creditToReverse > 0) {
+        // כשנשאר חוב – בלי «מייל תיקון זיכוי»; המנהל שולח תזכורת מ«חובות פתוחים» עם הסכום הנכון
         var wrong = Db.where('EmailQueue', function (r) { return r.type === 'CREDIT_EARNED' && String(r.dedupeKey || '').indexOf('credit:' + o.id + ':') === 0; });
         var sent = wrong.filter(function (r) { return r.status === 'SENT'; });
         item.wrongEmailPending = wrong.filter(function (r) { return r.status === 'PENDING'; }).length;
-        if (sent.length) {
+        if (sent.length && !(item.newDue > 0.009)) {
           item.notify = true;
           item.correction = {
             paid: Util.money(item.newCharged + applied), finalAmount: o.finalAmount, credit: item.newOver, balance: balances[o.customerId],
@@ -659,7 +662,7 @@ var Payments = (function () {
       items.push(item);
     });
     var hash = Util.sha256Hex(JSON.stringify([saleId || '', items.map(function (x) {
-      return [x.orderId, x.pairs.map(function (pr) { return [pr.imported.id, pr.manual.id, pr.imported.amount]; }), x.creditToReverse, x.charged, !!x.notify];
+      return [x.orderId, x.pairs.map(function (pr) { return [pr.imported.id, pr.manual.id, pr.imported.amount]; }), x.creditToReverse, x.charged, !!x.notify, x.newDue];
     }), review.map(function (x) { return x.orderId; })]));
     var first = items.filter(function (x) { return x.notify; })[0], sample = null;
     if (first) {
@@ -776,6 +779,8 @@ var Payments = (function () {
       }
       if (o.finalAmount != null) {
         Db.update('Orders', o.id, { chargedAmount: chargedTotal(o.id), creditEarned: item.newOver });
+        // נשארה יתרה: «ממתין לתשלום», בלי מייל ללקוח
+        if (item.newDue > 0.009) requestPayment(Db.get('Orders', o.id), actor, { silent: true, force: true });
       } else {
         syncLinkOrder(o.id, actor);
       }
@@ -784,7 +789,7 @@ var Payments = (function () {
         Db.removeWhere('EmailQueue', function (r) { return r.type === 'CREDIT_EARNED' && r.status === 'PENDING' && String(r.dedupeKey || '').indexOf('credit:' + o.id + ':') === 0; });
       }
       Audit.log(actor, 'ORDER_DUP_IMPORT_FIXED', 'Order', o.id,
-        { voided: item.voidAmount, creditReversed: item.creditToReverse, charged: chargedTotal(o.id), saleId: o.saleId }, null, o.saleId);
+        { voided: item.voidAmount, creditReversed: item.creditToReverse, charged: chargedTotal(o.id), due: item.newDue, saleId: o.saleId }, null, o.saleId);
       Sales.markDirty(o.saleId);
     });
     // מיילי התיקון – רק אם המנהל סימן «לשלוח», ואחרי שכל ההזמנות עודכנו (כדי שהיתרה הכוללת תהיה הסופית)
