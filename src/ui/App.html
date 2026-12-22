@@ -1350,7 +1350,7 @@
     var html = '<div class="card"><p><b>' + t.orders + '</b> הזמנות עם יתרה · <b>' + t.customers + '</b> לקוחות · סה"כ לתשלום <b>' + money(t.due) + '</b>' +
       (t.balances ? ' · חוב בחשבונות (בלי הזמנה): <b>' + money(t.balances) + '</b>' : '') + '</p>' +
       '<p class="' + (S.ctx.debts.lastImportDays === 0 ? 'small' : 'small" style="color:#b91c1c') + '">' + lastImportHtml(S.ctx.debts) + '</p>' +
-      '<p class="small muted">מכל המכירות. הזמנה «לפני שקילה» – הלקוח עוד לא שילם את התשלום מראש. «בבדיקת התשלום מראש» – יש לבדוק בנדרים פלוס לפני שמבקשים תשלום (אין שליחת תזכורת).</p></div>';
+      '<p class="small muted">מכל המכירות. הזמנה «לפני שקילה» – הלקוח עוד לא שילם את התשלום מראש. «בבדיקת התשלום מראש» – יש לבדוק בנדרים פלוס לפני שמבקשים תשלום (אין שליחת תזכורת).</p><div class="row"><button class="btn" data-a="reconcile">השוואה מול נדרים – כל המכירות…</button><span class="small muted">בודקת שכל תשלום שרשום באתר באמת התקבל בנדרים</span></div></div>';
     if (!d.rows.length && !d.balances.length) return html + '<p class="muted">אין חובות פתוחים 🎉</p>';
     html += '<div class="row" style="gap:8px;flex-wrap:wrap"><label style="margin:0">מכירה:</label><select data-ch="debtSale" style="max-width:260px"><option value="">כל המכירות</option>' +
       d.sales.map(function (s) { return '<option value="' + esc(s.id) + '"' + (S.ctx.debtSale === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
@@ -1416,6 +1416,87 @@
       });
     });
   };
+  // ---------------- השוואת קובץ נדרים מול כל המכירות (קריאה בלבד) ----------------
+  var REC_KIND = [
+    ['MISSING', 'רשום באתר כשולם בנדרים, ולא נמצא בקובץ', 'bad', 'הכסף אולי לא התקבל. בדקו כל שורה בנדרים פלוס. אם הלקוח שילם במזומן, בצ\'ק או בהעברה – תקנו את אמצעי התשלום בהזמנה.'],
+    ['NOT_RECORDED', 'התקבל בנדרים, ולא רשום באתר', 'warn', 'הכסף התקבל. כדי לרשום אותו: «ייבוא תשלומים מנדרים…» בדף המכירה (תשלום קופה – בלשונית «קופה»).'],
+    ['DIFF', 'הסכום באתר שונה מהסכום בנדרים', 'bad', ''],
+    ['WRONG_ORDER', 'רשום באתר בהזמנה אחרת', 'warn', 'אותו מספר אישור ואותו סכום, אבל בהזמנה אחרת. כדאי לבדוק למי שייך התשלום.'],
+    ['NO_ORDER', 'בקובץ בלי הזמנה מזוהה', 'warn', 'עסקאות שאינן קשורות להזמנה או לקופה באתר, למשל תרומה או תשלום שהוקלד ידנית.'],
+    ['PERIOD', 'נרשם באתר מחוץ לתאריכי הקובץ', '', 'לא נבדק. כדי לבדוק, הורידו מנדרים קובץ שמכסה גם את התאריכים האלה.'],
+    ['REFUND', 'החזרים בנדרים', '', '']
+  ];
+  A.reconcile = function () {
+    openModal('<h2>השוואה מול נדרים – כל המכירות</h2><p>בחרו את קובץ האקסל של העסקאות מנדרים פלוס. קובץ אחד לכל המכירות מתאים, וכדאי שיכלול את כל התקופה, מהמכירה הראשונה ועד היום.</p>' +
+      '<p class="note small"><b>הבדיקה רק מציגה.</b> היא לא רושמת תשלומים, לא משנה הזמנות ולא שולחת מיילים.</p>' +
+      '<input type="file" id="rec-file" accept=".xlsx">' +
+      '<details style="margin-top:12px"><summary class="small">הקובץ לא נפתח? אפשר להדביק</summary><p class="small">סמנו באקסל את כל הטבלה כולל שורת הכותרות, העתיקו והדביקו כאן.</p><textarea id="rec-text" rows="6" style="width:100%" dir="ltr"></textarea></details>' +
+      '<div class="row" style="margin-top:14px"><button class="btn primary" type="button" id="rec-go">השוואה</button><button class="btn" type="button" id="rec-cancel">סגירה</button></div>');
+    $('rec-cancel').onclick = closeModal;
+    $('rec-go').onclick = function () {
+      var file = $('rec-file').files[0], text = $('rec-text').value;
+      if (!file && !text.trim()) return toast('יש לבחור קובץ או להדביק את הטבלה', true);
+      var job = (file ? readXlsx(file) : Promise.resolve([{ name: '', rows: splitPaste(text) }])).then(function (sheets) {
+        var r = reconcileRows(sheets);
+        if (!r.rows.length) throw new Error('לא נמצאה בקובץ טבלת עסקאות (שורת כותרת עם «סכום» ו«מספר אישור»)');
+        return call('admin.debts.reconcile', { rows: r.rows }).then(function (d) {
+          d.fileName = file ? file.name : 'טבלה שהודבקה'; d.repeated = r.repeated;
+          S.ctx.rec = d; closeModal(); $('debts').innerHTML = reconcileHtml(d); window.scrollTo(0, 0);
+        });
+      });
+      busy($('rec-go'), job).catch(function () {});
+    };
+  };
+  A.reconcileBack = function () { go('admin', { tab: 'debts' }); };
+  function recOutside(o) { return Object.keys(o).map(function (m) { return esc(PAY_METHOD_NAME[m] || m) + ' ' + money(o[m]); }).join('<br>') || '—'; }
+  function reconcileHtml(d) {
+    var t = d.totals, of = function (k) { return d.items.filter(function (i) { return i.kind === k; }); };
+    var miss = of('MISSING').length, nr = of('NOT_RECORDED').length, df = of('DIFF').length;
+    var cell = function (v, bad) { return '<td>' + (v ? (bad ? '<b class="bad">' + money(v) + '</b>' : money(v)) : '—') + '</td>'; };
+    var line = function (s, name) {
+      return '<tr><td>' + name + '</td>' + cell(s.charge) + cell(s.file) + cell(s.site) + '<td class="small">' + recOutside(s.outside) + '</td>' + cell(s.credit) + cell(s.due, true) + cell(s.missing, true) + cell(s.notRecorded) + '</tr>';
+    };
+    var html = '<div class="row" style="margin-bottom:12px"><button class="btn" data-a="reconcileBack">→ חובות פתוחים</button><button class="btn" data-a="reconcile">השוואת קובץ אחר…</button>' +
+      (d.items.length ? '<button class="btn" data-a="reconcileCsv">הורדת אי־ההתאמות לאקסל</button>' : '') + '</div>' +
+      '<div class="card"><h2 style="margin-top:0">השוואה מול נדרים – כל המכירות</h2>' +
+      '<div class="note' + (miss || df ? ' bad' : '') + '"><b>' + (miss ? miss + ' תשלומים שרשומים באתר לא נמצאו בקובץ: ' + money(t.missing) + '.'
+        : 'כל תשלומי נדרים שרשומים באתר' + (t.period ? ' בתאריכי הקובץ' : '') + ' נמצאו בקובץ.') + '</b>' +
+      (df ? '<br>ב־' + df + ' תשלומים הסכום שונה.' : '') + (nr ? '<br>' + nr + ' תשלומים שהתקבלו בנדרים לא רשומים באתר: ' + money(t.notRecorded) + '.' : '') +
+      (t.period ? '<br>תשלומים בסך ' + money(t.period) + ' נרשמו באתר מחוץ לתאריכי הקובץ, ולא נבדקו.' : '') + '</div>' +
+      '<p>בקובץ: <b>' + t.rows + '</b> עסקאות שאושרו, סה"כ <b>' + money(t.file) + '</b>' + (d.fromText ? ' · מ־' + esc(d.fromText) + ' עד ' + esc(d.toText) : '') +
+      '. הותאמו: <b>' + t.matched + '</b>' + (t.byAmount ? ' (מתוכם ' + t.byAmount + ' לפי הזמנה וסכום בלבד, כי מספר האישור חסר או שונה)' : '') + '.</p>' +
+      '<p class="small muted">' + esc(d.fileName) + (t.notApproved ? ' · ' + t.notApproved + ' עסקאות שלא אושרו לא נספרו' : '') + (t.ignored ? ' · ' + t.ignored + ' שורות בלי פרטי עסקה דולגו' : '') +
+      (d.repeated ? ' · ' + d.repeated + ' שורות שחוזרות בכמה גיליונות נספרו פעם אחת' : '') + ' · ההשוואה מראה מה נגבה בנדרים, ולא מה הועבר לבנק.</p></div>' +
+      '<div class="card table-wrap lst"><table><thead><tr><th>מכירה</th><th>לגבייה</th><th>בקובץ נדרים</th><th>רשום באתר כנדרים</th><th>אמצעי אחר</th><th>קוזז בזיכוי</th><th>עוד לא שולם</th><th>רשום ולא בקובץ</th><th>בקובץ ולא רשום</th></tr></thead><tbody>' +
+      d.sales.map(function (s) { return line(s, esc(s.name)); }).join('') + '</tbody><tfoot>' + line(d.sum, '<b>סה"כ</b>') + '</tfoot></table>' +
+      '<p class="small muted">«לגבייה» – הסכום הסופי של ההזמנות והקופה; לפני השקילה – לפי המשקל המרבי. «קוזז בזיכוי» במינוס – חוב ממכירה קודמת שנוסף להזמנה.' + (t.noOrder ? ' עסקאות בלי הזמנה מזוהה (' + money(t.noOrder) + ') לא נכללות בטבלה.' : '') + '</p></div>';
+    REC_KIND.forEach(function (k) {
+      var list = of(k[0]);
+      if (!list.length) return;
+      html += '<div class="card"><h2 style="margin-top:0">' + esc(k[1]) + ' ' + chip(String(list.length), k[2]) + '</h2>' + (k[3] ? '<p class="small">' + esc(k[3]) + '</p>' : '') +
+        '<div class="table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>מכירה</th><th>הזמנה</th><th>באתר</th><th>בנדרים</th><th>מספר אישור</th><th>תאריך</th><th>הערה</th></tr></thead><tbody>' +
+        list.map(function (i) {
+          return '<tr><td>' + (i.orderId ? '<a href="#" ' + navAttr('adminOrder', { orderId: i.orderId }) + '>' + esc(i.customerName) + '</a>' : esc(i.customerName)) + '</td><td class="ltr">' + esc(i.phone || '') + '</td><td>' + esc(i.saleName) + '</td>' +
+            '<td class="ltr">' + esc(i.ref || '') + (i.pos ? ' (קופה)' : '') + '</td><td>' + (i.siteAmount == null ? '—' : money(i.siteAmount)) + '</td><td>' + (i.fileAmount == null ? '—' : money(i.fileAmount)) + '</td>' +
+            '<td class="ltr">' + esc(i.confirmation || '') + '</td><td>' + esc(i.dateText) + '</td><td class="small">' + esc(i.note) + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    });
+    return html;
+  }
+  A.reconcileCsv = function () {
+    var names = {};
+    REC_KIND.forEach(function (k) { names[k[0]] = k[1]; });
+    saveCsv([['סוג', 'לקוח', 'טלפון', 'מכירה', 'הזמנה', 'באתר', 'בנדרים', 'מספר אישור', 'תאריך', 'הערה']]
+      .concat(S.ctx.rec.items.map(function (i) { return [names[i.kind], i.customerName, i.phone, i.saleName, i.ref, i.siteAmount, i.fileAmount, i.confirmation, i.dateText, i.note]; })), 'השוואה-מול-נדרים.csv');
+  };
+  /** הורדת טבלה כקובץ CSV. טקסט שמתחיל ב-= + - @ (שם שלקוח הקליד) מקבל גרש, כדי שאקסל לא יריץ אותו כנוסחה. */
+  function saveCsv(lines, fileName) {
+    var q = function (v) { if (typeof v === 'string' && /^[=+\-@]/.test(v)) v = "'" + v; v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.map(function (l) { return l.map(q).join(','); }).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = fileName;
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
   A.debtCsv = function () {
     var q = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     var lines = [['לקוח', 'טלפון', 'דוא"ל', 'מכירה', 'הזמנה', 'שלב', 'מאז', 'ימים', 'סכום סופי', 'שולם', 'לתשלום', 'תזכורת אחרונה', 'קישור לתשלום']]
@@ -1934,6 +2015,45 @@
     return out;
   }
   // </paste-parser>
+  // <reconcile-parser> (נבדק ב-tests/reconcile.js)
+  /** תאריך מתא: «15/12/2026 10:00», «2026-12-15» או מספר סידורי של אקסל → yyyy-mm-dd. */
+  function cellDate(v) {
+    v = String(v == null ? '' : v).trim();
+    var p2 = function (n) { return ('0' + n).slice(-2); }, m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4}|\d{2})(?!\d)/.exec(v);
+    if (m) return +m[2] >= 1 && +m[2] <= 12 ? (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + p2(m[2]) + '-' + p2(m[1]) : '';
+    m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
+    if (m) return m[0];
+    if (/^\d{5}(\.\d+)?$/.test(v) && +v > 40000 && +v < 60000) return new Date(Math.round((Math.floor(+v) - 25569) * 86400000)).toISOString().slice(0, 10);
+    return '';
+  }
+  /**
+   * גיליונות [{ name, rows }] של נדרים → שורות להשוואה [מפתח, אישור, סכום, משלם, תאריך, סטטוס אם לא אושר].
+   * גיליון בלי כותרות «מספר אישור» ו«סכום» מדולג. שורה זהה שחוזרת בגיליון אחר (למשל גיליון «הכול» וגיליון לכל חודש) נספרת פעם אחת.
+   */
+  function reconcileRows(sheets) {
+    var out = [], seen = {}, used = 0, repeated = 0;
+    sheets.forEach(function (sh) {
+      var cells = (sh.rows || []).map(function (r) { var a = []; for (var i = 0; i < (r || []).length; i++) a.push(String(r[i] == null ? '' : r[i]).trim()); return a; });
+      var hi = -1;
+      cells.slice(0, 15).forEach(function (r, i) {
+        if (hi < 0 && r.some(function (c) { return /^מספר אישור/.test(c); }) && r.some(function (c) { return /^(סכום ששולם|סכום)$/.test(c); })) hi = i;
+      });
+      if (hi < 0) return;
+      used++;
+      var iDate = -1, mine = {};
+      cells[hi].forEach(function (c, i) { if (iDate < 0 && /^תאריך/.test(c)) iDate = i; });
+      var tsv = cells.map(function (r) { return r.map(function (c) { return /[\t\n"]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join('\t'); }).join('\n');
+      parsePaymentsPaste(tsv).forEach(function (r) {
+        var src = cells[r.line - 1] || [], bad = /^סטטוס/.test(r.skip || '') ? r.skip.replace(/^סטטוס בנדרים: /, '').replace(/ – לא נרשם$/, '') : '';
+        var row = [r.ref, r.confirmation, r.amount, r.payer, iDate >= 0 ? cellDate(src[iDate]) : '', bad], k = JSON.stringify([row, iDate >= 0 ? src[iDate] : '']);
+        if (seen[k]) { repeated++; return; }
+        mine[k] = 1; out.push(row);
+      });
+      Object.keys(mine).forEach(function (k) { seen[k] = 1; });
+    });
+    return { rows: out, sheets: used, repeated: repeated };
+  }
+  // </reconcile-parser>
   function importReport(r) {
     var bad = r.rows.filter(function (x) { return x.result !== 'נרשם' && x.result !== 'יירשם' && !x.possible; });
     var maybe = r.rows.filter(function (x) { return x.possible; });

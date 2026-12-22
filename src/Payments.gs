@@ -1290,7 +1290,7 @@ var Payments = (function () {
     releaseHold: releaseHold, releaseHolds: releaseHolds, chargeFinal: chargeFinal, retryAfterUpdate: retryAfterUpdate,
     resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
     listForOrder: listForOrder, setMethod: setMethod, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
-    linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, maxInstallments: maxInstallments, installmentLinks: installmentLinks, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
+    linkMode: linkMode, targetOf: targetOf, confKey: confKey, isOutside: isOutside, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, maxInstallments: maxInstallments, installmentLinks: installmentLinks, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
     prepayMode: prepayMode, noPrepay: noPrepay, setNoPrepay: setNoPrepay, creditBalance: creditBalance, openDebts: openDebts, debtView: debtView, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
     creditBackOrder: creditBackOrder, afterFinalChange: afterFinalChange, paymentByConfirmation: paymentByConfirmation, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending
   };
