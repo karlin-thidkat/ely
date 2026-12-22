@@ -41,7 +41,7 @@ var SCHEMA = {
     'creditApplied:n', 'creditEarned:n', 'payStartedAt:n', 'payStartedDue:n', 'payBeforeWeights', 'weightsFixUntil:n',
     'weightFixAt:n', 'weightFixExtra:n', 'weightFixLocked:b','weightFixPaidBefore:n',
     'debtCarriedTo', 'debtRemindedAt:n',
-    'payClockAt:n', 'payRemindedAt:n', 'payNoticeAt:n', 'payNoticeUntil:n',
+    'payClockAt:n', 'payRemindedAt:n', 'payNoticeAt:n', 'payNoticeUntil:n', 'payKeepAt:n',
     'noPrepay:b'],   // המנהל פטר את ההזמנה מתשלום מראש – משלמים אחרי השקילה, בלי מועד אחרון   // מועד אחרון לתשלום מראש: ממתי סופרים (אישור ראשון / אישור מחדש אחרי ביטול), ומתי נשלחה התזכורת   // יתרה שלא שולמה הועברה לתשלום בהזמנה זו (מזהה ההזמנה החדשה)
   OrderCartons: ['id', 'orderId', 'saleId', 'customerId', 'saleProductId', 'productName', 'cartonTypeName', 'seq:n',
     'maxWeightKg:n', 'status', 'weightKg:n', 'weightEnteredAt:n', 'finalWeightKg:n', 'weightSource', 'pricePerKg:n',

@@ -273,6 +273,18 @@ var Templates = (function () {
           '<p><b>כבר שילמת?</b> כדי שההזמנה לא תבוטל בטעות, אנא השב/י למייל זה עם מספר האישור או צילום של אישור התשלום.</p>')
       };
     },
+    /** המנהל החליט לא לבטל: ההזמנה נקלטה אף שלא שולמה, והלקוח מתבקש לשלם בהקדם ולעדכן במייל. */
+    orderKept: function (c, sale, order, due) {
+      return {
+        subject: 'ההזמנה שלך נקלטה – נא להשלים את התשלום',
+        html: layout('ההזמנה שלך נקלטה',
+          '<p>שלום ' + e(c.name) + ',</p><p>היות שהאתר עדיין בהרצה, באופן חד־פעמי גם הזמנות שעדיין לא שולמו נקלטו. ' +
+          '<b>ההזמנה שלך נקלטה ולא תבוטל</b>, גם אם קיבלת מאיתנו הודעה קודמת על ביטול.</p>' +
+          '<p>עדיין לא מופיע אצלנו תשלום על ההזמנה. נא לשלם בהקדם: <b>' + Util.fmtMoney(due) + '</b>.</p>' +
+          payButton(Payments.payUrl(order), 'לתשלום מאובטח') +
+          '<p><b>אחרי התשלום, נא להשיב למייל הזה ולעדכן ששילמת.</b> אם כבר שילמת, נא להשיב עם מספר האישור או צילום של אישור התשלום.</p>')
+      };
+    },
     payDeadlineReminder: function (c, sale, order, due, deadline) {
       return {
         subject: 'תזכורת: תשלום ההזמנה – ' + sale.name,
@@ -420,6 +432,10 @@ var Notify = (function () {
     payNotice: function (order, sale, until, last) {
       var c = customer(order.customerId); if (!c || !Util.isEmail(c.email)) return null;
       return Email.enqueue('PAY_DEADLINE_REMINDER', c.email, Templates.payNotice(c, sale, order, Payments.dueOf(order), until, last), { dedupeKey: 'paynotice:' + order.id + ':' + until });
+    },
+    orderKept: function (order, sale, at) {
+      var c = customer(order.customerId); if (!c || !Util.isEmail(c.email)) return null;
+      return Email.enqueue('ORDER_KEPT_UNPAID', c.email, Templates.orderKept(c, sale, order, Payments.dueOf(order)), { dedupeKey: 'paykeep:' + order.id + ':' + at });
     },
     payDeadlineReminder: function (order, sale, deadline) {
       var c = customer(order.customerId); if (!c) return;

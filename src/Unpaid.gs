@@ -10,6 +10,8 @@
  *       autoCancelUnpaid פעיל – ההזמנה מתבטלת אוטומטית, והלקוח מקבל מייל.
  * המנהל יכול גם לשלוח מהרשימה הודעה «לשלם עד שעה… אחרת ההזמנה תבוטל» (notice), כמה פעמים שצריך. המועד שבהודעה
  * מחליף את המועד הרגיל של ההזמנה (payNoticeUntil), עד שההזמנה מאושרת מחדש.
+ * «ההזמנה נקלטה» (keep): המנהל החליט לא לבטל. להזמנה כזו אין מועד אחרון, אין תזכורת ואין ביטול אוטומטי (payKeepAt),
+ * והיא נשארת ברשימה עד שתשולם. הודעה חדשה לפני ביטול, או אישור מחדש אחרי ביטול, מחזירים אותה למועד רגיל.
  * הזמנה ששולמה בה חלק מהסכום (למשל הלקוח הוסיף קרטון) לא נחשבת «לא שולמה» – היא מופיעה רק במסך החובות.
  */
 var Unpaid = (function () {
@@ -21,7 +23,9 @@ var Unpaid = (function () {
   function startOf(o) { return o.payClockAt || o.confirmedAt || 0; }
   /** ההודעה האחרונה של המנהל תקפה רק אם נשלחה אחרי שההזמנה אושרה (ולא לפני ביטול ואישור מחדש). */
   function noticeOf(o) { return o.payNoticeUntil && (o.payNoticeAt || 0) >= startOf(o) ? o.payNoticeUntil : 0; }
-  function hasDeadline(o) { return Payments.prepayMode() && (hours() > 0 || noticeOf(o) > 0); }
+  /** המנהל קלט את ההזמנה אף שלא שולמה (ולא שלח אחר כך הודעה חדשה לפני ביטול). */
+  function isKept(o) { return !!o.payKeepAt && o.payKeepAt >= startOf(o) && o.payKeepAt >= (o.payNoticeAt || 0); }
+  function hasDeadline(o) { return !isKept(o) && Payments.prepayMode() && (hours() > 0 || noticeOf(o) > 0); }
   function deadlineOf(o, sale) {
     if (noticeOf(o)) return noticeOf(o);
     var start = startOf(o);
@@ -39,7 +43,7 @@ var Unpaid = (function () {
     return {
       orderId: o.id, orderRef: Payments.orderRef(o), customerName: Auth.orderCustomerName(o), phone: Util.phoneLocal(c.phone),
       due: Payments.dueOf(o), confirmedAtText: Time.fmt(startOf(o)), deadline: dl, deadlineText: Time.fmt(dl),
-      overdue: now >= dl, remindedAtText: Time.fmt(o.payRemindedAt), noticeText: noticeOf(o) ? Time.fmt(noticeOf(o)) : '', payUrl: Payments.payUrl(o)
+      kept: isKept(o), keptText: isKept(o) ? Time.fmt(o.payKeepAt) : '', overdue: !isKept(o) && now >= dl, remindedAtText: Time.fmt(o.payRemindedAt), noticeText: noticeOf(o) ? Time.fmt(noticeOf(o)) : '', payUrl: Payments.payUrl(o)
     };
   }
 
@@ -50,7 +54,7 @@ var Unpaid = (function () {
       .map(function (o) { return row(o, sale, now); })
       .sort(function (a, b) { return a.deadline - b.deadline; });
     return {
-      enabled: enabled(), hours: hours(), auto: Settings.get('autoCancelUnpaid') === true, prepay: Payments.prepayMode(),
+      enabled: enabled(), hours: hours(), auto: Settings.get('autoCancelUnpaid') === true, prepay: Payments.prepayMode(), replyTo: Settings.get('replyTo') || '',
       rows: rows, overdue: rows.filter(function (r) { return r.overdue; }).length
     };
   }
@@ -83,6 +87,27 @@ var Unpaid = (function () {
     return out;
   }
 
+  /** קליטת הזמנות שלא שולמו, בלי לבטל: מייל «ההזמנה נקלטה, נא לשלם בהקדם», וביטול המועד האחרון שלהן. פעם אחת להזמנה. */
+  function keep(actor, p) {
+    var sale = Sales.getOrThrow(p.saleId), now = Time.now();
+    Util.assert(Payments.prepayMode(), 'STATE', 'ההודעה פועלת רק בגבייה מראש בקישור התשלום');
+    Util.assert(Settings.emailEnabled('ORDER_KEPT_UNPAID'), 'STATE', 'המייל «' + EMAIL_TYPES.ORDER_KEPT_UNPAID + '» כבוי בהגדרות');
+    Util.assert(!Time.isQuiet(now), 'STATE', 'לא נשלחים מיילים בשבת');
+    var ids = (p.orderIds || []).map(String), out = { sent: 0, noEmail: [], skipped: [] }, done = [];
+    Util.assert(ids.length, 'VALIDATION', 'לא נבחרו הזמנות');
+    ids.forEach(function (id) {
+      var o = Db.get('Orders', id), name = o ? Auth.orderCustomerName(o) : '', skip = function (r) { out.skipped.push({ orderId: id, customerName: name, reason: r }); };
+      if (!o || o.saleId !== sale.id) return skip('ההזמנה לא נמצאה במכירה');
+      if (!isUnpaid(o)) return skip('כבר לא ממתינה לתשלום (אולי נרשם תשלום או שההזמנה בוטלה)');
+      if (isKept(o)) return skip('כבר נשלחה הודעה שההזמנה נקלטה');
+      if (Notify.orderKept(o, sale, now)) out.sent++; else out.noEmail.push({ orderId: id, customerName: name });
+      Db.update('Orders', id, { payKeepAt: now });   // גם בלי כתובת מייל – ההזמנה לא תבוטל לפי מועד
+      done.push(id);
+    });
+    if (done.length) Audit.log(actor, 'UNPAID_KEPT', 'Sale', sale.id, { orders: done }, null, sale.id);
+    return out;
+  }
+
   /**
    * ביטול הזמנות שלא שולמו (המנהל, מתוך הרשימה). כל הזמנה נבדקת שוב ברגע הביטול: אם בינתיים נרשם תשלום – היא לא מבוטלת.
    * dryRun – רק מחזיר מה יבוטל.
@@ -111,7 +136,7 @@ var Unpaid = (function () {
     Db.where('Sales', function (s) { return s.status === 'OPEN' || s.status === 'CLOSED'; }).forEach(function (s) {
       Util.withLock(function () {
         var sale = Sales.get(s.id), overdue = [];
-        Db.where('Orders', function (o) { return o.saleId === s.id && isUnpaid(o); }).forEach(function (o) {
+        Db.where('Orders', function (o) { return o.saleId === s.id && isUnpaid(o) && !isKept(o); }).forEach(function (o) {
           var dl = deadlineOf(o, sale);
           if (now >= dl) { overdue.push(o); return; }
           if (before && !o.payRemindedAt && now >= dl - before) {
@@ -134,5 +159,5 @@ var Unpaid = (function () {
     });
   }
 
-  return { enabled: enabled, hasDeadline: hasDeadline, notice: notice, deadlineOf: deadlineOf, isUnpaid: isUnpaid, list: list, adminCancel: adminCancel, tick: tick };
+  return { enabled: enabled, hasDeadline: hasDeadline, notice: notice, keep: keep, deadlineOf: deadlineOf, isUnpaid: isUnpaid, list: list, adminCancel: adminCancel, tick: tick };
 })();

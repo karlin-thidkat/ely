@@ -142,6 +142,7 @@ var Api = (function () {
   route('admin.stations.cancelUnderMin', 'admin', true, function (ctx, p) {
     return StationMin.adminCancel(ctx.actor, { saleId: Util.str(p.saleId, 64), stationId: Util.str(p.stationId, 64), orderIds: [].concat(p.orderIds || []).slice(0, 1000), dryRun: !!p.dryRun });
   });
+  route('admin.orders.unpaidKeep', 'admin', true, function (ctx, p) { return Unpaid.keep(ctx.actor, { saleId: Util.str(p.saleId, 64), orderIds: [].concat(p.orderIds || []).slice(0, 500) }); });
   route('admin.orders.unpaidNotice', 'admin', true, function (ctx, p) { return Unpaid.notice(ctx.actor, { saleId: Util.str(p.saleId, 64), orderIds: [].concat(p.orderIds || []).slice(0, 500), until: p.until }); });
   route('admin.orders.cancelUnpaid', 'admin', true, function (ctx, p) { return Unpaid.adminCancel(ctx.actor, { saleId: Util.str(p.saleId, 64), orderIds: [].concat(p.orderIds || []).slice(0, 500), dryRun: !!p.dryRun }); });
   route('admin.emails.list', 'admin', false, function (ctx, p) { return Email.list(p.limit); });

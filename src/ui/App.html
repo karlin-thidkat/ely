@@ -2201,9 +2201,9 @@
     if (!d.rows.length) return '<p class="note">אין הזמנות שממתינות לתשלום מראש במכירה זו.</p>';
     return '<div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="up-all" title="סימון כולם" aria-label="סימון כולם"></th><th>לקוח</th><th>הזמנה</th><th>לתשלום</th><th>אושרה</th><th>מועד אחרון</th><th>תזכורת</th></tr></thead><tbody>' +
       d.rows.map(function (r) {
-        return '<tr' + (r.overdue ? ' class="hl"' : '') + '><td><input type="checkbox" class="up-pick" value="' + esc(r.orderId) + '"' + (r.overdue ? ' data-over="1"' : '') + '></td>' +
+        return '<tr' + (r.overdue ? ' class="hl"' : '') + '><td><input type="checkbox" class="up-pick" value="' + esc(r.orderId) + '"' + (r.overdue ? ' data-over="1"' : '') + (r.kept ? ' data-kept="1"' : '') + '></td>' +
           '<td>' + esc(r.customerName) + '</td><td class="ltr small">' + esc(r.orderRef) + '</td><td>' + money(r.due) + '</td>' +
-          '<td class="small">' + esc(r.confirmedAtText) + '</td><td class="small">' + (r.overdue ? chip('עבר', 'bad') + ' ' : '') + esc(r.deadlineText) + (r.noticeText ? '<br>' + chip('נשלחה הודעה', 'ok') : '') + '</td>' +
+          '<td class="small">' + esc(r.confirmedAtText) + '</td><td class="small">' + (r.kept ? chip('נקלטה, לא תבוטל', 'ok') + '<br>' + esc(r.keptText) : (r.overdue ? chip('עבר', 'bad') + ' ' : '') + esc(r.deadlineText) + (r.noticeText ? '<br>' + chip('נשלחה הודעה', 'ok') : '')) + '</td>' +
           '<td class="small">' + (r.remindedAtText ? esc(r.remindedAtText) : '—') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
@@ -2225,11 +2225,14 @@
         'ההזמנות שנבחרו נבדקות שוב ברגע הביטול: הזמנה שנרשם בה תשלום בינתיים לא תבוטל. הלקוח מקבל מייל שההזמנה בוטלה כי לא שולמה, וזיכוי או חוב שנוצלו בה חוזרים לחשבונו.</p>' +
         (d.rows.length ? '<div class="note" id="up-note"><b>הודעה לפני ביטול</b><p class="small">מייל ללקוחות שסומנו: «אם התשלום לא יתקבל עד השעה שנבחרה, ההזמנה תבוטל», עם כפתור תשלום. ההודעה עצמה לא מבטלת דבר. אפשר לשלוח שוב עם שעה חדשה.' +
           (d.auto ? ' <b class="bad">שימו לב: ביטול אוטומטי פעיל, ולכן ההזמנות יתבטלו לבד בשעה שנבחרה, גם אם קובץ נדרים עוד לא עלה.</b>' : '') + '</p>' +
-          '<div class="row" style="gap:8px;flex-wrap:wrap"><label style="margin:0" for="up-until">לשלם עד:</label><input type="datetime-local" id="up-until" style="max-width:230px" value="' + esc(noticeDefault(S.ctx.v.sale.closeAt)) + '"><button class="btn primary" type="button" id="up-notice">שליחת הודעה</button></div></div>' : '') +
+          '<div class="row" style="gap:8px;flex-wrap:wrap"><label style="margin:0" for="up-until">לשלם עד:</label><input type="datetime-local" id="up-until" style="max-width:230px" value="' + esc(noticeDefault(S.ctx.v.sale.closeAt)) + '"><button class="btn primary" type="button" id="up-notice">שליחת הודעה</button></div></div>' +
+          '<div class="note" id="up-keepbox"><b>לא מבטלים: ההזמנה נקלטה</b><p class="small">מייל ללקוחות שסומנו: «באופן חד-פעמי ההזמנה נקלטה אף שלא שולמה, נא לשלם בהקדם ולעדכן במייל», עם כפתור תשלום. ההזמנות שסומנו לא יתבטלו לפי מועד, ונשארות ברשימה עד לתשלום. ' +
+          (d.replyTo ? 'התשובות יגיעו אל <span class="ltr">' + esc(d.replyTo) + '</span>.' : '<b class="bad">לא הוגדרה כתובת לתשובות (הגדרות ← Reply-To), ולכן תשובות יגיעו לחשבון ה-Gmail ששלח.</b>') + '</p>' +
+          '<button class="btn primary" type="button" id="up-keep">שליחה</button></div>' : '') +
         '<div id="up-out">' + unpaidHtml(d) + '</div><div class="row" style="margin-top:14px"><button class="btn danger" id="up-go">ביטול</button><button class="btn" type="button" id="up-close">סגירה</button></div>');
       $('up-close').onclick = closeModal;
       var picks = function () { return Array.prototype.filter.call(document.querySelectorAll('.up-pick'), function (i) { return i.checked; }).map(function (i) { return i.value; }); };
-      var label = function () { var n = picks().length; $('up-go').textContent = n ? 'ביטול ' + n + ' הזמנות' : 'לא נבחרה הזמנה'; $('up-go').disabled = !n; if ($('up-notice')) { $('up-notice').textContent = n ? 'שליחת הודעה ל-' + n + ' לקוחות' : 'שליחת הודעה'; $('up-notice').disabled = !n; } };
+      var label = function () { var n = picks().length; $('up-go').textContent = n ? 'ביטול ' + n + ' הזמנות' : 'לא נבחרה הזמנה'; $('up-go').disabled = !n; if ($('up-notice')) { $('up-notice').textContent = n ? 'שליחת הודעה ל-' + n + ' לקוחות' : 'שליחת הודעה'; $('up-notice').disabled = !n; } if ($('up-keep')) { $('up-keep').textContent = n ? 'קליטת ' + n + ' הזמנות ושליחת מייל' : 'לא נבחרה הזמנה'; $('up-keep').disabled = !n; } };
       var wire = function () {
       if ($('up-all')) $('up-all').onchange = function () {
         var on = this.checked;
@@ -2256,10 +2259,27 @@
           }).catch(function () {});
         });
       };
-      $('up-go').onclick = function () {
+      if ($('up-keep')) $('up-keep').onclick = function () {
         var btn = this, ids = picks();
         if (!ids.length) return;
-        confirmDialogKeep('<p>לבטל <b>' + ids.length + '</b> הזמנות שלא שולמו? כל לקוח יקבל מייל שההזמנה בוטלה. אי אפשר לבטל את שליחת המיילים.</p>', 'up-out', 'כן, לבטל').then(function (yes) {
+        confirmDialogKeep('<p>לקלוט <b>' + ids.length + '</b> הזמנות שלא שולמו, ולשלוח לכל לקוח מייל שההזמנה נקלטה ושיש לשלם בהקדם? אי אפשר לבטל את שליחת המיילים. כדאי לייבא קודם קובץ עדכני מנדרים, כדי שמי ששילם לא יקבל את המייל.</p>', 'up-keepbox', 'כן, לשלוח').then(function (yes) {
+          if (!yes) return;
+          busy(btn, call('admin.orders.unpaidKeep', { saleId: saleId, orderIds: ids })).then(function (r) {
+            var names = function (a) { return a.map(function (x) { return esc((x.customerName || x.orderId) + (x.reason ? ' – ' + x.reason : '')); }).join('<br>'); };
+            toast('נכנסו לתור ' + r.sent + ' מיילים' + (r.skipped.length ? ' · דולגו ' + r.skipped.length : ''));
+            return call('admin.orders.unpaid', { saleId: saleId }).then(function (d2) {
+              $('up-keepbox').innerHTML = '<b>' + (r.sent + r.noEmail.length) + ' הזמנות נקלטו, ו-' + r.sent + ' מיילים נכנסו לתור.</b><p class="small">הם יוצאים בתוך כמה דקות. אפשר לעקוב בניהול ← מיילים.</p>' +
+                (r.noEmail.length ? '<p class="small">נקלטו בלי מייל, כי אין כתובת תקינה – כדאי להתקשר:<br>' + names(r.noEmail) + '</p>' : '') +
+                (r.skipped.length ? '<p class="small">דולגו:<br>' + names(r.skipped) + '</p>' : '');
+              $('up-out').innerHTML = unpaidHtml(d2); wire(); label();
+            });
+          }).catch(function () {});
+        });
+      };
+      $('up-go').onclick = function () {
+        var btn = this, ids = picks(), kept = document.querySelectorAll('.up-pick[data-kept]:checked').length;
+        if (!ids.length) return;
+        confirmDialogKeep((kept ? '<p class="bad"><b>ל-' + kept + ' מהן כבר נשלח מייל שההזמנה נקלטה ולא תבוטל.</b></p>' : '') + '<p>לבטל <b>' + ids.length + '</b> הזמנות שלא שולמו? כל לקוח יקבל מייל שההזמנה בוטלה. אי אפשר לבטל את שליחת המיילים.</p>', 'up-out', 'כן, לבטל').then(function (yes) {
           if (!yes) return;
           busy(btn, call('admin.orders.cancelUnpaid', { saleId: saleId, orderIds: ids })).then(function (r) {
             $('up-out').innerHTML = '<p class="note">בוטלו <b>' + r.cancelled.length + '</b> הזמנות.</p>' +

@@ -150,6 +150,31 @@ test('admin edit wins: unconfirmed customer changes are cleared, the page shows 
   ok('admin.orders.update', { orderId: oid[C[0]], items: items(p1, 1) }, admin);
 });
 
+test('admin keeps unpaid orders: one mail, no deadline, never auto-cancelled; a new notice brings the deadline back', () => {
+  const id = oid[C[0]], K = () => ok('admin.orders.unpaidKeep', { saleId: sale, orderIds: [id, oid[C[1]]] }, admin);
+  const row = () => ok('admin.orders.unpaid', { saleId: sale }, admin).rows.find((x) => x.orderId === id);
+  setNow(at(2026, 12, 8, 9, 0));
+  ok('admin.orders.unpaidNotice', { saleId: sale, orderIds: [id], until: '2026-12-08T10:00' }, admin);
+  fails('admin.orders.unpaidKeep', { saleId: sale, orderIds: [id] }, tok[C[0]], 'FORBIDDEN');
+  setNow(at(2026, 12, 8, 9, 30));
+  const r = K();
+  assert.strictEqual(r.sent, 1); assert.strictEqual(r.skipped.length, 1, 'the paid order gets nothing');
+  assert.strictEqual(K().sent, 0, 'not twice');
+  const m = queued('ORDER_KEPT_UNPAID');
+  assert.strictEqual(m.length, 1);
+  assert.ok(m[0].html.includes('נקלטה ולא תבוטל') && m[0].html.includes('חד־פעמי') && m[0].html.includes('Amount=400') && m[0].html.includes('להשיב למייל הזה'));
+  assert.strictEqual(ok('shop.sale', { saleId: sale }, tok[C[0]]).order.payDeadlineText, '', 'no deadline on the customer page');
+  const before = queued('PAY_DEADLINE_REMINDER').length;
+  ok('admin.settings.save', { settings: { autoCancelUnpaid: true } }, admin);
+  setNow(at(2026, 12, 8, 19, 0)); tick();
+  assert.strictEqual(status(id), 'CONFIRMED', 'kept although auto-cancel is on');
+  assert.ok(row().kept && !row().overdue);
+  assert.strictEqual(queued('PAY_DEADLINE_REMINDER').length, before, 'no reminder that threatens to cancel');
+  ok('admin.settings.save', { settings: { autoCancelUnpaid: false } }, admin);
+  ok('admin.orders.unpaidNotice', { saleId: sale, orderIds: [id], until: '2026-12-08T19:30' }, admin);
+  assert.ok(!row().kept && row().noticeText, 'a later notice wins');
+});
+
 test('auto-cancel on: the overdue order is cancelled by the scheduler', () => {
   ok('admin.settings.save', { settings: { autoCancelUnpaid: true } }, admin);
   setNow(at(2026, 12, 8, 20, 0)); tick();
