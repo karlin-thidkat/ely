@@ -112,7 +112,7 @@ var Labels = (function () {
     // סיכום לדף השער: קרטונים לכל מוצר ולכל תחנה
     var products = [], seen = {};
     labels.forEach(function (l) {
-      if (!seen[l.productId]) { seen[l.productId] = { productId: l.productId, productName: l.productName, total: 0, stations: {} }; products.push(seen[l.productId]); }
+      if (!seen[l.productId]) { seen[l.productId] = { productId: l.productId, productName: l.productName, unit: !!l.unit, total: 0, stations: {} }; products.push(seen[l.productId]); }
       var pr = seen[l.productId];
       pr.total++;
       var key = l.stationName || '—';

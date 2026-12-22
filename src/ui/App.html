@@ -2895,7 +2895,7 @@
         '<b>בחלון ההדפסה: נייר A4, קנה מידה 100% («גודל בפועל»), שוליים «ללא».</b></p>' +
         '<details style="margin-top:8px"><summary>כיול ההדפסה לגיליון ולמדפסת…</summary>' + labelCalibForm(L) + '</details></div>' + warn +
         '<h2>' + d.total + ' מדבקות</h2>' +
-        (d.total ? '<p><button class="btn primary" data-a="printLabels" data-p="">כל המוצרים – PDF מאוחד</button></p>' : '<p class="muted">אין הזמנות מאושרות.</p>') +
+        (d.total ? labelButtons(d) : '<p class="muted">אין הזמנות מאושרות.</p>') +
         '<div class="card table-wrap lst"><table><thead><tr><th>מוצר</th><th>קרטונים לפי תחנה</th><th>סה"כ</th><th></th></tr></thead><tbody>' +
         d.products.map(function (p) {
           return '<tr><td><b>' + esc(p.productName) + '</b></td><td class="small">' + p.stations.map(function (x) { return shapeIcon(d.shapes, x.shape, 16) + ' ' + esc(x.stationName) + ': ' + x.count; }).join('<br>') + '</td>' +
@@ -2926,6 +2926,13 @@
       };
     }).catch(fail);
   };
+  /** מוצרים ביחידות (כבד) מגיעים בדרך כלל ביום אחר, ולכן הם לא נכנסים ל-PDF המאוחד: לכל אחד קובץ משלו. */
+  function labelButtons(d) {
+    var units = d.products.filter(function (p) { return p.unit; }), boxes = d.products.length - units.length;
+    return '<p class="row" style="gap:8px;flex-wrap:wrap">' +
+      (boxes ? '<button class="btn primary" data-a="printLabels" data-p="">' + (units.length ? 'כל הקרטונים, בלי ' + units.map(function (p) { return esc(p.productName); }).join(' ובלי ') : 'כל המוצרים') + ' – PDF מאוחד</button>' : '') +
+      units.map(function (p) { return '<button class="btn" data-a="printLabels" data-p="' + esc(p.productId) + '">' + esc(p.productName) + ' בלבד – PDF נפרד</button>'; }).join('') + '</p>';
+  }
   function reprintsTable(list) {
     if (!list || !list.length) return '';
     return '<h3>הדפסות חוזרות במכירה</h3><div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th>הודפס ע"י</th><th>לקוח</th><th>מוצר</th><th>קרטון</th><th>הזמנה</th></tr></thead><tbody>' +
@@ -3030,7 +3037,7 @@
   }
   A.printLabels = function (el) {
     var d = S.ctx.labels, pid = el.getAttribute('data-p');
-    var prods = d.products.filter(function (p) { return !pid || p.productId === pid; });
+    var prods = d.products.filter(function (p) { return pid ? p.productId === pid : !p.unit; });
     var items = [], count = 0;
     prods.forEach(function (p) {
       var ls = d.labels.filter(function (l) { return l.productId === p.productId; });
@@ -3040,7 +3047,7 @@
     });
     var name = pid ? prods[0].productName : 'כל המוצרים';
     previewDoc(labelsDoc(items, (BOOT.businessName || 'מכירת עופות') + ' ' + d.sale.name + ' – מדבקות' + (pid ? ' – ' + name : ''), d.layout), function () {
-      call('admin.labels.logPrint', { saleId: d.sale.id, count: count, product: pid ? prods[0].productName : 'הכול' }).catch(function () {});
+      call('admin.labels.logPrint', { saleId: d.sale.id, count: count, product: pid ? prods[0].productName : d.products.some(function (p) { return p.unit; }) ? 'כל הקרטונים' : 'הכול' }).catch(function () {});
     });
   };
   var SLOT_NAMES = []; [1, 2, 3, 4, 5].forEach(function (r) { ['ימין', 'אמצע', 'שמאל'].forEach(function (c) { SLOT_NAMES.push('שורה ' + r + ' – ' + c); }); });

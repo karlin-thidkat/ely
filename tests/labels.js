@@ -96,6 +96,7 @@ test('one label per carton, unit products in one carton per order, sorted produc
   assert.strictEqual(d.labels[8].qtyText, '3 × 250 גרם');
   const cover = d.products.find((p) => p.productName === 'עוף שלם');
   assert.strictEqual(cover.total, 6);
+  assert.deepStrictEqual(d.products.map((p) => p.productName + ':' + p.unit), ['עוף שלם:false', 'חזה:false', 'כבד:true'], 'unit products are printed in a separate file');
   assert.deepStrictEqual(cover.stations.map((x) => x.stationName + ':' + x.count), ['אלעד:2', 'ביתר – תחנה א׳:4']);
   assert.strictEqual(d.unpaidIncluded, 7);
 });
