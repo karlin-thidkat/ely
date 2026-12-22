@@ -24,6 +24,9 @@
     "GAS_RELAY_URL_2": "https://script.google.com/macros/s/AKfycbzCwegajYMtNeOUNqHPpePBiSvnYxZgTNflr0DjC7_mMOjuxBEQ2xLAJIO8qmBk0xsI/exec",
     // חשבון Gmail שלישי (סוד: GAS_RELAY_SECRET_3)
     "GAS_RELAY_URL_3": "https://script.google.com/macros/s/AKfycbxp3KM_e5O8YEkVtnyCsv8DDlAthCkkgTEzLzuLaMgqoXIpstemUDJSyOt_aA-iJbNj/exec",
+    // חשבונות Gmail רביעי וחמישי (סודות: GAS_RELAY_SECRET_4, GAS_RELAY_SECRET_5)
+    "GAS_RELAY_URL_4": "https://script.google.com/macros/s/AKfycbw3K2uDTLB1NwZw95pMHrBJFGYtqZ9PerlL-KlUybVi2KFoKRkj-cYFHdxTX7YDrnRkkQ/exec",
+    "GAS_RELAY_URL_5": "https://script.google.com/macros/s/AKfycbz_zhpjgpFdbDWaOw0PqUVLxzTqoLsbNguhbT25gOXWjO81OP0wnQBcFZgLyGcq3Vz9/exec",
     "SHOW_MAILS": "0",
     // מזהה לקוח ציבורי של Google Sign-In (לא סוד – מוצג בכל דף). הכתובת של האתר חייבת להופיע
     // ב-Authorized JavaScript origins של הלקוח ב-Google Cloud Console.
