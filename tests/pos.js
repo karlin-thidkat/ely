@@ -92,6 +92,23 @@ test('prep report before weighing: by station → last name, totals per station 
   assert.ok(rows('AuditLog').some((r) => r.action === 'PREP_REPORT_PRINTED'));
 });
 
+test('factory Excel: totals per type, then cartons per station and type; no customer details', () => {
+  const f = J(g.Prep.factorySheets(saleId, {}));
+  assert.deepStrictEqual(f.sheets.map((s) => s.name), ['לפי סוגי עופות', 'לפי תחנות']);
+  assert.deepStrictEqual(f.sheets[0].data.map((r) => r.slice(0, 2)), [['סוג', 'כמות'], ['עוף שלם', 6], ['סה"כ קרטונים', 6], ['כבד', 9]]);
+  assert.deepStrictEqual(f.sheets[1].data.map((r) => r.slice(0, 3)), [['תחנה', 'עוף שלם', 'סה"כ קרטונים'], ['אלעד', 2, 2], ['ביתר', 4, 4], ['סה"כ', 6, 6]]);
+  assert.deepStrictEqual(f.sheets[1].data.slice(1).map((r) => r[3]), [3, 6, 9]);
+  assert.ok(!/אברהם|לוי|כהן|0500/.test(JSON.stringify(f)), 'no customer details');
+  assert.strictEqual(J(g.Prep.factorySheets(saleId, { pay: 'PAID_ANY' })).sheets[0].data[1][1], 4);
+  if (CF) {
+    const r = ok('admin.prep.factoryXlsx', { saleId }, admin);
+    assert.ok(/^למפעל-.*\.xlsx$/.test(r.filename));
+    const x = Buffer.from(r.base64, 'base64').toString('utf8');
+    assert.ok(x.startsWith('PK') && x.includes('<cols>') && x.includes('סה&quot;כ קרטונים'));
+  } else fails('admin.prep.factoryXlsx', { saleId }, admin, 'UNAVAILABLE');
+  fails('admin.prep.factoryXlsx', { saleId }, cust.a, 'FORBIDDEN');
+});
+
 test('prep report while weighing: final weights shown, missing weights flagged; labels show the weight', () => {
   setNow(at(2026, 12, 9, 20, 5)); tick(); setNow(at(2026, 12, 10, 8, 5)); tick();
   const c = J(g.Weights.cartons(ord.a.id)).filter((x) => !x.unit);

@@ -2262,6 +2262,7 @@
     a.download = r.filename;
     document.body.appendChild(a); a.click(); a.remove();
   }
+  A.factoryXlsx = function (el) { var o = S.ctx.prepOpts || {}; busy(el, call('admin.prep.factoryXlsx', { saleId: S.ctx.v.sale.id, pay: o.pay, weights: o.weights })).then(saveFile); };
   A.downloadXlsx = function (el) { busy(el, call('admin.report.download', { saleId: S.ctx.v.sale.id })).then(saveFile); };
   A.exportAll = function (el) { busy(el, call('admin.backup.export')).then(saveFile); };
   A.resetData = function (el) {
@@ -3093,6 +3094,8 @@
         '<p class="small muted" style="margin:8px 0 0">הדוח נפתח לתצוגה מקדימה. משם: «הדפסה / שמירה כ-PDF» – בחלון ההדפסה בוחרים מדפסת או «שמירה כ-PDF».</p></div>' + warn +
         '<h2>דוח המפעל – כל התחנות</h2><p class="muted small">' + d.orderCount + ' הזמנות מאושרות' + (d.otherCount ? ' ועוד ' + d.otherCount + ' לא למסירה' : '') + ' ב-' + d.stations.length + ' תחנות. כל תחנה מתחילה בעמוד חדש; בסוף – סיכום לפי מוצר ותחנה.</p>' +
         (d.orderCount + d.otherCount ? '<p><button class="btn primary" data-a="prepPreview" data-k="factory">תצוגה מקדימה של דוח המפעל</button></p>' : '<p class="muted">אין הזמנות לפי הסינון.</p>') +
+        '<h2>אקסל למפעל</h2><p class="muted small">שני גיליונות, בלי פרטי לקוחות: «לפי סוגי עופות» – סה"כ מכל סוג, ו«לפי תחנות» – כמה קרטונים מכל סוג לכל תחנה. רק הזמנות מאושרות, לפי הסינון שלמעלה.</p>' +
+        (d.orderCount ? '<p><button class="btn primary" data-a="factoryXlsx">הורדת אקסל למפעל</button></p>' : '<p class="muted">אין הזמנות מאושרות לפי הסינון.</p>') +
         '<h2>דוח נציג לכל תחנה</h2><div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>תחנה</th><th>הזמנות</th><th></th></tr></thead><tbody>' +
         d.stations.map(function (s) {
           return '<tr><td>' + shapeIcon(d.shapes, s.shape, 22) + '</td><td>' + esc(s.name) + '</td><td>' + s.orders.length + (s.orders.some(function (o) { return o.missing; }) ? ' ' + chip('חסר משקל', 'bad') : '') + '</td>' +

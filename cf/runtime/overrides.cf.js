@@ -63,7 +63,7 @@ var Xlsx = (function () {
     var rows = sh.data.map(function (row, ri) {
       var cells = (row || []).map(function (v, ci) {
         if (v === '' || v === null || v === undefined) return '';
-        var ref = col(ci) + (ri + 1), st = (ri === 0 && sh.boldHeader) ? ' s="1"' : '';
+        var ref = col(ci) + (ri + 1), st = ((ri === 0 && sh.boldHeader) || (sh.boldRows && sh.boldRows.indexOf(ri) >= 0)) ? ' s="1"' : '';
         if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '"' + st + '><v>' + v + '</v></c>';
         if (typeof v === 'boolean') return '<c r="' + ref + '"' + st + ' t="b"><v>' + (v ? 1 : 0) + '</v></c>';
         return '<c r="' + ref + '"' + st + ' t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>';
@@ -74,9 +74,10 @@ var Xlsx = (function () {
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       '<sheetViews><sheetView workbookViewId="0"' + (sh.rtl ? ' rightToLeft="1"' : '') + '>' + pane + '</sheetView></sheetViews>' +
+      (sh.widths ? '<cols>' + sh.widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>' : '') +
       '<sheetData>' + rows + '</sheetData></worksheet>';
   }
-  /** sheets: [{ name, data: [[...]], boldHeader, frozen, rtl }] → Uint8Array */
+  /** sheets: [{ name, data: [[...]], boldHeader, boldRows, frozen, rtl, widths }] → Uint8Array */
   function build(sheets) {
     var files = [];
     files.push({ name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +

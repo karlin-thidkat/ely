@@ -145,6 +145,41 @@ var Prep = (function () {
     };
   }
 
+  /**
+   * אקסל למפעל (בלי פרטי לקוחות): גיליון ראשון – סה"כ לכל סוג עוף; גיליון שני – לכל תחנה, כמה קרטונים מכל סוג.
+   * מוצרים ביחידות (כבד) בעמודות נפרדות אחרי סה"כ הקרטונים, ולא נספרים כקרטונים. הזמנות מאושרות בלבד.
+   */
+  function factorySheets(saleId, opts) {
+    var d = data(saleId, { pay: opts && opts.pay, weights: opts && opts.weights });
+    var boxes = d.totals.filter(function (t) { return !t.unit; }), units = d.totals.filter(function (t) { return t.unit; });
+    var total = Util.sum(boxes, function (t) { return t.qty; });
+    var unitName = function (t) { return t.productName + ' (' + t.unitLabel + ')'; };
+    var byType = [['סוג', 'כמות', 'נמכר לפי']]
+      .concat(boxes.map(function (t) { return [t.productName, t.qty, 'קרטון']; }), [['סה"כ קרטונים', total, '']],
+        units.map(function (t) { return [t.productName, t.qty, t.unitLabel]; }));
+    var byStation = [['תחנה'].concat(boxes.map(function (t) { return t.productName; }), ['סה"כ קרטונים'], units.map(unitName))];
+    d.stations.forEach(function (s, i) {
+      if (!d.totals.some(function (t) { return t.byStation[i]; })) return;
+      byStation.push([s.name].concat(boxes.map(function (t) { return t.byStation[i] || ''; }),
+        [Util.sum(boxes, function (t) { return t.byStation[i]; })], units.map(function (t) { return t.byStation[i] || ''; })));
+    });
+    byStation.push(['סה"כ'].concat(boxes.map(function (t) { return t.qty; }), [total], units.map(function (t) { return t.qty; })));
+    return {
+      saleName: d.sale.name,
+      sheets: [
+        { name: 'לפי סוגי עופות', data: byType, boldHeader: true, boldRows: [boxes.length + 1], frozen: 1, rtl: true, widths: [32, 12, 16] },
+        { name: 'לפי תחנות', data: byStation, boldHeader: true, boldRows: [byStation.length - 1], frozen: 1, rtl: true,
+          widths: byStation[0].map(function (h, i) { return i ? Math.max(12, String(h).length + 3) : 32; }) }
+      ]
+    };
+  }
+  function factoryXlsx(actor, saleId, opts) {
+    Util.assert(typeof Xlsx !== 'undefined', 'UNAVAILABLE', 'האקסל למפעל זמין רק באתר החדש');
+    var f = factorySheets(saleId, opts);
+    logPrint(actor, saleId, { kind: 'factory-xlsx' });
+    return { filename: 'למפעל-' + f.saleName.replace(/[\\/:*?"<>|]/g, '') + '.xlsx', mime: XLSX_MIME, base64: Xlsx.toBase64(Xlsx.build(f.sheets)) };
+  }
+
   /** רישום הפקת דוח ביומן (מי הפיק ומתי). */
   function logPrint(actor, saleId, p) {
     var sale = Sales.getOrThrow(saleId);
@@ -152,5 +187,5 @@ var Prep = (function () {
     return { ok: true };
   }
 
-  return { data: data, logPrint: logPrint };
+  return { data: data, logPrint: logPrint, factorySheets: factorySheets, factoryXlsx: factoryXlsx };
 })();

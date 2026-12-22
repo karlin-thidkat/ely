@@ -171,6 +171,7 @@ var Api = (function () {
   route('admin.prep.data', 'admin', false, function (ctx, p) {
     return Prep.data(Util.str(p.saleId, 64), { onlyPaid: p.onlyPaid === true, stationId: Util.str(p.stationId, 64), statuses: Array.isArray(p.statuses) ? p.statuses.slice(0, 5).map(function (x) { return Util.str(x, 20); }) : null, pay: Util.str(p.pay, 20), weights: Util.str(p.weights, 20) });
   });
+  route('admin.prep.factoryXlsx', 'admin', true, function (ctx, p) { return Prep.factoryXlsx(ctx.actor, Util.str(p.saleId, 64), { pay: Util.str(p.pay, 20), weights: Util.str(p.weights, 20) }); });
   route('admin.prep.logPrint', 'admin', true, function (ctx, p) { return Prep.logPrint(ctx.actor, Util.str(p.saleId, 64), p); });
   route('admin.pos.setup', 'admin', false, function () { return Pos.setup(); });
   route('admin.pos.list', 'admin', false, function (ctx, p) { return Pos.list(p); });
