@@ -182,6 +182,7 @@ var Api = (function () {
   route('admin.pos.create', 'admin', true, function (ctx, p) { return Pos.create(ctx.actor, p); });
   route('admin.pos.markPaid', 'admin', true, function (ctx, p) { return Pos.markPaid(ctx.actor, p); });
   route('admin.pos.setStatus', 'admin', true, function (ctx, p) { return Pos.setStatus(ctx.actor, p); });
+  route('admin.labels.setNumbers', 'admin', true, function (ctx, p) { return Labels.setNumbers(ctx.actor, Util.str(p.saleId, 64), p.numbers || {}); });
   route('admin.labels.logPrint', 'admin', true, function (ctx, p) { return Labels.logPrint(ctx.actor, Util.str(p.saleId, 64), p); });
   route('admin.report.rebuild', 'admin', true, function (ctx, p) { var r = Reports.build(p.saleId); Audit.log(ctx.actor, 'REPORT_BUILT', 'Sale', p.saleId, null, null, p.saleId); return r; });
   route('admin.report.download', 'admin', false, function (ctx, p) { return Reports.download(p.saleId); });

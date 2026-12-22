@@ -77,6 +77,21 @@ test('setup: a sale with two stations, cartons and a unit product', () => {
   ok('admin.payments.markPaid', { orderId: o.id, amount: o.due }, admin);   // רק דוד שילם
 });
 
+test('station numbers: saved once for all sales, unique, printed instead of the name; the catalog form keeps them', () => {
+  const N = (n, t) => call('admin.labels.setNumbers', { saleId, numbers: n }, t || admin);
+  assert.ok(labels().labels.every((l) => l.stationNumber === ''));
+  assert.strictEqual(N({ [stA.id]: '1001' }, cust.a).error.code, 'FORBIDDEN');
+  assert.strictEqual(N({ [stA.id]: '1001', [stB.id]: '1001' }).error.code, 'VALIDATION', 'the same number twice');
+  assert.strictEqual(N({ [stA.id]: 'אבג' }).error.code, 'VALIDATION');
+  assert.ok(N({ [stA.id]: ' 1001 ', [stB.id]: '1002' }).ok);
+  const d = labels(), by = (s) => d.labels.filter((l) => l.stationId === s.id).map((l) => l.stationNumber);
+  assert.ok(by(stA).every((x) => x === '1001') && by(stB).every((x) => x === '1002'));
+  assert.ok(d.products[0].stations.every((x) => x.stationNumber));
+  ok('admin.catalog.saveStation', { id: stB.stationId, name: 'אלעד', shape: 'star' }, admin);
+  assert.strictEqual(labels().stations.find((s) => s.id === stB.id).number, '1002');
+  assert.ok(N({ [stB.id]: '' }).ok); assert.strictEqual(labels().stations.find((s) => s.id === stA.id).number, '1001', 'others unchanged');
+});
+
 test('one label per carton, unit products in one carton per order, sorted product → station → last name', () => {
   const d = labels();
   assert.strictEqual(d.total, 6 + 1 + 3);   // 3×2 עוף שלם, 1 חזה, 3 כבד (קרטון אחד לכל הזמנה)

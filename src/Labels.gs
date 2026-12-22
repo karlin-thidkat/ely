@@ -64,13 +64,36 @@ var Labels = (function () {
     return (st && st.shape) || '';
   }
 
+  /** מספר התחנה במפעל: של תחנת הקטלוג, ולתחנה שקיימת רק במכירה – שלה. */
+  function stationNumber(ss) {
+    var st = ss.stationId ? Db.get('Stations', ss.stationId) : null;
+    return String((st ? st.number : ss.number) || '');
+  }
+  /** שמירת מספרי התחנות (מנהל). numbers: { saleStationId: '6104' }. ריק = בלי מספר (במדבקה יודפס השם). נשמר גם למכירות הבאות. */
+  function setNumbers(actor, saleId, numbers) {
+    var list = Sales.stations(Sales.getOrThrow(saleId).id), seen = {}, vals = {};
+    list.forEach(function (s) {
+      var v = numbers && numbers[s.id] !== undefined ? Util.str(numbers[s.id], 20) : stationNumber(s);
+      Util.assert(/^[0-9A-Za-z\-]{0,8}$/.test(v), 'VALIDATION', 'מספר תחנה לא תקין: ' + s.name + ' (עד 8 ספרות)');
+      Util.assert(!v || !seen[v], 'VALIDATION', 'המספר ' + v + ' מופיע בשתי תחנות: ' + seen[v] + ' ו' + s.name);
+      if (v) seen[v] = s.name;
+      vals[s.id] = v;
+    });
+    list.forEach(function (s) {
+      if (s.stationId && Db.get('Stations', s.stationId)) Db.update('Stations', s.stationId, { number: vals[s.id] });
+      else Db.update('SaleStations', s.id, { number: vals[s.id] });
+    });
+    Audit.log(actor, 'STATION_NUMBERS_SAVED', 'Sale', saleId, { numbers: vals }, null, saleId);
+    return { ok: true };
+  }
+
   /** כל המדבקות של מכירה, ממוינות. opts.onlyPaid – בלי הזמנות שעדיין יש בהן יתרה לתשלום. */
   function list(saleId, opts) {
     opts = opts || {};
     var sale = Sales.getOrThrow(saleId);
     var cat = Orders.catalog(saleId);
     var stations = {};
-    Sales.stations(saleId).forEach(function (s) { stations[s.id] = { id: s.id, name: s.name, address: s.address || '', shape: saleStationShape(s) }; });
+    Sales.stations(saleId).forEach(function (s) { stations[s.id] = { id: s.id, name: s.name, address: s.address || '', shape: saleStationShape(s), number: stationNumber(s) }; });
     var orders = Db.where('Orders', function (o) { return o.saleId === saleId && o.status === 'CONFIRMED'; });
     var skippedUnpaid = 0;
     var linkMode = Payments.linkMode();
@@ -79,7 +102,7 @@ var Labels = (function () {
       var unpaid = linkMode && Payments.dueOf(o) > 0 && !(Payments.chargedTotal(o.id) > 0);
       if (unpaid && opts.onlyPaid) { skippedUnpaid++; return; }
       var c = Db.get('Customers', o.customerId) || {};
-      var st = stations[o.stationId] || { id: '', name: '', address: '', shape: '' };
+      var st = stations[o.stationId] || { id: '', name: '', address: '', shape: '', number: '' };
       var person = { firstName: Auth.firstNameOf(c), lastName: Auth.lastNameOf(c), name: Auth.displayName(c) || o.customerName || '', phone: Util.phoneLocal(c.phone), phone2: Util.phoneLocal(c.phone2) };
       var byProd = {};
       Db.where('OrderCartons', function (x) { return x.orderId === o.id && x.status !== 'REMOVED'; })
@@ -89,7 +112,7 @@ var Labels = (function () {
         var rows = byProd[pid], p = cat.prods[pid] || {};
         var base = {
           orderId: o.id, orderRef: Payments.orderRef(o), productId: pid, productName: p.name || rows[0].productName,
-          productSort: p.sortOrder || 0, stationId: st.id, stationName: st.name, stationAddress: st.address, shape: st.shape, unpaid: unpaid
+          productSort: p.sortOrder || 0, stationId: st.id, stationName: st.name, stationNumber: st.number, stationAddress: st.address, shape: st.shape, unpaid: unpaid
         };
         Object.keys(person).forEach(function (k) { base[k] = person[k]; });
         if (Catalog.isUnit(p) || rows[0].unit) {
@@ -116,7 +139,7 @@ var Labels = (function () {
       var pr = seen[l.productId];
       pr.total++;
       var key = l.stationName || '—';
-      pr.stations[key] = pr.stations[key] || { stationName: key, shape: l.shape, count: 0 };
+      pr.stations[key] = pr.stations[key] || { stationName: key, stationNumber: l.stationNumber, shape: l.shape, count: 0 };
       pr.stations[key].count++;
     });
     products.forEach(function (pr) { pr.stations = Object.keys(pr.stations).sort(he).map(function (k) { return pr.stations[k]; }); });
@@ -125,6 +148,7 @@ var Labels = (function () {
     return {
       sale: { id: sale.id, name: sale.name }, labels: labels, products: products, total: labels.length,
       skippedUnpaid: skippedUnpaid, unpaidIncluded: labels.filter(function (l) { return l.unpaid; }).length,
+      stations: Object.keys(stations).map(function (k) { return { id: k, name: stations[k].name, number: stations[k].number, shape: stations[k].shape, used: labels.some(function (l) { return l.stationId === k; }) }; }),
       missingShape: missingShape, shapes: STATION_SHAPES, layout: Settings.labelLayout(), reprints: reprints(saleId)
     };
   }
@@ -153,5 +177,5 @@ var Labels = (function () {
       });
   }
 
-  return { list: list, logPrint: logPrint, pickShape: pickShape, saleStationShape: saleStationShape, shapeLabel: shapeLabel, KEYS: KEYS };
+  return { list: list, setNumbers: setNumbers, stationNumber: stationNumber, logPrint: logPrint, pickShape: pickShape, saleStationShape: saleStationShape, shapeLabel: shapeLabel, KEYS: KEYS };
 })();
