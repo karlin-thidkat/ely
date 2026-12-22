@@ -16,6 +16,13 @@ var Templates = (function () {
   function button(href, text) {
     return '<p><a href="' + e(href) + '" style="display:inline-block;background:#b45309;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">' + e(text) + '</a></p>';
   }
+  /** כפתור תשלום בנדרים פלוס, ומתחתיו קישורים לחלוקה לתשלומים (לפי ההגדרה maxInstallments). */
+  function payButton(href, text) {
+    var more = Payments.installmentLinks(href);
+    return button(href, text) + (more.length ? '<p style="font-size:14px;margin:4px 0 12px">אפשר גם לחלק: ' + more.map(function (x) {
+      return '<a href="' + e(x.url) + '">' + x.n + ' תשלומים</a>';
+    }).join(' · ') + '</p>' : '');
+  }
   function link(page, params) { return Config.appLink(page, params); }
   /** «החלוקה בתחנה X: מועד» – לפי התחנה של ההזמנה. */
   function distLine(sale, order) {
@@ -99,7 +106,7 @@ var Templates = (function () {
       (applied < 0 ? '<br>יתרה לתשלום ממכירה קודמת: <b>+' + Util.fmtMoney(-applied) + '</b>' : '') +
       (due > 0 ? '<br><b>לתשלום עכשיו: ' + Util.fmtMoney(due) + '</b>' : '<br><b>לא נדרש תשלום נוסף.</b>') + '</p>' +
       (due > 0 && Unpaid.enabled() && Unpaid.isUnpaid(order) ? '<p><b>יש לשלם עד ' + e(Time.fmtLong(Unpaid.deadlineOf(order, Sales.get(order.saleId)))) + '.</b> הזמנה שלא תשולם עד מועד זה תבוטל.</p>' : '') +
-      (due > 0 ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + button(Payments.payUrl(order), 'לתשלום מאובטח') : '');
+      (due > 0 ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + payButton(Payments.payUrl(order), 'לתשלום מאובטח') : '');
   }
 
   return {
@@ -189,7 +196,7 @@ var Templates = (function () {
       (debts || []).forEach(function (d) {
         money += box('#fef2f2', '#fca5a5', '<b>יתרה לתשלום מהמכירה "' + e(d.saleName) + '": ' + Util.fmtMoney(d.due) + '</b> (הזמנה ' + e(d.orderRef) + ').<br>' +
           'אפשר לשלם אותה עכשיו בקישור. אם לא תשולם – היא תתווסף לתשלום בהזמנה במכירה זו.' +
-          (d.payUrl ? button(d.payUrl, 'לתשלום היתרה עכשיו') : ''));
+          (d.payUrl ? payButton(d.payUrl, 'לתשלום היתרה עכשיו') : ''));
       });
       return {
         subject: 'המכירה נפתחה – ' + sale.name,
@@ -235,7 +242,7 @@ var Templates = (function () {
           '<p>שלום ' + e(c.name) + ',</p><p>הזמנתך במכירה "' + e(sale.name) + '" אושרה, אבל עדיין לא התקבל עליה תשלום.</p>' +
           '<p><b>יש לשלם עד ' + e(Time.fmtLong(deadline)) + '.</b> הזמנה שלא תשולם עד מועד זה תבוטל.</p>' +
           '<p>לתשלום: <b>' + Util.fmtMoney(due) + '</b>. התשלום בדף המאובטח של נדרים פלוס, והסכום כבר ממולא.</p>' +
-          button(Payments.payUrl(order), 'לתשלום מאובטח') +
+          payButton(Payments.payUrl(order), 'לתשלום מאובטח') +
           '<p style="font-size:13px;color:#666">אם כבר שילמת – אין צורך לעשות דבר. אם שילמת לפני יותר מכמה שעות וההזמנה עדיין מופיעה כלא משולמת, אנא השב/י למייל זה.</p>')
       };
     },
@@ -276,7 +283,7 @@ var Templates = (function () {
           (order.orderFee ? '<div>דמי הזמנה: ' + Util.fmtMoney(order.orderFee) + '</div>' : '') +
           (paidAhead > 0 ? '<div>סכום לפי המשקל בפועל: ' + Util.fmtMoney(order.finalAmount) + '</div><div>שולם מראש: ' + Util.fmtMoney(paidAhead) + '</div>' : '') +
           '<p><b>' + (diff ? 'נותר לתשלום (ההפרש): ' : 'סכום לתשלום: ') + Util.fmtMoney(due) + '</b></p>' +
-          (url ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + button(url, 'לתשלום מאובטח')
+          (url ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + payButton(url, 'לתשלום מאובטח')
             : '<p>קישור לתשלום יישלח בהמשך.</p>') +
           (Payments.prepayMode() ? '<p>אפשר לשלם עכשיו, בלי להמתין למכירה הבאה. אם היתרה לא תשולם, היא תתווסף לתשלום בהזמנה הבאה.</p>' : '') +
           otherDebtsBlock(order.customerId, order.saleId) +
@@ -294,7 +301,7 @@ var Templates = (function () {
             return '<div style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;margin:8px 0">' +
               '<div>' + e(x.saleName) + ' (הזמנה ' + e(x.orderRef) + ')' + (x.beforeWeighing ? ' – תשלום מראש לפי משקל מרבי' : '') + '</div>' +
               '<div style="font-size:17px"><b>לתשלום: ' + Util.fmtMoney(x.due) + '</b></div>' +
-              (x.payUrl ? button(x.payUrl, 'לתשלום מאובטח') : '') + '</div>';
+              (x.payUrl ? payButton(x.payUrl, 'לתשלום מאובטח') : '') + '</div>';
           }).join('') +
           (items.length > 1 ? '<p><b>סה"כ: ' + Util.fmtMoney(total) + '</b></p>' : '') +
           (balance < 0 ? '<p>בנוסף, יתרת חוב בחשבון: <b>' + Util.fmtMoney(-balance) + '</b> – תתווסף לתשלום בהזמנה הבאה.</p>' : '') +

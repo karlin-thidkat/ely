@@ -30,6 +30,7 @@ var Api = (function () {
       env: Config.env(),
       payByLink: Payments.linkMode(),
       prepay: Payments.prepayMode(),
+      maxInstallments: Payments.maxInstallments(),
       // תחנות החלוקה הפעילות – לבחירת תחנה קבועה בהרשמה ובפרטים האישיים
       stations: Auth.activeStations().map(function (s) { return { id: s.id, name: s.name, address: s.address || '' }; }),
       mockPayments: (function () { try { return !Payments.linkMode() && Config.cardcomMode() === 'mock'; } catch (e) { return false; } })()

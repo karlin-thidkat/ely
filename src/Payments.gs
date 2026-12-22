@@ -366,6 +366,23 @@ var Payments = (function () {
       .map(function (kv) { return kv[0] + '=' + encodeURIComponent(kv[1]); }).join('&');
     return base + (base.indexOf('?') >= 0 ? '&' : '?') + q;
   }
+  function maxInstallments() {
+    var n = Math.floor(Number(Settings.get('maxInstallments')));
+    return n >= 1 ? Math.min(36, n) : 1;
+  }
+  /**
+   * קישורים לחלוקה לתשלומים, מתוך קישור התשלום הרגיל (תשלום אחד): [{ n, url, each }].
+   * בדף של נדרים אין פרמטר «עד X תשלומים», ולכן כל קישור נעול למספר שנבחר (Payment + PaymentLock).
+   * נדרים לא מאפשרים פחות מ-10 ₪ לתשלום. אותו חישוב ב-App.html (payButton).
+   */
+  function installmentLinks(url) {
+    var amount = Number((/[?&]Amount=([0-9.]+)/.exec(String(url || '')) || [])[1]), out = [];
+    if (!(amount > 0) || url.indexOf('PaymentLock=1') < 0) return out;
+    for (var n = 2; n <= maxInstallments() && amount / n >= 10; n++) {
+      out.push({ n: n, url: url.replace('PaymentLock=1', 'Payment=' + n + '&PaymentLock=1'), each: Util.money(amount / n) });
+    }
+    return out;
+  }
   /**
    * הגנה: בגבייה מראש, הזמנה שהגיעה לשקילה בלי שום תשלום רשום (ובלי זיכוי) – כנראה התשלום מראש לא נקלט במערכת.
    * לא שולחים ללקוח בקשה על הסכום המלא; המנהל בודק בנדרים ומסמן «שולם» או שולח את הבקשה ידנית.
@@ -1273,7 +1290,7 @@ var Payments = (function () {
     releaseHold: releaseHold, releaseHolds: releaseHolds, chargeFinal: chargeFinal, retryAfterUpdate: retryAfterUpdate,
     resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
     listForOrder: listForOrder, setMethod: setMethod, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
-    linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
+    linkMode: linkMode, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, maxInstallments: maxInstallments, installmentLinks: installmentLinks, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
     prepayMode: prepayMode, noPrepay: noPrepay, setNoPrepay: setNoPrepay, creditBalance: creditBalance, openDebts: openDebts, debtView: debtView, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
     creditBackOrder: creditBackOrder, afterFinalChange: afterFinalChange, paymentByConfirmation: paymentByConfirmation, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending
   };

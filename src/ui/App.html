@@ -250,8 +250,19 @@
       return '<div class="note small" role="status">⏳ <b>התשלום בבדיקה.</b> אם שילמת – אין צורך לשלם שוב; ההזמנה תתעדכן כאן אוטומטית תוך דקות. ' +
         '<a href="#" data-a="payRetry" data-id="' + esc(o.id) + '">לא השלמתי את התשלום</a></div>';
     }
-    return '<a class="btn ' + (cls || 'gold') + '" href="' + esc(o.payUrl) + '" target="_blank" rel="noopener" data-pay="' + esc(o.id) + '">לתשלום מאובטח · ' + money(o.due) + '</a>';
+    return '<span class="row" style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap">' + installmentSelect(o) +
+      '<a class="btn ' + (cls || 'gold') + '" href="' + esc(o.payUrl) + '" target="_blank" rel="noopener" data-pay="' + esc(o.id) + '">לתשלום מאובטח · ' + money(o.due) + '</a></span>';
   }
+  /** בחירת מספר תשלומים (עד ההגדרה maxInstallments; בנדרים לפחות 10 ₪ לתשלום). הבחירה ננעלת בקישור. */
+  function installmentSelect(o) {
+    var max = (S.app && S.app.maxInstallments) || 1, opts = '';
+    for (var n = 2; n <= max && o.due / n >= 10; n++) opts += '<option value="' + n + '">' + n + ' תשלומים של ' + money(o.due / n) + '</option>';
+    return opts ? '<select data-ch="installments" data-url="' + esc(o.payUrl) + '" aria-label="מספר תשלומים" style="width:auto"><option value="1">תשלום אחד</option>' + opts + '</select>' : '';
+  }
+  CH.installments = function (el) {
+    var n = Number(el.value), a = el.parentNode.querySelector('a[data-pay]'), url = el.getAttribute('data-url');
+    if (a) a.href = n > 1 ? url.replace('PaymentLock=1', 'Payment=' + n + '&PaymentLock=1') : url;
+  };
   /** «התשלום התקבל» – מוצג באתר (לא רק במייל) לכל תשלום שנקלט. */
   function paidNote(o) {
     var list = (o && o.paid) || [];
@@ -1659,6 +1670,7 @@
     ['sessionDays', 'משך התחברות (ימים)', 'number'], ['backupKeep', 'מספר גיבויים לשמירה', 'number'],
     ['paymentLinkUrl', 'קישור לדף התשלום בנדרים פלוס (למשל https://nedar.im/…). ריק = סליקת אשראי', 'url'],
     ['prepayMax', 'גבייה כבר באישור ההזמנה, לפי המשקל המרבי (ההפרש אחרי השקילה נשמר ללקוח כזיכוי למכירה הבאה). כבוי = תשלום אחרי עדכון המשקלים', 'checkbox'],
+    ['maxInstallments', 'תשלום בנדרים פלוס: עד כמה תשלומים הלקוח יכול לבחור (1 = תשלום אחד בלבד)', 'number'],
     ['profitPerKg', 'סיכום כספי: רווח לכל ק"ג שנמכר (₪)', 'number'], ['profitPerUnit', 'סיכום כספי: רווח לכל יחידה שנמכרה, למשל חבילת כבד (₪)', 'number'], ['stationFeePerOrder', 'סיכום כספי: תשלום לנציג התחנה על כל הזמנה מאושרת (₪, מתוך דמי ההזמנה)', 'number'],
     ['payDeadlineHours', 'מועד אחרון לתשלום מראש – תוך כמה שעות מאישור ההזמנה (לכל המאוחר שעתיים אחרי סגירת המכירה). 0 = ללא מועד אחרון', 'number'],
     ['payReminderHoursBefore', 'תזכורת תשלום במייל – כמה שעות לפני המועד האחרון (0 = ללא)', 'number'],

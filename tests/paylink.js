@@ -114,6 +114,23 @@ test('after weights are confirmed: awaiting payment, pay link with locked amount
   assert.strictEqual(queued('PAYMENT_REQUEST', 'c1@example.test').length, 1, 'idempotent – no second email');
 });
 
+test('installments: customer can split up to the setting (default 3), locked per link, at least 10 per payment', () => {
+  const url = ok('weights.get', { orderId: o1 }, c1).order.payUrl;
+  assert.strictEqual(params(url).Payment, undefined, 'the regular link is one payment');
+  let l = J(g.Payments.installmentLinks(url));
+  assert.deepStrictEqual(l.map((x) => x.n), [2, 3]);
+  assert.strictEqual(params(l[1].url).Payment, '3');
+  assert.strictEqual(params(l[1].url).PaymentLock, '1');
+  assert.strictEqual(params(l[1].url).Amount, params(url).Amount, 'the total is unchanged');
+  assert.deepStrictEqual(J(g.Payments.installmentLinks(url.replace(/Amount=[0-9.]+/, 'Amount=25'))).map((x) => x.n), [2]);
+  assert.ok(/Payment=3(&amp;|&)PaymentLock=1/.test(queued('PAYMENT_REQUEST', 'c1@example.test')[0].html), 'email offers 3 payments');
+  assert.strictEqual(ok('app.boot', {}).maxInstallments, 3);
+  fails('admin.settings.save', { settings: { maxInstallments: 0 } }, admin, 'VALIDATION');
+  ok('admin.settings.save', { settings: { maxInstallments: 1 } }, admin);
+  assert.strictEqual(g.Payments.installmentLinks(url).length, 0, 'switched off');
+  ok('admin.settings.save', { settings: { maxInstallments: 3 } }, admin);
+});
+
 test('another customer cannot see the pay link; customers cannot mark as paid', () => {
   fails('weights.get', { orderId: o1 }, c2, 'NOT_FOUND');
   const r = call('admin.payments.markPaid', { orderId: o1, amount: 1 }, c1);

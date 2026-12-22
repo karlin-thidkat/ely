@@ -56,6 +56,7 @@ var Settings = (function () {
     sessionDays: 30,
     backupKeep: 30,
     paymentLinkUrl: '',            // קישור לדף התשלום בנדרים פלוס. ריק = סליקת אשראי (Cardcom/סימולציה)
+    maxInstallments: 3,            // בקישור לנדרים פלוס: עד כמה תשלומים הלקוח יכול לבחור (1 = תשלום אחד בלבד)
     prepayMax: true,
     profitPerKg: 1,                // סיכום כספי: רווח ל-1 ק"ג שנמכר (₪)
     profitPerUnit: 3,              // סיכום כספי: רווח ליחידה שנמכרה, למשל חבילת כבד (₪)
@@ -101,6 +102,7 @@ var Settings = (function () {
     if (typeof def === 'number') {
       var n = Number(v);
       Util.assert(isFinite(n) && n >= 0, 'VALIDATION', 'ערך לא תקין עבור ' + key);
+      if (key === 'maxInstallments') Util.assert(n >= 1 && n <= 36 && Math.floor(n) === n, 'VALIDATION', 'מספר התשלומים חייב להיות בין 1 ל-36');
       if (key === 'quietStartDow' || key === 'quietEndDow') Util.assert(n >= 1 && n <= 7, 'VALIDATION', 'יום בשבוע 1–7');
       return n;
     }
