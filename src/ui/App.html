@@ -3098,16 +3098,17 @@
     }
     previewDoc(labelsDoc(items, 'דף בדיקה למדבקות', L, 0, true));
   }
-  /** מדבקה (שטח הדפסה 60×50 מ"מ): התחנה, שם הלקוח והטלפון בולטים; בשורה התחתונה המוצר ו«קרטון n מתוך N» (ביחידות – הכמות). */
+  /** מדבקה (שטח הדפסה 60×50 מ"מ): התחנה, שם הלקוח והטלפון בולטים; שורה ריקה לכתיבת המשקל ביד (לא ביחידות); בשורה התחתונה המוצר ו«קרטון n מתוך N» (ביחידות – הכמות). */
   function labelHtml(l, shapes, reprintAt) {
-    return '<div class="lbl">' +
+    var long = (String(l.lastName || '') + ' ' + String(l.firstName || '')).length > 17, pn = String(l.productName || '').length;
+    return '<div class="lbl' + (long ? ' l-long' : '') + (reprintAt ? ' l-rep' : '') + (l.phone2 ? ' l-two' : '') + '">' +
       '<div class="l-top"><div class="l-shape">' + shapeSvg(shapes, l.shape) + '</div><div class="l-stn">' + esc(l.stationName || '—') + '</div></div>' +
       '<div class="l-name"><b>' + esc(l.lastName) + '</b> ' + esc(l.firstName) + '</div>' +
-      '<div class="l-ph" dir="ltr">' + esc(l.phone) + '</div>' +
-      (l.phone2 ? '<div class="l-ph2" dir="ltr">' + esc(l.phone2) + '</div>' : '') +
+      '<div class="l-phs"><span class="l-ph" dir="ltr">' + esc(l.phone) + '</span>' + (l.phone2 ? '<span class="l-ph2" dir="ltr">' + esc(l.phone2) + '</span>' : '') + '</div>' +
       (reprintAt ? '<div class="l-re">הדפסה חוזרת · ' + esc(reprintAt) + '</div>' : '') +
-      '<div class="l-foot"><span class="l-pn">' + esc(l.productName) + '</span>' +
-      (l.unit ? '<span class="l-n">' + esc(l.qtyText) + '</span>' : '<span class="l-n">קרטון ' + l.n + ' מתוך ' + l.of + '</span>') + '</div></div>';
+      (l.unit ? '' : '<div class="l-wt"><span>משקל:</span><i></i><span>ק"ג</span></div>') +
+      '<div class="l-foot"><span class="l-pn' + (pn > 14 ? ' l-pn3' : pn > 10 ? ' l-pn2' : '') + '">' + esc(l.productName) + '</span>' +
+      (l.unit ? '<span class="l-n">' + esc(l.qtyText) + '</span>' : '<span class="l-n' + (l.of > 9 ? ' l-n2' : '') + '">קרטון ' + l.n + ' מתוך ' + l.of + '</span>') + '</div></div>';
   }
   /** דף שער למוצר (עמוד A4 שלם): סיכום הקרטונים לפי תחנה. */
   function coverHtml(p, d) {
@@ -3138,9 +3139,12 @@
       '.l-stn{flex:1;min-width:0;font-size:5.6mm;font-weight:800;line-height:1.1;max-height:12.4mm;overflow:hidden}' +
       '.l-name{font-size:6.2mm;line-height:1.15;margin-top:1.4mm;border-top:.5mm solid #000;padding-top:1mm;max-height:14.4mm;overflow:hidden}' +
       '.l-ph{font-size:5.8mm;font-weight:800;line-height:1.25;text-align:right}.l-ph2{font-size:3.6mm;line-height:1.2;text-align:right}' +
+      '.l-phs{display:flex;justify-content:space-between;align-items:baseline;flex:none}' +
+      '.l-wt{flex:1;min-height:5mm;max-height:9.5mm;display:flex;align-items:flex-end;gap:1.2mm;font-size:4mm;font-weight:800;line-height:1;padding-bottom:1.1mm}.l-wt i{flex:1;border-bottom:.35mm solid #000}' +
+      '.l-long .l-name{font-size:4.8mm;max-height:13mm}.l-two .l-ph{font-size:5mm}.l-two .l-ph2{font-size:3.3mm}.l-rep .l-ph{font-size:4.6mm}.l-rep.l-long .l-name{font-size:3.9mm}.l-rep .l-name{margin-top:.6mm;padding-top:.5mm}' +
       '.l-re{margin-top:.6mm;border:.5mm solid #000;text-align:center;font-weight:800;font-size:2.8mm;padding:.2mm}' +
-      '.l-foot{margin-top:auto;display:flex;justify-content:space-between;align-items:baseline;gap:1.5mm;border-top:.5mm solid #000;padding-top:.8mm}' +
-      '.l-pn{font-size:4.8mm;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.l-n{font-size:4.4mm;font-weight:800;white-space:nowrap;flex:none}' +
+      '.l-foot{margin-top:auto;flex:none;display:flex;justify-content:space-between;align-items:baseline;gap:1.5mm;border-top:.5mm solid #000;padding-top:.8mm}' +
+      '.l-pn{font-size:4.8mm;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.l-pn2{font-size:4mm}.l-pn3{font-size:3.4mm}.l-n.l-n2{font-size:3.4mm}.l-n{font-size:4.4mm;font-weight:800;white-space:nowrap;flex:none}' +
       '.xh{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font-size:10mm;line-height:10mm}' +
       '.cv{padding:22mm 20mm}.cv-t{font-size:16mm;font-weight:800;line-height:1.1}.cv-s{font-size:5mm;margin:3mm 0 8mm}' +
       '.cv table{width:100%;border-collapse:collapse;font-size:6mm}.cv th,.cv td{border-bottom:.4mm solid #000;padding:2mm;text-align:right}.cv th{font-size:4.5mm}' +
