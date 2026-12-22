@@ -3,6 +3,7 @@
  *
  * SaleStations.minCartons – כמה קרטונים צריך בתחנה כדי שתתקיים בה חלוקה. ריק / 0 = ללא מינימום.
  * נספרים קרטונים בהזמנות מאושרות בלבד; מוצרים ביחידות (כבד) לא נחשבים קרטון.
+ * הכול פעיל רק כש-stationMinEnabled מופעל בהגדרות (ברירת המחדל: כבוי).
  *   - stationMinWarnHours שעות לפני הסגירה: מייל אזהרה ללקוחות בתחנות שחסר בהן (פעם אחת למועד סגירה).
  *   - stationMinCheckHours שעות לפני הסגירה: בדיקה (פעם אחת).
  *       autoCancelStations כבוי (ברירת המחדל) – התראה למנהל, והמנהל מבטל מלשונית «תחנות» אחרי תצוגה מקדימה.
@@ -12,7 +13,9 @@
 var StationMin = (function () {
   var HOUR = 3600000;
 
-  function minOf(ss) { return Math.max(0, Number(ss && ss.minCartons) || 0); }
+  /** המתג הראשי בהגדרות. כבוי – המינימום שנרשם בתחנות נשמר, אבל לא משפיע על כלום. */
+  function enabled() { return Settings.get('stationMinEnabled') === true; }
+  function minOf(ss) { return enabled() ? Math.max(0, Number(ss && ss.minCartons) || 0) : 0; }
 
   /** מצב כל התחנות במכירה: { stationId: { orders, cartons, min, missing } }. */
   function status(saleId) {
@@ -72,6 +75,7 @@ var StationMin = (function () {
 
   /** משימה מתוזמנת: אזהרה ללקוחות, ואחר כך בדיקה – התראה למנהל או ביטול אוטומטי. */
   function tick() {
+    if (!enabled()) return;
     var warnH = Math.max(0, Number(Settings.get('stationMinWarnHours')) || 0);
     var checkH = Math.max(0, Number(Settings.get('stationMinCheckHours')) || 0);
     var now = Time.now();

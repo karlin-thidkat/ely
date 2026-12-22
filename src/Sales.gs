@@ -418,7 +418,7 @@ var Sales = (function () {
       products: products(saleId),
       stations: (function () {
         var st = StationMin.status(saleId);
-        return stations(saleId).map(function (x) { x.shape = Labels.saleStationShape(x); x.orders = st[x.id].orders; x.cartons = st[x.id].cartons; x.missing = st[x.id].missing; return x; });
+        return stations(saleId).map(function (x) { x.shape = Labels.saleStationShape(x); x.orders = st[x.id].orders; x.cartons = st[x.id].cartons; x.missing = st[x.id].missing; x.minActive = st[x.id].min; return x; });
       })(),
       shapes: STATION_SHAPES,
       counts: {

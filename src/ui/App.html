@@ -1245,7 +1245,7 @@
     return { name: 'distTime', label: 'שעת החלוקה בתחנה זו (ריק = אותה שעה כמו במכירה)', type: 'time', value: s.distTime || '' };
   }
   function minCartonsField(s) {
-    return { name: 'minCartons', label: 'מינימום קרטונים כדי שתתקיים חלוקה בתחנה (ריק = ללא מינימום; כבד לא נספר)', type: 'number', step: '1', min: 0, value: s.minCartons || '' };
+    return { name: 'minCartons', label: 'מינימום קרטונים כדי שתתקיים חלוקה בתחנה (ריק = ללא מינימום; כבד לא נספר). פועל רק כשהמינימום לתחנות מופעל ב«הגדרות»', type: 'number', step: '1', min: 0, value: s.minCartons || '' };
   }
   A.editStation = function (el) {
     var s = find(S.ctx.catalog.stations, el.getAttribute('data-id'));
@@ -1680,6 +1680,7 @@
     ['profitPerKg', 'סיכום כספי: רווח לכל ק"ג שנמכר (₪)', 'number'], ['profitPerUnit', 'סיכום כספי: רווח לכל יחידה שנמכרה, למשל חבילת כבד (₪)', 'number'], ['stationFeePerOrder', 'סיכום כספי: תשלום לנציג התחנה על כל הזמנה מאושרת (₪, מתוך דמי ההזמנה)', 'number'],
     ['payDeadlineHours', 'מועד אחרון לתשלום מראש – תוך כמה שעות מאישור ההזמנה (לכל המאוחר שעתיים אחרי סגירת המכירה). 0 = ללא מועד אחרון', 'number'],
     ['payReminderHoursBefore', 'תזכורת תשלום במייל – כמה שעות לפני המועד האחרון (0 = ללא)', 'number'],
+    ['stationMinEnabled', 'להפעיל מינימום קרטונים לתחנה. כבוי = אין אזהרות, התראות או ביטולים, גם אם נרשם מינימום בתחנות', 'checkbox'],
     ['stationMinWarnHours', 'מינימום קרטונים לתחנה: אזהרה ללקוחות – כמה שעות לפני הסגירה (0 = ללא)', 'number'],
     ['stationMinCheckHours', 'מינימום קרטונים לתחנה: בדיקה – כמה שעות לפני הסגירה (0 = ללא)', 'number'],
     ['autoCancelStations', 'ביטול אוטומטי של ההזמנות בתחנה שלא הגיעה למינימום בזמן הבדיקה. כבוי = התראה במייל, והביטול מלשונית «תחנות»', 'checkbox'],
@@ -2656,7 +2657,7 @@
       }).join('') + '</tbody></table></div>');
   };
   function stationMinText(s) {
-    return '<b>' + (s.cartons || 0) + '</b>' + (s.minCartons ? ' מתוך ' + s.minCartons + ' ' + (s.missing > 0 ? chip('חסרים ' + s.missing, 'warn') : chip('הושלם', 'ok')) : '') + '<br><span class="small muted">' + (s.orders || 0) + ' הזמנות מאושרות</span>';
+    return '<b>' + (s.cartons || 0) + '</b>' + (s.minActive ? ' מתוך ' + s.minActive + ' ' + (s.missing > 0 ? chip('חסרים ' + s.missing, 'warn') : chip('הושלם', 'ok')) : '') + '<br><span class="small muted">' + (s.orders || 0) + ' הזמנות מאושרות</span>';
   }
   /** ביטול תחנה שלא הגיעה למינימום: תצוגה מקדימה של ההזמנות, ואז ביטול וסגירת התחנה במכירה הזו. */
   A.cancelStationMin = function (el) {

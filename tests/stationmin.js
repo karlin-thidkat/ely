@@ -75,12 +75,22 @@ test('setup: minimum is set on the station and copied into the sale', () => {
   ok('admin.catalog.saveStation', { name: 'רחוקה', address: 'רחוב 1', minCartons: 10 }, admin);
   ok('admin.catalog.saveStation', { name: 'קרובה', address: 'רחוב 2' }, admin);
   A = makeSale('ראשונה', '06', '10', [[0, 0, 4, 6], [1, 0, 3], [2, 1, 1]]);
+  // המתג כבוי (ברירת המחדל): המינימום רשום אבל לא משפיע
+  assert.strictEqual(ok('admin.settings.get', {}, admin).settings.stationMinEnabled, false);
+  const off = ok('admin.sales.get', { saleId: A.sale }, admin).stations.find((x) => x.id === A.far.id);
+  assert.deepStrictEqual([off.minCartons, off.minActive, off.missing, off.cartons], [10, 0, 0, 7]);
+  assert.strictEqual(ok('shop.sale', { saleId: A.sale }, tok[3]).stations.find((x) => x.id === A.far.id).minCartons, 0);
+  assert.ok(!queued('ORDER_CONFIRMED', 'm0@example.test')[0].html.includes('מינימום של'));
+  fails('admin.stations.cancelUnderMin', { saleId: A.sale, stationId: A.far.id, dryRun: true }, admin, 'STATE');
+  setNow(at(2026, 12, 9, 20, 1)); tick();
+  assert.strictEqual(queued('STATION_MIN_WARNING').length, 0, 'off – no warnings');
+  setNow(at(2026, 12, 6, 9, 0));
+  ok('admin.settings.save', { settings: { stationMinEnabled: true } }, admin);
   const s = ok('admin.sales.get', { saleId: A.sale }, admin).stations;
   const far = s.find((x) => x.id === A.far.id), near = s.find((x) => x.id === A.near.id);
   assert.deepStrictEqual([far.minCartons, far.cartons, far.orders, far.missing], [10, 7, 2, 3], 'liver is not a carton');
   assert.deepStrictEqual([near.cartons, near.missing], [1, 0], 'no minimum – nothing missing');
   assert.strictEqual(ok('shop.sale', { saleId: A.sale }, tok[3]).stations.find((x) => x.id === A.far.id).minCartons, 10);
-  assert.ok(queued('ORDER_CONFIRMED', 'm0@example.test')[0].html.includes('מינימום של 10'));
   assert.ok(!queued('ORDER_CONFIRMED', 'm2@example.test')[0].html.includes('מינימום של'));
 });
 
@@ -136,6 +146,7 @@ test('next sale: the station is back, with its minimum; auto cancel closes only 
   setNow(at(2026, 12, 10, 20, 5)); tick();
   ok('admin.settings.save', { settings: { autoCancelStations: true } }, admin);
   B = makeSale('שנייה', '13', '17', [[1, 0, 9], [2, 1, 1]]);
+  assert.ok(queued('ORDER_CONFIRMED', 'm1@example.test').some((m) => m.html.includes('מינימום של 10')), 'minimum in the confirmation email when on');
   assert.strictEqual(B.far.active, true, 'active again in the new sale');
   assert.strictEqual(B.far.minCartons, 10);
   setNow(at(2026, 12, 16, 20, 5)); tick();
