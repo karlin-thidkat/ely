@@ -21,18 +21,18 @@ var SCHEMA = {
   Products: ['id', 'name', 'description', 'category', 'icon', 'cartonTypeId', 'pricePerKg:n', 'active:b', 'sortOrder:n', 'createdAt:n', 'updatedAt:n',
     'soldBy', 'unitPrice:n', 'unitLabel'],
   // distDelayDays/distTime – חלוקה בתחנה מאוחרת מהמועד הכללי (למשל טבריה: יומיים אחרי, 19:00); ריק = המועד הכללי של המכירה
-  Stations: ['id', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape', 'distDelayDays:n', 'distTime'],
+  Stations: ['id', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape', 'distDelayDays:n', 'distTime', 'minCartons:n', 'minClosedAt:n'],
 
   Sales: ['id', 'name', 'status', 'openAt:n', 'closeAt:n', 'distributionAt:n', 'orderFee:n', 'priceVersion:n',
     'closedAt:n', 'closedBy', 'weightsOpenAt:n', 'weightsOpenedAt:n', 'weightsReminderAt:n', 'defaultChargeAt:n',
     'closingReminderDone:b', 'weightsReminderDone:b', 'defaultChargeDone:b',
     'reportFileId', 'reportDirty:b', 'reportBuiltAt:n', 'copiedFromSaleId', 'notes', 'createdAt:n', 'updatedAt:n',
-    'supplier:j', 'expenses:j'],   // קובץ הספק (משלוחים מהחברה) לסיכום הכספי – ראו Finance.gs
+    'supplier:j', 'expenses:j', 'stationWarnDone:b', 'stationCheckDone:b'],   // קובץ הספק (משלוחים מהחברה) לסיכום הכספי – ראו Finance.gs
   SaleCartonTypes: ['id', 'saleId', 'cartonTypeId', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
   SaleProducts: ['id', 'saleId', 'productId', 'name', 'description', 'category', 'icon', 'saleCartonTypeId', 'pricePerKg:n', 'active:b',
     'sortOrder:n', 'createdAt:n', 'updatedAt:n', 'soldBy', 'unitPrice:n', 'unitLabel', 'maxWeightFixKg:n',
     'stockQty:n'],   // מלאי ביד (ק"ג / יחידות); ריק = לא עוקבים
-  SaleStations: ['id', 'saleId', 'stationId', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape', 'distDelayDays:n', 'distTime'],
+  SaleStations: ['id', 'saleId', 'stationId', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape', 'distDelayDays:n', 'distTime', 'minCartons:n', 'minClosedAt:n'],
 
   Orders: ['id', 'saleId', 'customerId', 'customerName', 'status', 'stationId', 'items:j', 'draftItems:j', 'draftStationId',
     'pendingOpId', 'orderFee:n', 'estimatedTotal:n', 'maxTotal:n', 'holdTotal:n', 'confirmedAt:n', 'cancelledAt:n',

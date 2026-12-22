@@ -163,6 +163,7 @@ var Scheduler = (function () {
       step('defaultCharges', function () { defaultCharges(deadline); });
       step('pendingPayments', pendingPayments);
       step('unpaidOrders', function () { Unpaid.tick(); });
+      step('stationMin', function () { StationMin.tick(); });
       step('morningReminders', morningReminders);
       step('emails', emails);
       if (Date.now() < deadline) step('reports', function () { reports(deadline); });

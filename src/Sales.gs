@@ -77,7 +77,7 @@ var Sales = (function () {
         soldBy: p.soldBy || 'KG', unitPrice: p.unitPrice, unitLabel: p.unitLabel || '' };
     }));
     Db.insertMany('SaleStations', stations(fromId).map(function (s) {
-      return { saleId: toId, stationId: s.stationId, name: s.name, address: s.address, notes: s.notes, active: s.active, shape: s.shape || '', distDelayDays: s.distDelayDays || 0, distTime: s.distTime || '' };
+      return { saleId: toId, stationId: s.stationId, name: s.name, address: s.address, notes: s.notes, active: s.active || !!s.minClosedAt, shape: s.shape || '', distDelayDays: s.distDelayDays || 0, distTime: s.distTime || '', minCartons: s.minCartons || 0 };
     }));
   }
   function copyFromCatalog(toId) {
@@ -91,7 +91,7 @@ var Sales = (function () {
         soldBy: p.soldBy || 'KG', unitPrice: p.unitPrice, unitLabel: p.unitLabel || '' };
     }));
     Db.insertMany('SaleStations', Db.where('Stations', function (s) { return s.active; }).map(function (s) {
-      return { saleId: toId, stationId: s.id, name: s.name, address: s.address, notes: s.notes, active: true, shape: s.shape || '', distDelayDays: s.distDelayDays || 0, distTime: s.distTime || '' };
+      return { saleId: toId, stationId: s.id, name: s.name, address: s.address, notes: s.notes, active: true, shape: s.shape || '', distDelayDays: s.distDelayDays || 0, distTime: s.distTime || '', minCartons: s.minCartons || 0 };
     }));
   }
 
@@ -141,6 +141,7 @@ var Sales = (function () {
       Util.assert(['DRAFT', 'SCHEDULED', 'OPEN'].indexOf(s.status) >= 0 && ph !== 'closed', 'LOCKED', 'לא ניתן לשנות מועד סגירה למכירה סגורה');
       patch.closeAt = Time.fromInput(p.closeAt);
       patch.closingReminderDone = false;
+      patch.stationWarnDone = false; patch.stationCheckDone = false;
     }
     if (p.orderFee !== undefined && Util.money(p.orderFee) !== s.orderFee) {
       Util.assert(ph === 'draft' || ph === 'upcoming', 'LOCKED', 'לא ניתן לשנות דמי הזמנה לאחר פתיחת המכירה');
@@ -239,6 +240,7 @@ var Sales = (function () {
     var rec = { name: Util.str(p.name, 80), address: Util.str(p.address, 200), notes: Util.str(p.notes, 300), active: p.active !== false };
     Util.assert(rec.name, 'VALIDATION', 'יש להזין שם תחנה');
     readDist(p, rec);
+    if (rec.active) rec.minClosedAt = 0;   // המנהל פתח מחדש תחנה שנסגרה בגלל המינימום
     if (p.shape !== undefined) {
       var others = stations(saleId).filter(function (x) { return x.active && (!row || x.id !== row.id); })
         .map(function (x) { return { name: x.name, shape: Labels.saleStationShape(x) }; });
@@ -316,7 +318,7 @@ var Sales = (function () {
     Util.assert(closeAt && closeAt > Time.now() + 60000, 'VALIDATION', 'מועד הסגירה החדש חייב להיות בעתיד');
     validateDates(s.openAt, closeAt);
     var out = Db.update('Sales', s.id, {
-      status: 'OPEN', closeAt: closeAt, closedAt: 0, closedBy: '', weightsOpenAt: 0, closingReminderDone: true, reportDirty: true
+      status: 'OPEN', closeAt: closeAt, closedAt: 0, closedBy: '', weightsOpenAt: 0, closingReminderDone: true, stationWarnDone: true, stationCheckDone: true, reportDirty: true
     });
     Audit.log(actor, 'SALE_REOPENED', 'Sale', s.id, { previousCloseAt: s.closeAt, closedAt: s.closedAt || null, closeAt: closeAt }, null, s.id);
     return out;
@@ -372,6 +374,11 @@ var Sales = (function () {
       if (t) { var x = Time.hhmm(t); t = ('0' + x.h).slice(-2) + ':' + ('0' + x.m).slice(-2); }
       rec.distTime = t;
     }
+    if (p.minCartons !== undefined) {
+      var mn = p.minCartons === '' || p.minCartons == null ? 0 : Number(p.minCartons);
+      Util.assert(isFinite(mn) && mn >= 0 && mn <= 1000 && Math.floor(mn) === mn, 'VALIDATION', 'מינימום הקרטונים בתחנה צריך להיות מספר שלם (ריק = ללא מינימום)');
+      rec.minCartons = mn;
+    }
     return rec;
   }
   /** מועד החלוקה בתחנה: המועד הכללי של המכירה, או – לתחנה עם עיכוב/שעה משלה – אותו יום + ימים, בשעה של התחנה. */
@@ -409,7 +416,10 @@ var Sales = (function () {
       sale: sum,
       cartonTypes: cartonTypes(saleId),
       products: products(saleId),
-      stations: stations(saleId).map(function (x) { x.shape = Labels.saleStationShape(x); return x; }),
+      stations: (function () {
+        var st = StationMin.status(saleId);
+        return stations(saleId).map(function (x) { x.shape = Labels.saleStationShape(x); x.orders = st[x.id].orders; x.cartons = st[x.id].cartons; x.missing = st[x.id].missing; return x; });
+      })(),
       shapes: STATION_SHAPES,
       counts: {
         confirmed: count('CONFIRMED'), drafts: count('DRAFT'), cancelled: count('CANCELLED'),

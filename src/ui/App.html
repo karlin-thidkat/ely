@@ -719,13 +719,16 @@
     var it = (o.confirmedItems || []).filter(function (i) { return i.saleProductId === id; })[0];
     return it ? it.qty : 0;
   }
+  function stationMinNote(st) {
+    return st && st.minCartons ? '<br><span class="small muted">חלוקה בתחנה זו רק אם יוזמנו בה לפחות ' + st.minCartons + ' קרטונים (מכל המזמינים יחד). אחרת ההזמנות בה עלולות להתבטל.</span>' : '';
+  }
   /** שלב התחנה בסל: תחנה קבועה מהפרופיל (תצוגה בלבד), או בחירה – ללקוח שעדיין אין לו תחנה. */
   function stationStep(d) {
     var profileLink = '<a href="#" ' + navAttr('profile', {}) + '>«הפרופיל שלי»</a>';
     if (d.fixedStationId) {
       var st = d.stations.filter(function (x) { return x.id === d.fixedStationId; })[0] || {};
       return '<div class="opts"><div class="opt on"><span><b>' + esc(st.name || d.myStationName) + '</b>' +
-        (st.address ? '<br><span class="small muted">' + esc(st.address) + '</span>' : '') + '</span></div></div>' +
+        (st.address ? '<br><span class="small muted">' + esc(st.address) + '</span>' : '') + stationMinNote(st) + '</span></div></div>' +
         '<p class="small muted">התחנה נקבעה בפרטים האישיים. להחלפה: ' + profileLink + '.</p>';
     }
     if (d.myStationName) {
@@ -735,7 +738,7 @@
       '<div class="opts' + (S.ctx.stationError ? ' opts-err' : '') + '">' + d.stations.map(function (st) {
       var on = st.id === S.ctx.stationId;
       return '<label class="opt' + (on ? ' on' : '') + '"><input type="radio" name="station" value="' + esc(st.id) + '" data-ch="station"' + (on ? ' checked' : '') + '>' +
-        '<span><b>' + esc(st.name) + '</b>' + (st.address ? '<span class="small muted">' + esc(st.address) + '</span>' : '') + '</span></label>';
+        '<span><b>' + esc(st.name) + '</b>' + (st.address ? '<span class="small muted">' + esc(st.address) + '</span>' : '') + stationMinNote(st) + '</span></label>';
     }).join('') + '</div>';
   }
   function renderSale() {
@@ -1241,13 +1244,16 @@
   function distTimeField(s) {
     return { name: 'distTime', label: 'שעת החלוקה בתחנה זו (ריק = אותה שעה כמו במכירה)', type: 'time', value: s.distTime || '' };
   }
+  function minCartonsField(s) {
+    return { name: 'minCartons', label: 'מינימום קרטונים כדי שתתקיים חלוקה בתחנה (ריק = ללא מינימום; כבד לא נספר)', type: 'number', step: '1', min: 0, value: s.minCartons || '' };
+  }
   A.editStation = function (el) {
     var s = find(S.ctx.catalog.stations, el.getAttribute('data-id'));
     formModal({ title: s.id ? 'עריכת תחנה' : 'תחנה חדשה', fields: [
       { name: 'name', label: 'שם', value: s.name, required: true },
       { name: 'address', label: 'כתובת', value: s.address },
       shapeField(S.ctx.catalog.shapes, s.shape),
-      distDaysField(s), distTimeField(s),
+      distDaysField(s), distTimeField(s), minCartonsField(s),
       { name: 'notes', label: 'הערות', type: 'textarea', value: s.notes },
       { name: 'active', label: 'פעילה', type: 'checkbox', value: s.id ? s.active : true }
     ] }, function (v) { v.id = s.id; return call('admin.catalog.saveStation', v).then(reloadAdmin('catalog')); });
@@ -1674,6 +1680,9 @@
     ['profitPerKg', 'סיכום כספי: רווח לכל ק"ג שנמכר (₪)', 'number'], ['profitPerUnit', 'סיכום כספי: רווח לכל יחידה שנמכרה, למשל חבילת כבד (₪)', 'number'], ['stationFeePerOrder', 'סיכום כספי: תשלום לנציג התחנה על כל הזמנה מאושרת (₪, מתוך דמי ההזמנה)', 'number'],
     ['payDeadlineHours', 'מועד אחרון לתשלום מראש – תוך כמה שעות מאישור ההזמנה (לכל המאוחר שעתיים אחרי סגירת המכירה). 0 = ללא מועד אחרון', 'number'],
     ['payReminderHoursBefore', 'תזכורת תשלום במייל – כמה שעות לפני המועד האחרון (0 = ללא)', 'number'],
+    ['stationMinWarnHours', 'מינימום קרטונים לתחנה: אזהרה ללקוחות – כמה שעות לפני הסגירה (0 = ללא)', 'number'],
+    ['stationMinCheckHours', 'מינימום קרטונים לתחנה: בדיקה – כמה שעות לפני הסגירה (0 = ללא)', 'number'],
+    ['autoCancelStations', 'ביטול אוטומטי של ההזמנות בתחנה שלא הגיעה למינימום בזמן הבדיקה. כבוי = התראה במייל, והביטול מלשונית «תחנות»', 'checkbox'],
     ['autoCancelUnpaid', 'ביטול אוטומטי של הזמנה שלא שולמה עד המועד (מומלץ רק כשהתשלומים מנדרים נרשמים אוטומטית). כבוי = התראה, והביטול מהרשימה «הזמנות שלא שולמו בזמן» במכירה', 'checkbox'],
     ['confirmPauseUntil', 'חסימת אישור הזמנות עד (הלקוחות יכולים רק למלא סל; בסיום תישלח תזכורת לסגירת ההזמנה). ריק = ללא חסימה', 'datetime'],
     ['weightsPauseUntil', 'חסימת עדכון משקלים עד (הלקוחות רואים את הטבלה אך לא יכולים להזין או לאשר; החיוב האוטומטי והתזכורת נדחים – החיוב לא לפני 3 שעות מסיום החסימה). ריק = ללא חסימה', 'datetime']
@@ -2640,17 +2649,42 @@
   };
   SALE_TAB.stations = function () {
     var v = S.ctx.v;
-    sb('<p><button class="btn small" data-a="editSaleStation">תחנה חדשה</button></p><div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>חלוקה</th><th>פעילה</th><th></th></tr></thead><tbody>' +
+    sb('<p><button class="btn small" data-a="editSaleStation">תחנה חדשה</button></p><div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>חלוקה</th><th>קרטונים</th><th>פעילה</th><th></th></tr></thead><tbody>' +
       v.stations.map(function (s) {
-        return '<tr><td>' + shapeIcon(v.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + esc(distRule(s)) + '</td><td>' + (s.active ? '✓' : '—') + '</td><td><button class="btn small" data-a="editSaleStation" data-id="' + s.id + '">עריכה</button></td></tr>';
+        return '<tr><td>' + shapeIcon(v.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + esc(distRule(s)) + '</td><td>' + stationMinText(s) + '</td><td>' + (s.active ? '✓' : s.minClosedAt ? chip('נסגרה – לא הושלם המינימום', 'bad') : '—') + '</td><td><button class="btn small" data-a="editSaleStation" data-id="' + s.id + '">עריכה</button>' +
+          (s.active && s.missing > 0 && ['OPEN', 'SCHEDULED', 'CLOSED'].indexOf(v.sale.status) >= 0 && ['open', 'closed'].indexOf(v.sale.phase) >= 0 ? ' <button class="btn small danger" data-a="cancelStationMin" data-id="' + s.id + '">ביטול ההזמנות בתחנה…</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>');
+  };
+  function stationMinText(s) {
+    return '<b>' + (s.cartons || 0) + '</b>' + (s.minCartons ? ' מתוך ' + s.minCartons + ' ' + (s.missing > 0 ? chip('חסרים ' + s.missing, 'warn') : chip('הושלם', 'ok')) : '') + '<br><span class="small muted">' + (s.orders || 0) + ' הזמנות מאושרות</span>';
+  }
+  /** ביטול תחנה שלא הגיעה למינימום: תצוגה מקדימה של ההזמנות, ואז ביטול וסגירת התחנה במכירה הזו. */
+  A.cancelStationMin = function (el) {
+    var saleId = S.ctx.v.sale.id, id = el.getAttribute('data-id');
+    busy(el, call('admin.stations.cancelUnderMin', { saleId: saleId, stationId: id, dryRun: true })).then(function (d) {
+      var n = d.orders.length;
+      return confirmDialog('ביטול הזמנות – ' + d.name,
+        '<p>בתחנה יש <b>' + d.cartons + '</b> קרטונים מתוך מינימום של <b>' + d.min + '</b>.</p>' +
+        (n ? '<div class="table-wrap" style="max-height:260px;overflow:auto"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>שילם</th></tr></thead><tbody>' +
+          d.orders.map(function (o) { return '<tr><td>' + esc(o.customerName) + '</td><td class="ltr">' + esc(o.phone || '') + '</td><td>' + (o.paid ? money(o.paid) : '—') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+          '<p><b>' + n + ' הזמנות יבוטלו, וכל לקוח יקבל מייל. אי אפשר לבטל את שליחת המיילים.</b></p>' : '<p>אין הזמנות מאושרות בתחנה.</p>') +
+        (n && payByLink() ? '<p class="small">כדאי לייבא קודם את התשלומים מנדרים, כדי שמי ששילם יקבל את הזיכוי מיד.</p>' : '') +
+        (d.paidTotal ? '<p>' + money(d.paidTotal) + ' ששולמו יישמרו ללקוחות כזיכוי. החזר כספי – בנדרים פלוס.</p>' : '') +
+        '<p class="small">התחנה תיסגר להזמנות במכירה הזו בלבד. במכירה הבאה היא תחזור.' + (d.open ? ' הלקוחות יוכלו להזמין בתחנה אחרת עד סגירת המכירה.' : ' המכירה כבר נסגרה, ולכן הלקוחות לא יוכלו להזמין בתחנה אחרת.') + '</p>',
+        n ? 'ביטול ' + n + ' הזמנות' : 'סגירת התחנה', true).then(function (yes) {
+        if (!yes) return;
+        return call('admin.stations.cancelUnderMin', { saleId: saleId, stationId: id, orderIds: d.orders.map(function (o) { return o.orderId; }) }).then(function () {
+          return call('admin.sales.get', { saleId: saleId }).then(function (v) { S.ctx.v = v; vcClear(); toast('ההזמנות בתחנה בוטלו'); renderAdminSale(); });
+        }).catch(fail);
+      });
+    }, function () {});
   };
   A.editSaleStation = function (el) {
     var v = S.ctx.v, s = find(v.stations, el.getAttribute('data-id'));
     formModal({ title: s.id ? 'עריכת תחנה' : 'תחנה חדשה', fields: [
       { name: 'name', label: 'שם', value: s.name, required: true }, { name: 'address', label: 'כתובת', value: s.address },
       shapeField(v.shapes, s.shape),
-      distDaysField(s), distTimeField(s),
+      distDaysField(s), distTimeField(s), minCartonsField(s),
       { name: 'notes', label: 'הערות', type: 'textarea', value: s.notes }, { name: 'active', label: 'פעילה', type: 'checkbox', value: s.id ? s.active : true }
     ] }, function (d) { d.saleId = v.sale.id; d.id = s.id; return call('admin.sales.saveStation', d).then(afterSaleSave); });
   };

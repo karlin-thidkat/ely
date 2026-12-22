@@ -34,7 +34,8 @@ var Templates = (function () {
   function stationLine(sale, order) {
     var ss = order && order.stationId ? Db.get('SaleStations', order.stationId) : null;
     if (!ss) return '';
-    return '<p>תחנת החלוקה שבחרת: <b>' + e(ss.name) + '</b>.<br>ניתן לשנות תחנה עד מועד סגירת המכירה (' + e(Time.fmtLong(sale.closeAt)) + ').</p>';
+    return '<p>תחנת החלוקה שבחרת: <b>' + e(ss.name) + '</b>.<br>ניתן לשנות תחנה עד מועד סגירת המכירה (' + e(Time.fmtLong(sale.closeAt)) + ').' +
+      (StationMin.minOf(ss) ? '<br>בתחנה זו נדרש מינימום של ' + StationMin.minOf(ss) + ' קרטונים מכל המזמינים יחד. אם לא יושלם – ההזמנות בתחנה עלולות להתבטל.' : '') + '</p>';
   }
   /** שורות הקרטונים לסיכום חיוב/תשלום; יחידות במחיר קבוע מקובצות לשורה אחת לכל מוצר. */
   function cartonRows(cartons) {
@@ -163,7 +164,20 @@ var Templates = (function () {
           button(link('sale', { sale: sale.id }), 'לאזור האישי'))
       };
     },
-    orderCancelled: function (c, sale, credited, unpaidDeadline) {
+    /** station – { name, min }: ההזמנה בוטלה כי התחנה לא הגיעה למינימום הקרטונים. */
+    orderCancelled: function (c, sale, credited, unpaidDeadline, station) {
+      if (station) {
+        return {
+          subject: 'ההזמנה בוטלה – אין חלוקה בתחנה ' + station.name + ' – ' + sale.name,
+          html: layout('ההזמנה בוטלה', '<p>שלום ' + e(c.name) + ',</p><p>בתחנה <b>' + e(station.name) + '</b> לא הושלם המינימום של ' + station.min +
+            ' קרטונים, ולכן לא תתקיים בה חלוקה במכירה "' + e(sale.name) + '", וההזמנה שלך בוטלה.</p>' +
+            (credited > 0 ? '<p><b>' + Util.fmtMoney(credited) + ' נשמרו לזכותך</b> וינוכו אוטומטית מההזמנה הבאה. להחזר כספי במקום זיכוי – אפשר להשיב למייל זה.</p>' :
+              Payments.linkMode() ? '<p>אם כבר שילמת והתשלום עוד לא נקלט אצלנו – הסכום יירשם לזכותך כשייקלט.</p>' : '') +
+            (Sales.phase(sale) === 'open' ? '<p><b>אפשר להזמין שוב בתחנה אחרת</b> עד ' + e(Time.fmtLong(sale.closeAt)) + '. אם התחנה קבועה בפרטים האישיים שלך, יש להחליף אותה קודם ב«הפרופיל שלי».</p>' +
+              button(link('sale', { sale: sale.id }), 'להזמנה בתחנה אחרת') : '') +
+            '<p>מתנצלים על אי הנוחות.</p>')
+        };
+      }
       return {
         subject: 'ביטול הזמנה – ' + sale.name,
         html: layout('ההזמנה בוטלה', '<p>שלום ' + e(c.name) + ',</p><p>הזמנתך במכירה "' + e(sale.name) +
@@ -233,6 +247,16 @@ var Templates = (function () {
           '<p>שלום ' + e(c.name) + ',</p><p>נפתחה טבלת המשקלים האישית שלך. יש להזין את המשקל בפועל של כל קרטון וללחוץ «אישור, סיימתי להזין את כל המשקלים».</p>' +
           '<p>קרטון שלא יוזן לו משקל עד ' + e(Time.fmtLong(deadline)) + ' יחויב לפי המשקל המרבי שלו.</p>' +
           button(link('home', {}), 'לטבלת המשקלים'))
+      };
+    },
+    /** אזהרה: בתחנה חסרים קרטונים למינימום. x – { station, cartons, min, missing }; until – מתי בודקים. */
+    stationMinWarning: function (c, sale, x, until) {
+      return {
+        subject: 'חסרים קרטונים בתחנה ' + x.station.name + ' – ' + sale.name,
+        html: layout('בתחנה שלך חסרים עדיין קרטונים', '<p>שלום ' + e(c.name) + ',</p><p>בתחנה <b>' + e(x.station.name) + '</b> הוזמנו עד עכשיו <b>' + x.cartons + '</b> קרטונים, והמינימום לחלוקה בתחנה הוא <b>' + x.min + '</b>.</p>' +
+          '<p><b>אם המינימום לא יושלם עד ' + e(Time.fmtLong(until)) + ', ההזמנות בתחנה עלולות להתבטל.</b> מה ששולם יישמר לזכותך.</p>' +
+          '<p>מה אפשר לעשות:<br>• להוסיף קרטונים, או לספר לשכנים ולחברים שיזמינו בתחנה.<br>• לעבור לתחנה אחרת ב«הפרופיל שלי» – ההזמנה תעבור איתך.</p>' +
+          button(link('sale', { sale: sale.id }), 'להזמנה שלי'))
       };
     },
     payDeadlineReminder: function (c, sale, order, due, deadline) {
@@ -371,9 +395,13 @@ var Notify = (function () {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue(isUpdate ? 'ORDER_UPDATED' : 'ORDER_CONFIRMED', c.email, Templates.orderConfirmed(c, sale, calc, isUpdate, order), { sendNow: true });
     },
-    orderCancelled: function (order, sale, credited, unpaidDeadline) {
+    orderCancelled: function (order, sale, credited, unpaidDeadline, station) {
       var c = customer(order.customerId); if (!c) return;
-      Email.enqueue('ORDER_CANCELLED', c.email, Templates.orderCancelled(c, sale, credited, unpaidDeadline), { sendNow: true });
+      Email.enqueue('ORDER_CANCELLED', c.email, Templates.orderCancelled(c, sale, credited, unpaidDeadline, station), { sendNow: true });
+    },
+    stationMinWarning: function (order, sale, x, until) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('STATION_MIN_WARNING', c.email, Templates.stationMinWarning(c, sale, x, until), { dedupeKey: 'stmin:' + order.id + ':' + sale.closeAt });
     },
     payDeadlineReminder: function (order, sale, deadline) {
       var c = customer(order.customerId); if (!c) return;

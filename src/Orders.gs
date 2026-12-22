@@ -378,10 +378,10 @@ var Orders = (function () {
     return { applied: true };
   }
 
-  function doCancel(order, sale, actor, reason, unpaidDeadline) {
+  function doCancel(order, sale, actor, reason, unpaidDeadline, station) {
     Payments.releaseHolds(order, null, actor, 'ORDER_CANCELLED');
     // תשלום בקישור: מה ששולם (וזיכוי שנוצל) עובר ליתרת הזיכוי של הלקוח
-    var credited = Payments.creditBackOrder(Db.get('Orders', order.id), actor, reason === 'CUSTOMER' ? 'ביטול ע"י הלקוח' : reason === 'UNPAID' ? 'ביטול – לא התקבל תשלום במועד' : 'ביטול ע"י המנהל');
+    var credited = Payments.creditBackOrder(Db.get('Orders', order.id), actor, reason === 'CUSTOMER' ? 'ביטול ע"י הלקוח' : reason === 'UNPAID' ? 'ביטול – לא התקבל תשלום במועד' : reason === 'STATION_MIN' ? 'ביטול – בתחנה לא הושלם מינימום הקרטונים' : 'ביטול ע"י המנהל');
     syncCartons(order, [], sale);
     Db.update('Orders', order.id, {
       status: 'CANCELLED', items: [], draftItems: null, draftStationId: '', cancelledAt: Time.now(),
@@ -389,8 +389,10 @@ var Orders = (function () {
     });
     Audit.log(actor, 'ORDER_CANCELLED', 'Order', order.id, { saleId: sale.id, reason: reason, items: order.items, credited: credited }, null, sale.id);
     Sales.markDirty(sale.id);
-    Notify.orderCancelled(order, sale, credited, reason === 'UNPAID' ? unpaidDeadline : 0);
+    Notify.orderCancelled(order, sale, credited, reason === 'UNPAID' ? unpaidDeadline : 0, station);
   }
+  /** ביטול הזמנה בתחנה שלא הגיעה למינימום הקרטונים (StationMin.gs). */
+  function cancelStationMin(order, sale, actor, station) { doCancel(order, sale, actor, 'STATION_MIN', 0, station); }
   /** ביטול הזמנה שלא שולמה עד המועד האחרון (Unpaid.gs). */
   function cancelUnpaid(order, sale, actor, deadline) { doCancel(order, sale, actor, 'UNPAID', deadline); }
 
@@ -681,7 +683,7 @@ var Orders = (function () {
           cartonTypeName: ct.name, maxWeightKg: ct.maxWeightKg, estWeightKg: ct.estWeightKg || ct.maxWeightKg
         };
       }),
-      stations: Sales.stations(sale.id).filter(function (s) { return s.active; }).map(function (s) { return { id: s.id, name: s.name, address: s.address }; }),
+      stations: Sales.stations(sale.id).filter(function (s) { return s.active; }).map(function (s) { return { id: s.id, name: s.name, address: s.address, minCartons: StationMin.minOf(s) }; }),
       // תחנה קבועה מהפרטים האישיים: fixedStationId – התחנה במכירה; myStationName בלי fixedStationId – התחנה לא פעילה במכירה
       fixedStationId: (function () { var ss = saleStationFor(sale.id, user); return ss ? ss.id : ''; })(),
       myStationName: (function () { var st = Auth.stationOf(user); return st ? st.name : ''; })(),
@@ -697,7 +699,7 @@ var Orders = (function () {
   return {
     paymentsSummary: paymentsSummary, catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
     saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
-    adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminRemoveAdded: adminRemoveAdded, adminCancel: adminCancel, cancelUnpaid: cancelUnpaid, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
+    adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminRemoveAdded: adminRemoveAdded, adminCancel: adminCancel, cancelUnpaid: cancelUnpaid, cancelStationMin: cancelStationMin, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
     customerHome: customerHome, customerSale: customerSale, saleStationFor: saleStationFor, myStation: myStation, syncCartons: syncCartons, applyProfileStation: applyProfileStation
   };
 })();
