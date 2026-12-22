@@ -1984,7 +1984,7 @@
     var cells = splitPaste(text), has = function (r) { return r.some(function (c) { return c; }); };
     if (!cells.some(has)) return [];
     var col = function (r, re) { for (var i = 0; i < r.length; i++) if (re.test(r[i])) return i; return -1; };
-    var RE = { ref: /^מפתח הזמנה/, avour: /^עבור$/, conf: /^מספר אישור/, amt: /^(סכום ששולם|סכום)$/, payer: /^(שם המשלם|תורם)/, status: /^סטטוס/ };
+    var RE = { ref: /^מפתח הזמנה/, avour: /^עבור$/, conf: /^מספר אישור/, amt: /^(סכום ששולם|סכום)$/, payer: /^(שם המשלם|תורם)/, status: /^סטטוס/, inst: /^תשלומים$/ };
     var hi = -1;
     for (var k = 0; k < Math.min(cells.length, 15) && hi < 0; k++) {
       var r = cells[k];
@@ -2000,7 +2000,7 @@
       });
       return out;
     }
-    var h = cells[hi], iRef = col(h, RE.ref), iAv = col(h, RE.avour), iConf = col(h, RE.conf), iAmt = col(h, RE.amt), iPayer = col(h, RE.payer), iSt = col(h, RE.status);
+    var h = cells[hi], iRef = col(h, RE.ref), iAv = col(h, RE.avour), iConf = col(h, RE.conf), iAmt = col(h, RE.amt), iPayer = col(h, RE.payer), iSt = col(h, RE.status), iInst = col(h, RE.inst);
     cells.slice(hi + 1).forEach(function (c, n) {
       if (!has(c)) return;
       var raw = iRef >= 0 && c[iRef] ? c[iRef] : (iAv >= 0 ? c[iAv] || '' : ''), m = REF.exec(raw);
@@ -2010,6 +2010,11 @@
       if (st && !/^אושר/.test(st)) row.skip = 'סטטוס בנדרים: ' + st + ' – לא נרשם';
       else if (m && m[1] === 'קופה') row.skip = 'תשלום בקופה – מאשרים בלשונית «קופה»';
       else if (!m && iRef < 0) row.skip = 'אין «הזמנה XXXXXXXX» בשדה «עבור» – לא תשלום על הזמנה';
+      // עמודת «תשלומים»: 1 = תשלום אחד; «1/3» = התשלום הראשון מתוך 3, והסכום הוא של תשלום אחד בלבד
+      var it = iInst >= 0 ? (c[iInst] || '').replace(/\s/g, '') : '', im = /^(\d{1,2})\/(\d{1,2})$/.exec(it);
+      if (im && +im[2] > 1 && +im[1] === 1) row.installments = +im[2];
+      else if (im && +im[1] > 1) { row.later = true; if (!row.skip) row.skip = 'תשלום ' + im[1] + ' מתוך ' + im[2] + ' – העסקה כולה נרשמת בתשלום הראשון'; }
+      else if (it && it !== '1' && !im && !row.skip) row.skip = 'לא ברור לכמה תשלומים חולקה העסקה («' + it + '») – לא נרשם, יש לבדוק';
       out.push(row);
     });
     return out;
@@ -2044,8 +2049,9 @@
       cells[hi].forEach(function (c, i) { if (iDate < 0 && /^תאריך/.test(c)) iDate = i; });
       var tsv = cells.map(function (r) { return r.map(function (c) { return /[\t\n"]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join('\t'); }).join('\n');
       parsePaymentsPaste(tsv).forEach(function (r) {
+        if (r.later) return;   // תשלום 2 ואילך – העסקה כולה נספרת בתשלום הראשון
         var src = cells[r.line - 1] || [], bad = /^סטטוס/.test(r.skip || '') ? r.skip.replace(/^סטטוס בנדרים: /, '').replace(/ – לא נרשם$/, '') : '';
-        var row = [r.ref, r.confirmation, r.amount, r.payer, iDate >= 0 ? cellDate(src[iDate]) : '', bad], k = JSON.stringify([row, iDate >= 0 ? src[iDate] : '']);
+        var row = [r.ref, r.confirmation, r.amount, r.payer, iDate >= 0 ? cellDate(src[iDate]) : '', bad].concat(r.installments ? [r.installments] : []), k = JSON.stringify([row, iDate >= 0 ? src[iDate] : '']);
         if (seen[k]) { repeated++; return; }
         mine[k] = 1; out.push(row);
       });
@@ -2058,7 +2064,7 @@
     var bad = r.rows.filter(function (x) { return x.result !== 'נרשם' && x.result !== 'יירשם' && !x.possible; });
     var maybe = r.rows.filter(function (x) { return x.possible; });
     return '<p>' + (r.dryRun ? 'יירשמו' : 'נרשמו') + ' <b>' + r.recorded + '</b> תשלומים ל-<b>' + r.orders.length + '</b> הזמנות' +
-      (r.duplicates ? ' · ' + r.duplicates + ' כבר היו רשומים (ידולגו)' : '') + (r.possible ? ' · <b class="bad">' + r.possible + ' ייתכן שכבר רשומים</b>' : '') + (r.skipped ? ' · ' + r.skipped + ' שורות דולגו (קופה, עסקה שלא אושרה, לא תשלום על הזמנה)' : '') + (r.errors ? ' · <b class="bad">' + r.errors + ' שורות עם בעיה</b>' : '') + '.</p>' +
+      (r.fixed ? ' · <b>' + r.fixed + ' השלמות</b> לעסקאות בתשלומים שנרשם בהן רק התשלום הראשון' : '') + (r.duplicates ? ' · ' + r.duplicates + ' כבר היו רשומים (ידולגו)' : '') + (r.possible ? ' · <b class="bad">' + r.possible + ' ייתכן שכבר רשומים</b>' : '') + (r.skipped ? ' · ' + r.skipped + ' שורות דולגו (קופה, עסקה שלא אושרה, לא תשלום על הזמנה)' : '') + (r.errors ? ' · <b class="bad">' + r.errors + ' שורות עם בעיה</b>' : '') + '.</p>' +
       (maybe.length ? '<div class="note bad"><h3>ייתכן שכבר רשום – לא יירשם בלי אישור</h3><p class="small">בהזמנות האלה כבר יש תשלום שסומן ידנית <b>בלי מספר אישור</b>, ואין דרך לדעת אם זה אותו תשלום. בדקו בנדרים פלוס' +
         (r.dryRun ? ', וסמנו רק שורה שהיא בוודאות תשלום נוסף.' : '. השורות לא נרשמו.') + '</p><ul class="small" style="list-style:none;padding:0">' +
         maybe.map(function (x) {
@@ -2067,6 +2073,11 @@
             'שורה ' + x.line + ': ' + esc(x.ref) + (x.customerName ? ' (' + esc(x.customerName) + ')' : '') + ' ' + money(x.amount) + ', אישור <span class="ltr">' + esc(x.confirmation) + '</span>' +
             ' – כבר סומן ידנית: ' + m + (r.dryRun ? ' – <b>לרשום בכל זאת</b></label>' : '') + '</li>';
         }).join('') + '</ul></div>' : '') +
+      (function (inst) {
+        return inst.length ? '<div class="note"><b>עסקאות שחולקו לתשלומים</b> – נרשם סכום העסקה כולה:<ul class="small">' + inst.map(function (x) {
+          return '<li>' + esc(x.ref) + (x.customerName ? ' (' + esc(x.customerName) + ')' : '') + ': ' + x.installments + ' × ' + money(x.each) + ' = <b>' + money(x.amount) + '</b>' + (x.fixed ? ' – עד עכשיו היה רשום רק ' + money(x.each) : '') + '</li>';
+        }).join('') + '</ul></div>' : '';
+      })(r.rows.filter(function (x) { return x.installments && (x.result === 'נרשם' || x.result === 'יירשם'); })) +
       (r.orders.length ? '<div class="table-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>הזמנה</th><th>לקוח</th><th>שולם</th><th>' + (r.dryRun ? 'מה יקרה' : 'תוצאה') + '</th></tr></thead><tbody>' +
         r.orders.map(function (o) { return '<tr><td class="ltr">' + esc(o.ref) + '</td><td>' + esc(o.customerName || '') + '</td><td>' + money(o.paid) + '</td><td class="small">' + esc(o.result) + '</td></tr>'; }).join('') +
         '</tbody></table></div>' : '') +

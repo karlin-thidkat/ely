@@ -478,6 +478,14 @@ var Payments = (function () {
    * אלא אם המנהל אישר אותה במפורש (p.force = רשימת מספרי אישור).
    * אחרי הרישום כל הזמנה מתעדכנת פעם אחת: לפני השקילה – «שולם מראש»; אחרי השקילה – אישור/זיכוי, או בקשה חדשה להפרש בלבד.
    */
+  /**
+   * עסקה שחולקה לתשלומים: בקובץ של נדרים מופיע סכום התשלום הראשון בלבד («1/3»), אבל הלקוח שילם את כל העסקה.
+   * n = מספר התשלומים. הסכום המלא = n × הסכום; הפרש אגורות מעיגול – לפי היתרה לתשלום (due).
+   */
+  function installmentTotal(amount, times, n, due) {
+    var t = Util.money(amount * times);
+    return due > 0 && Math.abs(t - due) <= 0.01 * n + 0.001 ? due : t;
+  }
   function importPayments(actor, p) {
     var list = Array.isArray(p.rows) ? p.rows.slice(0, 2000) : [];
     Util.assert(list.length, 'VALIDATION', 'לא נמצאו שורות לייבוא');
@@ -486,7 +494,7 @@ var Payments = (function () {
     (Array.isArray(p.force) ? p.force : []).slice(0, 2000).forEach(function (c) { c = confKey(c); if (c) forced[c] = true; });
     var refs = {};
     Db.all('Orders').forEach(function (o) { refs[orderRef(o)] = o; });
-    var out = { dryRun: dry, rows: [], recorded: 0, duplicates: 0, possible: 0, skipped: 0, errors: 0, orders: [] };
+    var out = { dryRun: dry, rows: [], recorded: 0, duplicates: 0, possible: 0, skipped: 0, errors: 0, fixed: 0, orders: [] };
     var touched = {}, seen = {};
     list.forEach(function (r, i) {
       var ref = String(r.ref || '').trim().slice(0, 60).toUpperCase();
@@ -497,10 +505,38 @@ var Payments = (function () {
       if (r.skip) { row.result = Util.str(r.skip, 120); out.skipped++; out.rows.push(row); return; }
       var order = refs[ref];
       if (order) { row.customerName = Auth.orderCustomerName(order); row.orderId = order.id; }
+      var n = Math.floor(Number(r.installments) || 1), first = amt, known = null, other = null;
+      if (n < 2 || n > 36) n = 1;
+      if (n > 1) { row.installments = n; row.each = first; }
+      if (order && conf) {
+        known = Db.first('Payments', function (x) {
+          return x.orderId === order.id && CHARGE_TYPES.indexOf(x.type) >= 0 && (x.status === 'SUCCESS' || x.status === 'CREDITED') &&
+            (confKey(x.transactionId) === confKey(conf) || confKey(x.payload && x.payload.confirmation) === confKey(conf));
+        });
+        other = known ? null : paymentByConfirmation(conf);
+      }
+      // ייבוא קודם רשם רק את התשלום הראשון מתוך n – משלימים לסכום העסקה
+      var partial = n > 1 && known && !(known.payload && known.payload.installments) && !isOutside(known) && Math.abs(known.amount - first) < 0.005 && !seen[confKey(conf)];
+      if (partial && known.status === 'SUCCESS' && order.status === 'CONFIRMED') {
+        var add = installmentTotal(first, n - 1, n, dueOf(order));
+        row.amount = Util.money(first + add); row.fixed = true; row.result = dry ? 'יירשם' : 'נרשם';
+        seen[confKey(conf)] = true;
+        if (!dry) {
+          Db.update('Payments', known.id, { amount: row.amount, payload: Object.assign({}, known.payload, { installments: n, installmentAmount: first }) });
+          Audit.log(actor, 'PAYMENT_INSTALLMENTS_FIXED', 'Order', order.id, { paymentId: known.id, before: first, amount: row.amount, installments: n, confirmation: conf, saleId: order.saleId }, known.id, order.saleId);
+        }
+        out.recorded++; out.fixed++;
+        touched[order.id] = Util.money((touched[order.id] || 0) + add);
+        out.rows.push(row); return;
+      }
+      if (n > 1 && order) { amt = installmentTotal(first, n, n, order.status === 'CONFIRMED' ? dueOf(order) : 0); row.amount = amt; }
       if (!order) row.result = 'הזמנה לא נמצאה';
       else if (!(amt > 0)) row.result = 'סכום לא תקין';
       else if (!/^[0-9A-Za-z\-]{1,40}$/.test(conf)) row.result = 'חסר מספר אישור';
-      else if (seen[confKey(conf)] || paymentByConfirmation(conf)) row.result = 'כבר רשום';
+      else if (partial) row.result = 'נרשם רק התשלום הראשון מתוך ' + n + ', וההזמנה בוטלה – יש לתקן את הזיכוי ידנית';
+      else if (seen[confKey(conf)] || known) row.result = 'כבר רשום';
+      // מספר אישור יכול לחזור אצל לקוחות שונים – לא מדלגים בשקט
+      else if (other) row.result = 'מספר האישור כבר רשום בהזמנה אחרת (' + orderRef({ id: other.orderId }) + ') – לא נרשם, יש לבדוק';
       else if (!forced[confKey(conf)]) {
         var man = unidentifiedManual(order.id);
         if (man.length) {
@@ -519,9 +555,9 @@ var Payments = (function () {
         Db.insert('Payments', {
           id: Db.get('Payments', id) ? Util.id('imp') : id, orderId: order.id, customerId: order.customerId, saleId: order.saleId,
           type: 'CHARGE', amount: amt, status: 'SUCCESS', transactionId: conf, responseText: 'שולם בנדרים פלוס – יובא מקובץ',
-          payload: { imported: true, confirmation: conf, payer: Util.str(r.payer, 80) }, actorId: actor.id
+          payload: Object.assign({ imported: true, confirmation: conf, payer: Util.str(r.payer, 80) }, n > 1 ? { installments: n, installmentAmount: first } : {}), actorId: actor.id
         });
-        Audit.log(actor, 'PAYMENT_IMPORTED', 'Order', order.id, { amount: amt, confirmation: conf, forced: !!forced[confKey(conf)] || undefined, saleId: order.saleId }, null, order.saleId);
+        Audit.log(actor, 'PAYMENT_IMPORTED', 'Order', order.id, { amount: amt, installments: n > 1 ? n : undefined, confirmation: conf, forced: !!forced[confKey(conf)] || undefined, saleId: order.saleId }, null, order.saleId);
       }
       row.result = dry ? 'יירשם' : 'נרשם';
       out.recorded++;
@@ -556,7 +592,7 @@ var Payments = (function () {
       out.orders.push(info);
       if (!dry) Sales.markDirty(o.saleId);
     });
-    if (!dry) Audit.log(actor, 'PAYMENTS_IMPORT', 'Payments', '', { recorded: out.recorded, duplicates: out.duplicates, possible: out.possible, skipped: out.skipped, errors: out.errors });
+    if (!dry) Audit.log(actor, 'PAYMENTS_IMPORT', 'Payments', '', { recorded: out.recorded, fixed: out.fixed, duplicates: out.duplicates, possible: out.possible, skipped: out.skipped, errors: out.errors });
     return out;
   }
 

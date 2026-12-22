@@ -180,6 +180,35 @@ test('import from the Nedarim report: records orders only, skips POS / declined 
   assert.strictEqual(rows('Payments').filter((p) => p.transactionId === '0099' || p.transactionId === '0777').length, 0);
 });
 
+test('installments: «1/2» records the whole transaction; a payment recorded before as one installment is completed; later installments are skipped', () => {
+  const itx = (avour, inst, amount, conf) => tx('משלם', avour, amount, conf, 'אושר').split('\t').map((c, i) => (i === 8 ? inst : c)).join('\t');
+  const P = J(parse([HDR, itx('הזמנה AAAA1111', '1/2', '718.75', '7001'), itx('הזמנה AAAA1111', '2/2', '718.75', '7001'), itx('הזמנה AAAA1111', '1', '10', '7002'), itx('הזמנה AAAA1111', '46054', '10', '7003')].join('\n')));
+  assert.strictEqual(P[0].installments, 2); assert.ok(!P[0].skip);
+  assert.ok(P[1].later && /2 מתוך 2/.test(P[1].skip)); assert.ok(!P[2].skip && !P[2].installments); assert.ok(/לא ברור/.test(P[3].skip));
+  const o = order('heavy');
+  rows('Payments').filter((p) => p.orderId === o.id).forEach((p) => g.Db.update('Payments', p.id, { status: 'VOIDED' }));
+  g.Db.update('Orders', o.id, { finalAmount: 500, paymentStatus: 'AWAITING_PAYMENT', creditApplied: 0, creditEarned: 0 });
+  // הבאג: רק התשלום הראשון נרשם
+  assert.strictEqual(imp(parse([HDR, itx('הזמנה ' + ref('heavy'), '1', '166.67', '07100')].join('\n'))).recorded, 1);
+  assert.strictEqual(g.Payments.dueOf(g.Db.get('Orders', o.id)), 333.33);
+  const text = [HDR, itx('הזמנה ' + ref('heavy'), '1/3', '166.67', '7100')].join('\n');
+  const dry = imp(parse(text), true);
+  assert.strictEqual(dry.fixed, 1); assert.strictEqual(dry.rows[0].amount, 500, 'agorot rounding follows the balance'); assert.ok(/במלואו/.test(dry.orders[0].result));
+  assert.strictEqual(g.Payments.dueOf(g.Db.get('Orders', o.id)), 333.33, 'the preview changes nothing');
+  imp(parse(text));
+  assert.strictEqual(order('heavy').paymentStatus, 'CHARGED'); assert.strictEqual(g.Payments.dueOf(g.Db.get('Orders', o.id)), 0);
+  const live = rows('Payments').filter((p) => p.orderId === o.id && p.status === 'SUCCESS');
+  assert.strictEqual(live.length, 1); assert.strictEqual(live[0].amount, 500);
+  const again = imp(parse(text)); assert.strictEqual(again.recorded, 0); assert.strictEqual(again.duplicates, 1);
+  // עסקה חדשה בתשלומים נרשמת במלואה מיד
+  g.Db.update('Payments', live[0].id, { status: 'VOIDED' }); g.Db.update('Orders', o.id, { paymentStatus: 'AWAITING_PAYMENT', chargedAmount: 0 });
+  const fresh = imp(parse([HDR, itx('הזמנה ' + ref('heavy'), '1/2', '250', '7200')].join('\n')));
+  assert.strictEqual(fresh.fixed, 0); assert.strictEqual(fresh.rows[0].amount, 500); assert.strictEqual(order('heavy').paymentStatus, 'CHARGED');
+  // אותו מספר אישור בהזמנה של לקוח אחר – לא מדלגים בשקט
+  const col = imp([{ ref: ref('pre'), confirmation: '7200', amount: '30' }], true);
+  assert.strictEqual(col.errors, 1); assert.ok(/הזמנה אחרת/.test(col.rows[0].result));
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

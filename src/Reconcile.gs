@@ -13,7 +13,7 @@ var Reconcile = (function () {
   function same(a, b) { return Math.abs(a - b) < 0.005; }
   function day(v) { v = String(v || ''); return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''; }
 
-  /** p.rows: [[מפתח, מספר אישור, סכום, שם המשלם, תאריך yyyy-mm-dd, סטטוס אם לא אושר]] */
+  /** p.rows: [[מפתח, מספר אישור, סכום, שם המשלם, תאריך yyyy-mm-dd, סטטוס אם לא אושר, מספר תשלומים (הסכום הוא של תשלום אחד)]] */
   function run(p) {
     Util.assert(Payments.linkMode(), 'STATE', 'ההשוואה פועלת רק בתשלום בקישור (נדרים פלוס)');
     var raw = Array.isArray(p.rows) ? p.rows : [];
@@ -55,13 +55,15 @@ var Reconcile = (function () {
       r = Array.isArray(r) ? r : [];
       var ref = Util.str(r[0], 60).toUpperCase(), conf = Payments.confKey(Util.str(r[1], 40)), d = day(r[4]), bad = Util.str(r[5], 80);
       var amt = Util.money(Number(String(r[2] == null ? '' : r[2]).replace(/[^0-9.\-]/g, '')));
+      var inst = Math.floor(Number(r[6]) || 1);
+      if (inst > 1 && inst <= 36) amt = Util.money(amt * inst); else inst = 1;
       var target = Object.prototype.hasOwnProperty.call(byRef, ref) ? byRef[ref] : null;
       if (d) { if (!from || d < from) from = d; if (!to || d > to) to = d; }
       if (bad) { T.notApproved++; if (target) (rejected[target.t] = rejected[target.t] || []).push(bad); return; }
       if (!isFinite(amt) || !amt || (!conf && !target)) { T.ignored++; return; }   // שורת סיכום או שורה ריקה
       T.rows++; T.file += amt;
       if (target && sales[target.saleId]) sales[target.saleId].file += amt;
-      var g = { t: target ? target.t : '', target: target, ref: ref, conf: conf, confirmation: Util.str(r[1], 40), amount: amt, payer: Util.str(r[3], 80), date: d, n: 1 };
+      var g = { t: target ? target.t : '', target: target, ref: ref, conf: conf, confirmation: Util.str(r[1], 40), amount: amt, payer: Util.str(r[3], 80), date: d, n: 1, inst: inst };
       if (amt < 0) { T.refunds += amt; items.push(fileItem('REFUND', g, 'החזר ללקוח שמופיע בקובץ')); return; }
       var k = conf ? g.t + '|' + conf + (target ? '' : '|' + amt + '|' + G.length) : '';
       if (k && gmap[k]) { gmap[k].amount = Util.money(gmap[k].amount + amt); gmap[k].n++; return; }
@@ -80,6 +82,7 @@ var Reconcile = (function () {
         { payer: g.payer, fileAmount: g.amount, siteAmount: null, confirmation: g.confirmation, dateText: g.date ? g.date.split('-').reverse().join('/') : '', note: note || '' });
     }
     function match(g, x, how) {
+      if (g.inst > 1 && Math.abs(g.amount - x.amount) <= 0.01 * g.inst + 0.001) g.amount = x.amount;   // עיגול אגורות בחלוקה לתשלומים
       g.used = x.used = true;
       T.matched++;
       if (how === 'AMOUNT') T.byAmount++;

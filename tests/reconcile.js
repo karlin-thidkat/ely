@@ -164,6 +164,14 @@ test('read only, admin only, empty file refused', () => {
   fails('admin.debts.reconcile', { rows: [['', '', '99', '', '', '']] }, admin, 'VALIDATION');
 });
 
+test('installments: one row of «1/2» is compared as the whole transaction, «2/2» is not counted again', () => {
+  const H = HDR.concat(['תשלומים']), r = ui.rows([{ name: 'a', rows: [H,
+    tx('2026-12-07', 'הזמנה ' + ref(A, 'good'), 207.5, '1001').concat(['1/2']), tx('2027-01-07', 'הזמנה ' + ref(A, 'good'), 207.5, '1001').concat(['2/2'])] }]);
+  assert.strictEqual(r.rows.length, 1);
+  const d = run(r.rows);
+  assert.strictEqual(d.totals.file, 415); assert.strictEqual(kind(d, 'DIFF').length, 0); assert.strictEqual(d.totals.matched, 1);
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
