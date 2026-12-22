@@ -2931,7 +2931,7 @@
     sb('<div class="row"><label style="margin:0">סינון:</label><select data-ch="orderFilter" style="max-width:260px">' +
       [['', 'הכל'], ['CONFIRMED', 'מאושרות'], ['DRAFT', 'טיוטות'], ['CANCELLED', 'בוטלו'], ['OPEN', 'ממתינות למשקלים'], ['AWAITING_PAYMENT', 'ממתינות לתשלום'], ['PAYMENT_CHECK', 'בדיקת תשלום מראש'], ['MISSING_WEIGHTS', 'חסר משקל – נדרשת עזרה'], ['CHARGE_FAILED', 'חיוב נכשל']].map(function (o) {
         return '<option value="' + o[0] + '"' + (o[0] === filter ? ' selected' : '') + '>' + o[1] + '</option>';
-      }).join('') + '</select><span class="muted small">' + list.length + ' הזמנות</span></div>' +
+      }).join('') + '</select><span class="muted small">' + list.length + ' הזמנות</span>' + (payByLink() && ['OPEN', 'CLOSED'].indexOf(S.ctx.v.sale.status) >= 0 ? '<button class="btn primary" data-a="newOrder">+ הזמנה חדשה ללקוח</button>' : '') + '</div>' +
       '<div class="card table-wrap lst" style="margin-top:10px"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>תחנה</th><th>סטטוס</th><th>קרטונים / יח׳</th><th>מסגרת</th><th>משקלים</th><th>סופי</th><th>תשלום</th></tr></thead><tbody>' +
       list.map(function (o) {
         return '<tr><td><a href="#" ' + navAttr('adminOrder', { orderId: o.id }) + '>' + esc(o.customerName) + '</a></td><td class="ltr">' + esc(o.customerPhone || '') + '</td><td>' + esc(o.stationName) + '</td>' +
@@ -2940,6 +2940,58 @@
           '<td>' + (o.paymentStatus ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>');
   }
+  /** הזמנה חדשה עבור לקוח רשום – גם כשהמכירה סגורה. טיוטה קיימת של הלקוח נטענת לטופס. */
+  A.newOrder = function (el) {
+    var v = S.ctx.v, orders = {};
+    S.ctx.orders.forEach(function (o) { orders[o.customerId] = o; });
+    busy(el, call('admin.customers.list', {})).then(function (all) {
+      var picked = null;
+      openModal('<h2>הזמנה חדשה ללקוח</h2><p class="small">ההזמנה תאושר מיד, גם אם המכירה סגורה, והלקוח יקבל מייל אישור עם קישור לתשלום. היא לא תתבטל לפי המועד האחרון לתשלום. לקוח שעוד לא רשום באתר צריך להירשם קודם.</p>' +
+        '<label for="no-q">חיפוש לקוח: שם, טלפון או מייל</label><input id="no-q" autocomplete="off"><div id="no-list" style="margin:6px 0"></div>' +
+        '<div id="no-form" style="display:none"><p id="no-who"></p><div class="grid2">' +
+        v.products.filter(function (p) { return p.active; }).map(function (p) { return '<div><label for="no-p-' + esc(p.id) + '">' + esc(p.name) + (p.soldBy === 'UNIT' ? ' (' + esc(p.unitLabel || 'יחידה') + ')' : ' (קרטונים)') + '</label><input class="num no-qty" type="number" min="0" step="1" value="0" id="no-p-' + esc(p.id) + '" data-id="' + esc(p.id) + '"></div>'; }).join('') +
+        '</div><label for="no-st">תחנת חלוקה</label><select id="no-st"><option value="">בחירת תחנה…</option>' + v.stations.filter(function (s) { return s.active; }).map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('') + '</select></div>' +
+        '<div class="row" style="margin-top:14px"><button class="btn primary" type="button" id="no-go" disabled>אישור ההזמנה ושליחת מייל</button><button class="btn" type="button" id="no-close">ביטול</button></div>');
+      $('no-close').onclick = closeModal;
+      var show = function () {
+        var q = $('no-q').value.trim().toLowerCase(), digits = q.replace(/\D/g, '');
+        var hits = q.length < 2 ? [] : all.filter(function (c) {
+          return (c.displayName + ' ' + (c.name || '') + ' ' + c.email).toLowerCase().indexOf(q) >= 0 || (digits.length > 2 && ((c.phone || '') + ' ' + (c.phone2 || '')).indexOf(digits) >= 0);
+        });
+        $('no-list').innerHTML = hits.slice(0, 8).map(function (c) {
+          var o = orders[c.id], has = o && o.status === 'CONFIRMED';
+          return '<button type="button" class="btn no-c" style="display:block;width:100%;text-align:right;margin-bottom:4px" data-id="' + esc(c.id) + '"' + (has ? ' disabled' : '') + '>' + esc(c.displayName) + ' · <span class="ltr">' + esc(c.phone || '') + '</span>' + (has ? ' – כבר יש הזמנה, יש לערוך אותה ברשימה' : o && o.hasDraft ? ' – יש טיוטה' : '') + '</button>';
+        }).join('') + (q.length >= 2 && !hits.length ? '<p class="small bad">לא נמצא לקוח רשום.</p>' : hits.length > 8 ? '<p class="small muted">יש עוד תוצאות – כתבו שם מלא יותר.</p>' : '');
+        Array.prototype.forEach.call(document.querySelectorAll('.no-c'), function (b) { b.onclick = function () { pick(b.getAttribute('data-id')); }; });
+      };
+      var pick = function (id) {
+        var c = all.filter(function (x) { return x.id === id; })[0], o = orders[id];
+        picked = c;
+        $('no-list').innerHTML = ''; $('no-q').value = '';
+        $('no-form').style.display = ''; $('no-go').disabled = false;
+        $('no-who').innerHTML = 'הזמנה עבור <b>' + esc(c.displayName) + '</b> · <span class="ltr">' + esc(c.email) + '</span>';
+        Array.prototype.forEach.call(document.querySelectorAll('.no-qty'), function (i) { i.value = 0; });
+        var st = v.stations.filter(function (s) { return s.active && s.stationId === c.stationId; })[0];
+        $('no-st').value = st ? st.id : '';
+        if (o && o.hasDraft) call('admin.orders.get', { orderId: o.id }).then(function (d) {
+          if (picked !== c || !$('no-who')) return;
+          (d.items || []).forEach(function (i) { var f = $('no-p-' + i.saleProductId); if (f) f.value = i.qty; });
+          if (!$('no-st').value && d.stationId) $('no-st').value = d.stationId;
+          $('no-who').innerHTML += '<br><span class="small">הכמויות נטענו מהטיוטה של הלקוח. יש לוודא איתו לפני האישור.</span>';
+        }).catch(fail);
+      };
+      $('no-q').oninput = show; $('no-q').focus();
+      $('no-go').onclick = function () {
+        var items = [];
+        Array.prototype.forEach.call(document.querySelectorAll('.no-qty'), function (i) { if (Number(i.value) > 0) items.push({ saleProductId: i.getAttribute('data-id'), qty: Number(i.value) }); });
+        if (!items.length) return toast('יש לבחור לפחות מוצר אחד', true);
+        if (!$('no-st').value) return toast('יש לבחור תחנת חלוקה', true);
+        busy(this, call('admin.orders.create', { saleId: v.sale.id, customerId: picked.id, items: items, stationId: $('no-st').value })).then(function (o) {
+          closeModal(); vcClear(); toast('ההזמנה נוספה ואושרה'); go('adminOrder', { orderId: o.id });
+        }).catch(function () {});
+      };
+    }).catch(function () {});
+  };
   CH.orderFilter = function (el) { renderOrdersList(el.value); };
   // ---------------- מדבקות לקרטונים ----------------
   function shapeSvg(shapes, key) { var sh = (shapes || []).filter(function (x) { return x.key === key; })[0]; return sh ? sh.svg : ''; }

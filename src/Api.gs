@@ -110,6 +110,7 @@ var Api = (function () {
 
   route('admin.orders.list', 'admin', false, function (ctx, p) { return Orders.adminList(p.saleId); });
   route('admin.orders.get', 'admin', false, function (ctx, p) { return Orders.adminView(p.orderId); });
+  route('admin.orders.create', 'admin', true, function (ctx, p) { return Orders.adminCreate(ctx.actor, p); });
   route('admin.orders.update', 'admin', true, function (ctx, p) { return Orders.adminUpdate(ctx.actor, p); });
   route('admin.orders.addLocked', 'admin', true, function (ctx, p) { return Orders.adminAddLocked(ctx.actor, p); });
   route('admin.orders.removeAdded', 'admin', true, function (ctx, p) { return Orders.adminRemoveAdded(ctx.actor, p); });

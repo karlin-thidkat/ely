@@ -105,6 +105,40 @@ test('works also when the closing time passed but the scheduler has not run yet'
   assert.strictEqual(s.phase, 'open');
 });
 
+test('admin creates an order for a registered customer in a closed sale; no deadline; not after weights open', () => {
+  setNow(at(2026, 12, 14, 9, 0));
+  const id = ok('admin.sales.create', { name: 'מכירה ג', openAt: '2026-12-14T10:00', closeAt: '2026-12-15T18:00', orderFee: 15 }, admin).id;
+  const v = ok('admin.sales.get', { saleId: id }, admin), pid = v.products[0].id, st = v.stations[0].id;
+  const cid = (e) => rows('Customers').find((c) => c.email === e).id;
+  const make = (e, q, t, s) => call('admin.orders.create', { saleId: id, customerId: cid(e), items: items(pid, q), stationId: s === undefined ? st : s }, t || admin);
+  ok('admin.sales.publish', { saleId: id }, admin);
+  ok('admin.settings.save', { settings: { payDeadlineHours: 24, autoCancelUnpaid: true } }, admin);
+  assert.ok(!make('c1@example.test', 1).ok, 'not before the sale opens');
+  setNow(at(2026, 12, 14, 10, 5)); tick();
+  ok('shop.saveDraft', { saleId: id, items: items(pid, 5), stationId: st }, c2);
+  setNow(at(2026, 12, 15, 18, 5)); tick();
+  const mails = () => rows('EmailQueue').filter((m) => m.type === 'ORDER_CONFIRMED').length, m0 = mails();
+  assert.strictEqual(make('c1@example.test', 2, c1).error.code, 'FORBIDDEN');
+  assert.strictEqual(make('c1@example.test', 0).error.code, 'VALIDATION');
+  assert.strictEqual(make('c1@example.test', 2, admin, '').error.code, 'VALIDATION');
+  assert.strictEqual(rows('Orders').filter((o) => o.saleId === id && o.customerId === cid('c1@example.test')).length, 0, 'a refused order leaves nothing');
+  const r = make('c1@example.test', 2); assert.ok(r.ok, JSON.stringify(r.error));
+  assert.strictEqual(r.data.status, 'CONFIRMED'); assert.strictEqual(r.data.maxTotal, 815); assert.strictEqual(r.data.payDeadlineText, '');
+  assert.ok(r.data.payUrl.includes('Amount=815')); assert.strictEqual(mails(), m0 + 1);
+  assert.ok(!make('c1@example.test', 1).ok, 'a confirmed order is edited, not replaced');
+  assert.ok(make('c2@example.test', 3).ok, 'a draft becomes the order');
+  const o2 = rows('Orders').filter((o) => o.saleId === id && o.customerId === cid('c2@example.test'));
+  assert.strictEqual(o2.length, 1); assert.deepStrictEqual(o2[0].items, items(pid, 3)); assert.ok(o2[0].draftItems == null);
+  assert.strictEqual(JSON.stringify(g.Prep.factorySheets(id, {}).sheets[0].data[1]), JSON.stringify(['עוף שלם', 5, 'קרטון']), 'counted for the factory');
+  assert.strictEqual(ok('admin.sales.get', { saleId: id }, admin).sale.status, 'CLOSED', 'the sale stays closed');
+  setNow(at(2026, 12, 15, 23, 30)); tick();
+  assert.strictEqual(rows('Orders').filter((o) => o.saleId === id && o.status === 'CONFIRMED').length, 2, 'not auto-cancelled');
+  ok('admin.settings.save', { settings: { autoCancelUnpaid: false } }, admin);
+  ok('admin.orders.cancel', { orderId: r.data.id }, admin);
+  ok('admin.sales.openWeightsNow', { saleId: id }, admin);
+  assert.strictEqual(make('c1@example.test', 1).error.code, 'STATE');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

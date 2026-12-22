@@ -429,6 +429,35 @@ var Orders = (function () {
   }
 
   // ---------------- מנהל ----------------
+  /**
+   * הזמנה חדשה עבור לקוח רשום (מנהל), גם במכירה שנסגרה – עד פתיחת המשקלים, בתשלום בקישור בלבד.
+   * טיוטה או הזמנה שבוטלה של אותו לקוח מוחלפות. להזמנה אין מועד אחרון ואין ביטול אוטומטי (payKeepAt).
+   */
+  function adminCreate(actor, p) {
+    var sale = Sales.getOrThrow(p.saleId), phase = Sales.phase(sale);
+    Util.assert(phase === 'open' || phase === 'closed', 'STATE', 'אפשר להוסיף הזמנה רק אחרי פתיחת המכירה ולפני פתיחת המשקלים');
+    Util.assert(Payments.linkMode(), 'STATE', 'הוספת הזמנה על ידי המנהל פועלת רק בתשלום בקישור (נדרים פלוס)');
+    var c = Db.getOrThrow('Customers', Util.str(p.customerId, 64), 'הלקוח לא נמצא');
+    var order = forCustomerSale(sale.id, c.id);
+    Util.assert(!order || order.status !== 'CONFIRMED', 'STATE', 'ללקוח כבר יש הזמנה מאושרת במכירה – יש לפתוח אותה ולערוך');
+    var cat = catalog(sale.id), items = normalizeItems(p.items), stationId = Util.str(p.stationId, 64);
+    Util.assert(items.length, 'VALIDATION', 'לא נבחרו מוצרים');
+    Util.assert(validStation(sale.id, stationId), 'VALIDATION', 'יש לבחור תחנת חלוקה');
+    validateItems(sale, items, [], cat, true);
+    if (!order) {
+      order = Db.insert('Orders', {
+        saleId: sale.id, customerId: c.id, customerName: c.name, status: 'DRAFT', items: [], draftItems: items,
+        draftStationId: stationId, chargedAmount: 0, holdTotal: 0, refundedAmount: 0, chargeRound: 0, retryAllowance: 0,
+        weightsStatus: '', paymentStatus: ''
+      });
+    }
+    applyItems(order, sale, items, stationId, actor, true, cat, true);
+    order = Db.update('Orders', order.id, { payKeepAt: Time.now() });
+    Audit.log(actor, 'ADMIN_ORDER_CREATED', 'Order', order.id, { saleId: sale.id, items: items, stationId: stationId }, null, sale.id);
+    Notify.orderConfirmed(order, sale, calc(sale, items, cat), false);
+    return adminView(order.id);
+  }
+
   function adminUpdate(actor, p) {
     var order = Db.getOrThrow('Orders', p.orderId, 'ההזמנה לא נמצאה');
     var sale = Sales.getOrThrow(order.saleId);
@@ -721,7 +750,7 @@ var Orders = (function () {
   return {
     paymentsSummary: paymentsSummary, catalog: catalog, calc: calc, normalizeItems: normalizeItems, view: view, forCustomerSale: forCustomerSale, getOwned: getOwned,
     saveDraft: saveDraft, discardChanges: discardChanges, confirm: confirm, cancel: cancel, onHoldApproved: onHoldApproved,
-    adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminRemoveAdded: adminRemoveAdded, adminCancel: adminCancel, cancelUnpaid: cancelUnpaid, unpaidCancels: unpaidCancels, restoreUnpaid: restoreUnpaid, cancelStationMin: cancelStationMin, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
+    adminCreate: adminCreate, adminUpdate: adminUpdate, adminAddLocked: adminAddLocked, adminRemoveAdded: adminRemoveAdded, adminCancel: adminCancel, cancelUnpaid: cancelUnpaid, unpaidCancels: unpaidCancels, restoreUnpaid: restoreUnpaid, cancelStationMin: cancelStationMin, adminDelete: adminDelete, adminList: adminList, adminView: adminView,
     customerHome: customerHome, customerSale: customerSale, saleStationFor: saleStationFor, myStation: myStation, syncCartons: syncCartons, applyProfileStation: applyProfileStation
   };
 })();
