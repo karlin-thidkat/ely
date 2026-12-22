@@ -122,9 +122,12 @@ test('prep report while weighing: final weights shown, missing weights flagged; 
   assert.deepStrictEqual(l.map((x) => x.qtyText + '|' + x.n + '/' + x.of), ['|1/2', '|2/2'], 'no weight on labels, carton n of N');
 });
 
-test('label sheet: A4 with 15 labels (3×5), 60×50 mm; calibration saved and validated', () => {
+test('label sheet: A4 with 15 labels (3×5), 70×50.8 mm; calibration saved and validated', () => {
   let L = ok('admin.labels.list', { saleId }, admin).layout;
-  assert.deepStrictEqual([L.cols, L.rows, L.pitchX, L.pitchY, L.netW, L.netH, L.top, L.side, L.offsetX], [3, 5, 60, 50, 60, 50, 23.5, 15, 0]);
+  assert.deepStrictEqual([L.cols, L.rows, L.pitchX, L.pitchY, L.netW, L.netH, L.top, L.side, L.offsetX], [3, 5, 70, 50.8, 60, 50, 21.5, 0, 0]);
+  assert.ok(L.side * 2 + L.cols * L.pitchX === 210 && Math.abs(L.top * 2 + L.rows * L.pitchY - 297) < 0.01, 'the sheet fills A4 and is centered');
+  g.Db.upsert('Settings', { key: 'labelLayout', value: { offsetX: 1, top: 20, side: 15, pitchX: 60, pitchY: 50, sheet: '60x50' } });
+  assert.strictEqual(ok('admin.labels.list', { saleId }, admin).layout.pitchX, 70, 'a calibration of the previous sheet is not used');
   ok('admin.settings.save', { settings: { labelLayout: { offsetX: -1.5, offsetY: 2, top: 20, side: 12, pitchX: 61, pitchY: 51 } } }, admin);
   L = ok('admin.labels.list', { saleId }, admin).layout;
   assert.deepStrictEqual([L.offsetX, L.offsetY, L.top, L.side, L.pitchX, L.pitchY, L.cols, L.rows], [-1.5, 2, 20, 12, 61, 51, 3, 5]);
@@ -132,7 +135,7 @@ test('label sheet: A4 with 15 labels (3×5), 60×50 mm; calibration saved and va
   fails('admin.settings.save', { settings: { labelLayout: { top: 40, pitchY: 54 } } }, admin, 'VALIDATION');
   fails('admin.settings.save', { settings: { labelLayout: { side: 30, pitchX: 64 } } }, admin, 'VALIDATION');
   ok('admin.settings.save', { settings: { labelLayout: '' } }, admin);
-  assert.strictEqual(ok('admin.labels.list', { saleId }, admin).layout.top, 23.5, 'reset → defaults');
+  assert.strictEqual(ok('admin.labels.list', { saleId }, admin).layout.top, 21.5, 'reset → defaults');
 });
 
 test('labels: one per carton, carton n of N per product in the order; name last-first and phone', () => {
