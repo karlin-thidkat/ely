@@ -157,19 +157,20 @@ var Prep = (function () {
     var byType = [['סוג', 'כמות', 'נמכר לפי']]
       .concat(boxes.map(function (t) { return [t.productName, t.qty, 'קרטון']; }), [['סה"כ קרטונים', total, '']],
         units.map(function (t) { return [t.productName, t.qty, t.unitLabel]; }));
-    var byStation = [['תחנה'].concat(boxes.map(function (t) { return t.productName; }), ['סה"כ קרטונים'], units.map(unitName))];
+    var numOf = function (s) { var ss = s.id ? Db.get('SaleStations', s.id) : null, n = ss ? Labels.stationNumber(ss) : ''; return /^[1-9]\d*$/.test(n) ? Number(n) : n; };
+    var byStation = [['מספר תחנה', 'תחנה'].concat(boxes.map(function (t) { return t.productName; }), ['סה"כ קרטונים'], units.map(unitName))];
     d.stations.forEach(function (s, i) {
       if (!d.totals.some(function (t) { return t.byStation[i]; })) return;
-      byStation.push([s.name].concat(boxes.map(function (t) { return t.byStation[i] || ''; }),
+      byStation.push([numOf(s), s.name].concat(boxes.map(function (t) { return t.byStation[i] || ''; }),
         [Util.sum(boxes, function (t) { return t.byStation[i]; })], units.map(function (t) { return t.byStation[i] || ''; })));
     });
-    byStation.push(['סה"כ'].concat(boxes.map(function (t) { return t.qty; }), [total], units.map(function (t) { return t.qty; })));
+    byStation.push(['', 'סה"כ'].concat(boxes.map(function (t) { return t.qty; }), [total], units.map(function (t) { return t.qty; })));
     return {
       saleName: d.sale.name,
       sheets: [
         { name: 'לפי סוגי עופות', data: byType, boldHeader: true, boldRows: [boxes.length + 1], frozen: 1, rtl: true, widths: [32, 12, 16] },
         { name: 'לפי תחנות', data: byStation, boldHeader: true, boldRows: [byStation.length - 1], frozen: 1, rtl: true,
-          widths: byStation[0].map(function (h, i) { return i ? Math.max(12, String(h).length + 3) : 32; }) }
+          widths: byStation[0].map(function (h, i) { return i === 1 ? 32 : Math.max(12, String(h).length + 3); }) }
       ]
     };
   }
