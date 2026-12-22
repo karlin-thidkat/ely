@@ -106,7 +106,7 @@ var Templates = (function () {
       (applied > 0 ? '<br>זיכוי מהזמנה קודמת: <b>−' + Util.fmtMoney(applied) + '</b>' : '') +
       (applied < 0 ? '<br>יתרה לתשלום ממכירה קודמת: <b>+' + Util.fmtMoney(-applied) + '</b>' : '') +
       (due > 0 ? '<br><b>לתשלום עכשיו: ' + Util.fmtMoney(due) + '</b>' : '<br><b>לא נדרש תשלום נוסף.</b>') + '</p>' +
-      (due > 0 && Unpaid.enabled() && Unpaid.isUnpaid(order) ? '<p><b>יש לשלם עד ' + e(Time.fmtLong(Unpaid.deadlineOf(order, Sales.get(order.saleId)))) + '.</b> הזמנה שלא תשולם עד מועד זה תבוטל.</p>' : '') +
+      (due > 0 && Unpaid.hasDeadline(order) && Unpaid.isUnpaid(order) ? '<p><b>יש לשלם עד ' + e(Time.fmtLong(Unpaid.deadlineOf(order, Sales.get(order.saleId)))) + '.</b> הזמנה שלא תשולם עד מועד זה תבוטל.</p>' : '') +
       (due > 0 ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + payButton(Payments.payUrl(order), 'לתשלום מאובטח') : '');
   }
 
@@ -259,6 +259,20 @@ var Templates = (function () {
           button(link('sale', { sale: sale.id }), 'להזמנה שלי'))
       };
     },
+    /** הודעה לפני ביטול, עם מועד שהמנהל בחר. last – כבר נשלחה להזמנה הזו הודעה כזו עם מועד קודם. */
+    payNotice: function (c, sale, order, due, until, last) {
+      var t = e(Time.fmtLong(until));
+      return {
+        subject: (last ? 'הודעה אחרונה: ' : '') + 'יש לשלם עד ' + Time.format(until, 'HH:mm') + ' – אחרת ההזמנה תבוטל – ' + sale.name,
+        html: layout(last ? 'הודעה אחרונה לפני ביטול ההזמנה' : 'ההזמנה שלך עדיין לא שולמה',
+          '<p>שלום ' + e(c.name) + ',</p><p>' + (last ? 'גם אחרי ההודעה הקודמת, עדיין לא מופיע אצלנו תשלום' : 'עדיין לא מופיע אצלנו תשלום') + ' על הזמנתך במכירה "' + e(sale.name) + '".</p>' +
+          '<p style="font-size:17px"><b>אם התשלום לא יתקבל עד ' + t + ', ההזמנה תבוטל.</b></p>' +
+          (sale.closeAt <= until ? '<p>המכירה ' + (sale.closeAt <= Time.now() ? 'כבר נסגרה' : 'תהיה אז סגורה') + ', ולכן אחרי ביטול לא יהיה אפשר להזמין מחדש.</p>' : '') +
+          '<p>לתשלום: <b>' + Util.fmtMoney(due) + '</b>. התשלום בדף המאובטח של נדרים פלוס, והסכום כבר ממולא.</p>' +
+          payButton(Payments.payUrl(order), 'לתשלום מאובטח') +
+          '<p><b>כבר שילמת?</b> כדי שההזמנה לא תבוטל בטעות, אנא השב/י למייל זה עם מספר האישור או צילום של אישור התשלום.</p>')
+      };
+    },
     payDeadlineReminder: function (c, sale, order, due, deadline) {
       return {
         subject: 'תזכורת: תשלום ההזמנה – ' + sale.name,
@@ -402,6 +416,10 @@ var Notify = (function () {
     stationMinWarning: function (order, sale, x, until) {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue('STATION_MIN_WARNING', c.email, Templates.stationMinWarning(c, sale, x, until), { dedupeKey: 'stmin:' + order.id + ':' + sale.closeAt });
+    },
+    payNotice: function (order, sale, until, last) {
+      var c = customer(order.customerId); if (!c || !Util.isEmail(c.email)) return null;
+      return Email.enqueue('PAY_DEADLINE_REMINDER', c.email, Templates.payNotice(c, sale, order, Payments.dueOf(order), until, last), { dedupeKey: 'paynotice:' + order.id + ':' + until });
     },
     payDeadlineReminder: function (order, sale, deadline) {
       var c = customer(order.customerId); if (!c) return;

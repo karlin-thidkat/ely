@@ -189,7 +189,7 @@ var Orders = (function () {
       paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''] || order.paymentStatus,
       due: (order.finalAmount != null || (isConfirmed && Payments.prepayMode())) ? Payments.dueOf(order) : null,
       payUrl: order.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(order) : '',
-      payDeadlineText: Unpaid.enabled() && Unpaid.isUnpaid(order) ? Time.fmtLong(Unpaid.deadlineOf(order, sale)) : '',
+      payDeadlineText: Unpaid.hasDeadline(order) && Unpaid.isUnpaid(order) ? Time.fmtLong(Unpaid.deadlineOf(order, sale)) : '',
       creditApplied: order.creditApplied || 0, creditEarned: order.creditEarned || 0,
       payPending: Payments.payPending(order), paidLock: paidLock(order), paid: paymentsSummary(order),
       orderRef: Payments.orderRef(order)

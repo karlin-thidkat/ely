@@ -29,6 +29,7 @@ const queued = (type, to) => rows('EmailQueue').filter((r) => r.type === type &&
 const items = (pid, qty) => [{ saleProductId: pid, qty }];
 const status = (id) => rows('Orders').find((o) => o.id === id).status;
 
+function fails(a, p, t, code) { const r = call(a, p, t); assert.ok(!r.ok && r.error.code === code, a + ': ' + JSON.stringify(r)); }
 let admin, sale, p1, st1;
 const C = ['u1@example.test', 'u2@example.test', 'u3@example.test', 'u4@example.test'];
 const tok = {}, oid = {};
@@ -109,6 +110,36 @@ test('re-ordering after a cancellation starts a new deadline', () => {
   assert.ok(row && !row.overdue, 'fresh deadline');
 });
 
+test('admin notice: pay until a chosen time; again the same day with a new time; nothing is cancelled', () => {
+  const id = oid[C[0]], N = (until, ids, t) => ok('admin.orders.unpaidNotice', { saleId: sale, orderIds: ids || [id], until }, t || admin);
+  const mails = () => queued('PAY_DEADLINE_REMINDER', C[0]).filter((m) => m.dedupeKey.indexOf('paynotice:') === 0);
+  setNow(at(2026, 12, 7, 15, 0));
+  fails('admin.orders.unpaidNotice', { saleId: sale, orderIds: [id], until: '2026-12-07T18:00' }, tok[C[0]], 'FORBIDDEN');
+  fails('admin.orders.unpaidNotice', { saleId: sale, orderIds: [id], until: '2026-12-07T15:05' }, admin, 'VALIDATION');
+  const r = N('2026-12-07T18:00', [id, oid[C[1]]]);
+  assert.strictEqual(r.sent, 1); assert.strictEqual(r.skipped.length, 1, 'the paid order gets nothing');
+  assert.strictEqual(N('2026-12-07T18:00').sent, 0, 'same time – not twice');
+  assert.strictEqual(mails().length, 1);
+  assert.ok(mails()[0].subject.includes('18:00') && mails()[0].html.includes('ההזמנה תבוטל') && mails()[0].html.includes('Amount=400'));
+  assert.ok(!mails()[0].html.includes('הודעה אחרונה'));
+  assert.ok(ok('shop.sale', { saleId: sale }, tok[C[0]]).order.payDeadlineText.includes('18:00'), 'the customer page shows the new deadline');
+  setNow(at(2026, 12, 7, 18, 5)); tick();
+  assert.strictEqual(status(id), 'CONFIRMED', 'nothing is cancelled');
+  assert.ok(ok('admin.orders.unpaid', { saleId: sale }, admin).rows.find((x) => x.orderId === id).overdue);
+  assert.strictEqual(N('2026-12-07T19:30').sent, 1);
+  assert.strictEqual(mails().length, 2);
+  assert.ok(mails().some((m) => m.subject.includes('הודעה אחרונה') && m.subject.includes('19:30')));
+  assert.strictEqual(queued('PAY_DEADLINE_REMINDER', C[0]).length, 3, 'no extra automatic reminder');
+  setNow(at(2026, 12, 7, 19, 31));
+  assert.strictEqual(ok('admin.orders.cancelUnpaid', { saleId: sale, orderIds: [id] }, admin).cancelled.length, 1);
+  assert.ok(queued('ORDER_CANCELLED', C[0]).some((m) => m.html.includes('19:30')), 'the cancellation email shows the deadline');
+  // הזמנה מחדש אחרי הביטול – מועד רגיל חדש, לא המועד מההודעה
+  ok('shop.saveDraft', { saleId: sale, items: items(p1, 1), stationId: st1 }, tok[C[0]]);
+  ok('shop.confirm', { saleId: sale }, tok[C[0]]);
+  const row = ok('admin.orders.unpaid', { saleId: sale }, admin).rows.find((x) => x.orderId === id);
+  assert.ok(!row.overdue && !row.noticeText);
+});
+
 test('admin edit wins: unconfirmed customer changes are cleared, the page shows what the email says', () => {
   ok('shop.saveDraft', { saleId: sale, items: items(p1, 3), stationId: st1 }, tok[C[0]]);
   assert.ok(ok('shop.sale', { saleId: sale }, tok[C[0]]).order.hasPendingChanges, 'draft before the admin edit');
@@ -121,7 +152,7 @@ test('admin edit wins: unconfirmed customer changes are cleared, the page shows 
 
 test('auto-cancel on: the overdue order is cancelled by the scheduler', () => {
   ok('admin.settings.save', { settings: { autoCancelUnpaid: true } }, admin);
-  setNow(at(2026, 12, 8, 12, 0)); tick();
+  setNow(at(2026, 12, 8, 20, 0)); tick();
   assert.strictEqual(status(oid[C[0]]), 'CANCELLED');
   assert.strictEqual(status(oid[C[1]]), 'CONFIRMED', 'paid order untouched');
   assert.strictEqual(status(oid[C[2]]), 'CONFIRMED', 'partly paid order untouched');

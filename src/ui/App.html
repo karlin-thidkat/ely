@@ -2179,13 +2179,20 @@
   /** הזמנות שלא שולם עליהן דבר: המועד האחרון, תזכורת, וביטול (רק מה שהמנהל סימן) אחרי בדיקה חוזרת בשרת. */
   function unpaidHtml(d) {
     if (!d.rows.length) return '<p class="note">אין הזמנות שממתינות לתשלום מראש במכירה זו.</p>';
-    return '<div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="up-all" title="סימון כל ההזמנות שהמועד שלהן עבר"></th><th>לקוח</th><th>הזמנה</th><th>לתשלום</th><th>אושרה</th><th>מועד אחרון</th><th>תזכורת</th></tr></thead><tbody>' +
+    return '<div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="up-all" title="סימון כולם" aria-label="סימון כולם"></th><th>לקוח</th><th>הזמנה</th><th>לתשלום</th><th>אושרה</th><th>מועד אחרון</th><th>תזכורת</th></tr></thead><tbody>' +
       d.rows.map(function (r) {
         return '<tr' + (r.overdue ? ' class="hl"' : '') + '><td><input type="checkbox" class="up-pick" value="' + esc(r.orderId) + '"' + (r.overdue ? ' data-over="1"' : '') + '></td>' +
           '<td>' + esc(r.customerName) + '</td><td class="ltr small">' + esc(r.orderRef) + '</td><td>' + money(r.due) + '</td>' +
-          '<td class="small">' + esc(r.confirmedAtText) + '</td><td class="small">' + (r.overdue ? chip('עבר', 'bad') + ' ' : '') + esc(r.deadlineText) + '</td>' +
+          '<td class="small">' + esc(r.confirmedAtText) + '</td><td class="small">' + (r.overdue ? chip('עבר', 'bad') + ' ' : '') + esc(r.deadlineText) + (r.noticeText ? '<br>' + chip('נשלחה הודעה', 'ok') : '') + '</td>' +
           '<td class="small">' + (r.remindedAtText ? esc(r.remindedAtText) : '—') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
+  }
+  /** ברירת מחדל למועד בהודעה: סגירת המכירה, אם היא ב-24 השעות הקרובות; אחרת בעוד שעה וחצי, בעיגול לחצי שעה. */
+  function noticeDefault(closeAt) {
+    var now = Date.now(), half = 1800000, t = closeAt > now + half && closeAt < now + 48 * half ? closeAt : Math.ceil((now + 3 * half) / half) * half;
+    var p = {};
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t)).forEach(function (x) { p[x.type] = x.value; });
+    return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute;
   }
   A.unpaidOrders = function (el) {
     var saleId = S.ctx.v.sale.id;
@@ -2196,17 +2203,39 @@
       openModal('<h2>הזמנות שלא שולמו בזמן</h2>' + head +
         '<p class="small">ברשימה רק הזמנות שלא נרשם עליהן <b>שום</b> תשלום. <b>לפני ביטול – ייבאו את קובץ התשלומים מנדרים</b>, כדי שלקוח ששילם לא יבוטל. ' +
         'ההזמנות שנבחרו נבדקות שוב ברגע הביטול: הזמנה שנרשם בה תשלום בינתיים לא תבוטל. הלקוח מקבל מייל שההזמנה בוטלה כי לא שולמה, וזיכוי או חוב שנוצלו בה חוזרים לחשבונו.</p>' +
+        (d.rows.length ? '<div class="note" id="up-note"><b>הודעה לפני ביטול</b><p class="small">מייל ללקוחות שסומנו: «אם התשלום לא יתקבל עד השעה שנבחרה, ההזמנה תבוטל», עם כפתור תשלום. ההודעה עצמה לא מבטלת דבר. אפשר לשלוח שוב עם שעה חדשה.' +
+          (d.auto ? ' <b class="bad">שימו לב: ביטול אוטומטי פעיל, ולכן ההזמנות יתבטלו לבד בשעה שנבחרה, גם אם קובץ נדרים עוד לא עלה.</b>' : '') + '</p>' +
+          '<div class="row" style="gap:8px;flex-wrap:wrap"><label style="margin:0" for="up-until">לשלם עד:</label><input type="datetime-local" id="up-until" style="max-width:230px" value="' + esc(noticeDefault(S.ctx.v.sale.closeAt)) + '"><button class="btn primary" type="button" id="up-notice">שליחת הודעה</button></div></div>' : '') +
         '<div id="up-out">' + unpaidHtml(d) + '</div><div class="row" style="margin-top:14px"><button class="btn danger" id="up-go">ביטול</button><button class="btn" type="button" id="up-close">סגירה</button></div>');
       $('up-close').onclick = closeModal;
       var picks = function () { return Array.prototype.filter.call(document.querySelectorAll('.up-pick'), function (i) { return i.checked; }).map(function (i) { return i.value; }); };
-      var label = function () { var n = picks().length; $('up-go').textContent = n ? 'ביטול ' + n + ' הזמנות' : 'לא נבחרה הזמנה'; $('up-go').disabled = !n; };
+      var label = function () { var n = picks().length; $('up-go').textContent = n ? 'ביטול ' + n + ' הזמנות' : 'לא נבחרה הזמנה'; $('up-go').disabled = !n; if ($('up-notice')) { $('up-notice').textContent = n ? 'שליחת הודעה ל-' + n + ' לקוחות' : 'שליחת הודעה'; $('up-notice').disabled = !n; } };
+      var wire = function () {
       if ($('up-all')) $('up-all').onchange = function () {
         var on = this.checked;
-        Array.prototype.forEach.call(document.querySelectorAll('.up-pick'), function (i) { i.checked = on && i.getAttribute('data-over') === '1'; });
+        Array.prototype.forEach.call(document.querySelectorAll('.up-pick'), function (i) { i.checked = on; });
         label();
       };
       Array.prototype.forEach.call(document.querySelectorAll('.up-pick'), function (i) { i.onchange = label; });
-      label();
+      };
+      wire(); label();
+      if ($('up-notice')) $('up-notice').onclick = function () {
+        var btn = this, ids = picks(), until = $('up-until').value;
+        if (!ids.length) return;
+        if (!until) return toast('יש לבחור תאריך ושעה', true);
+        var when = 'השעה ' + until.slice(11, 16) + ', בתאריך ' + until.slice(8, 10) + '/' + until.slice(5, 7);
+        confirmDialogKeep('<p>לשלוח ל-<b>' + ids.length + '</b> לקוחות מייל שאם לא ישלמו עד <b>' + esc(when) + '</b>, ההזמנה תבוטל? כדאי להעלות קודם את הקובץ העדכני מנדרים, כדי שמי ששילם לא יקבל את המייל.</p>', 'up-note', 'כן, לשלוח').then(function (yes) {
+          if (!yes) return;
+          busy(btn, call('admin.orders.unpaidNotice', { saleId: saleId, orderIds: ids, until: until })).then(function (r) {
+            toast('נכנסו לתור ' + r.sent + ' מיילים' + (r.skipped.length ? ' · דולגו ' + r.skipped.length : ''));
+            return call('admin.orders.unpaid', { saleId: saleId }).then(function (d2) {
+              $('up-note').innerHTML = '<b>נכנסו לתור ' + r.sent + ' מיילים, עם מועד עד ' + esc(r.untilText) + '.</b><p class="small">הם יוצאים בתוך כמה דקות. אפשר לעקוב בניהול ← מיילים.</p>' +
+                (r.skipped.length ? '<p class="small">לא נשלח:<br>' + r.skipped.map(function (x) { return esc((x.customerName || x.orderId) + ' – ' + x.reason); }).join('<br>') + '</p>' : '');
+              $('up-out').innerHTML = unpaidHtml(d2); wire(); label();
+            });
+          }).catch(function () {});
+        });
+      };
       $('up-go').onclick = function () {
         var btn = this, ids = picks();
         if (!ids.length) return;

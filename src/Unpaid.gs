@@ -8,6 +8,8 @@
  *   - אחרי המועד:
  *       autoCancelUnpaid כבוי (ברירת המחדל) – התראה למנהל, והמנהל מבטל מהרשימה «הזמנות שלא שולמו בזמן» אחרי תצוגה מקדימה.
  *       autoCancelUnpaid פעיל – ההזמנה מתבטלת אוטומטית, והלקוח מקבל מייל.
+ * המנהל יכול גם לשלוח מהרשימה הודעה «לשלם עד שעה… אחרת ההזמנה תבוטל» (notice), כמה פעמים שצריך. המועד שבהודעה
+ * מחליף את המועד הרגיל של ההזמנה (payNoticeUntil), עד שההזמנה מאושרת מחדש.
  * הזמנה ששולמה בה חלק מהסכום (למשל הלקוח הוסיף קרטון) לא נחשבת «לא שולמה» – היא מופיעה רק במסך החובות.
  */
 var Unpaid = (function () {
@@ -17,7 +19,11 @@ var Unpaid = (function () {
   function enabled() { return Payments.prepayMode() && hours() > 0; }
 
   function startOf(o) { return o.payClockAt || o.confirmedAt || 0; }
+  /** ההודעה האחרונה של המנהל תקפה רק אם נשלחה אחרי שההזמנה אושרה (ולא לפני ביטול ואישור מחדש). */
+  function noticeOf(o) { return o.payNoticeUntil && (o.payNoticeAt || 0) >= startOf(o) ? o.payNoticeUntil : 0; }
+  function hasDeadline(o) { return Payments.prepayMode() && (hours() > 0 || noticeOf(o) > 0); }
   function deadlineOf(o, sale) {
+    if (noticeOf(o)) return noticeOf(o);
     var start = startOf(o);
     var d = start + hours() * HOUR;
     if (sale && sale.closeAt) d = Math.min(d, Math.max(sale.closeAt + 2 * HOUR, start + HOUR));
@@ -33,7 +39,7 @@ var Unpaid = (function () {
     return {
       orderId: o.id, orderRef: Payments.orderRef(o), customerName: Auth.orderCustomerName(o), phone: Util.phoneLocal(c.phone),
       due: Payments.dueOf(o), confirmedAtText: Time.fmt(startOf(o)), deadline: dl, deadlineText: Time.fmt(dl),
-      overdue: now >= dl, remindedAtText: Time.fmt(o.payRemindedAt), payUrl: Payments.payUrl(o)
+      overdue: now >= dl, remindedAtText: Time.fmt(o.payRemindedAt), noticeText: noticeOf(o) ? Time.fmt(noticeOf(o)) : '', payUrl: Payments.payUrl(o)
     };
   }
 
@@ -47,6 +53,34 @@ var Unpaid = (function () {
       enabled: enabled(), hours: hours(), auto: Settings.get('autoCancelUnpaid') === true, prepay: Payments.prepayMode(),
       rows: rows, overdue: rows.filter(function (r) { return r.overdue; }).length
     };
+  }
+
+  /**
+   * הודעה ללקוחות שנבחרו: לשלם עד until (yyyy-mm-ddThh:mm), אחרת ההזמנה תבוטל. לא מבטלת דבר.
+   * אותו מועד לא נשלח פעמיים לאותה הזמנה; מועד חדש – כן, גם באותו יום. כל הזמנה נבדקת שוב: מי ששילם לא מקבל.
+   */
+  function notice(actor, p) {
+    var sale = Sales.getOrThrow(p.saleId), now = Time.now();
+    Util.assert(Payments.prepayMode(), 'STATE', 'ההודעה פועלת רק בגבייה מראש בקישור התשלום');
+    Util.assert(Settings.emailEnabled('PAY_DEADLINE_REMINDER'), 'STATE', 'המייל «' + EMAIL_TYPES.PAY_DEADLINE_REMINDER + '» כבוי בהגדרות');
+    Util.assert(!Time.isQuiet(now), 'STATE', 'לא נשלחים מיילים בשבת');
+    var ids = (p.orderIds || []).map(String), until = Time.fromInput(p.until);
+    Util.assert(ids.length, 'VALIDATION', 'לא נבחרו הזמנות');
+    Util.assert(until && until >= now + 15 * 60000, 'VALIDATION', 'המועד צריך להיות לפחות רבע שעה מעכשיו');
+    Util.assert(until <= now + 7 * 24 * HOUR, 'VALIDATION', 'המועד רחוק מדי – עד שבוע מהיום');
+    Util.assert(!Time.isQuiet(until), 'VALIDATION', 'המועד שנבחר חל בשבת');
+    var out = { sent: 0, skipped: [], untilText: Time.fmt(until) }, done = [];
+    ids.forEach(function (id) {
+      var o = Db.get('Orders', id), skip = function (r) { out.skipped.push({ orderId: id, customerName: o ? Auth.orderCustomerName(o) : '', reason: r }); };
+      if (!o || o.saleId !== sale.id) return skip('ההזמנה לא נמצאה במכירה');
+      if (!isUnpaid(o)) return skip('כבר לא ממתינה לתשלום (אולי נרשם תשלום בינתיים)');
+      if (noticeOf(o) === until) return skip('כבר נשלחה הודעה עם המועד הזה');
+      if (!Notify.payNotice(o, sale, until, noticeOf(o) > 0)) return skip('ללקוח אין כתובת מייל תקינה');
+      Db.update('Orders', id, { payNoticeAt: now, payNoticeUntil: until, payRemindedAt: now });   // payRemindedAt – בלי תזכורת אוטומטית נוספת
+      out.sent++; done.push(id);
+    });
+    if (done.length) Audit.log(actor, 'UNPAID_NOTICE_SENT', 'Sale', sale.id, { until: until, orders: done }, null, sale.id);
+    return out;
   }
 
   /**
@@ -100,5 +134,5 @@ var Unpaid = (function () {
     });
   }
 
-  return { enabled: enabled, deadlineOf: deadlineOf, isUnpaid: isUnpaid, list: list, adminCancel: adminCancel, tick: tick };
+  return { enabled: enabled, hasDeadline: hasDeadline, notice: notice, deadlineOf: deadlineOf, isUnpaid: isUnpaid, list: list, adminCancel: adminCancel, tick: tick };
 })();
