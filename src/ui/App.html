@@ -155,7 +155,7 @@
   function getToken() { try { return localStorage.getItem(TOKEN_KEY) || S.mem || ''; } catch (e) { return S.mem || ''; } }
   // ---------------- מטמון תצוגה בדפדפן ----------------
   // מסך שכבר נטען מוצג מיד, והנתונים העדכניים נטענים ברקע ומחליפים אותו. כל פעולת כתיבה מנקה את המטמון.
-  var READ_ACTIONS = /^(app\.boot|admin\.weightSheet\.(list|match|preview)|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(emails\.list|notices\.list|dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
+  var READ_ACTIONS = /^(app\.boot|admin\.weightSheet\.(list|match|preview)|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(emails\.list|notices\.list|arrived\.preview|dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
   var VC_KEY = 'poultry_vc';
   var VC = (function () { try { return JSON.parse(sessionStorage.getItem(VC_KEY) || '{}'); } catch (e) { return {}; } })();
   function vcGet(k) { return VC[k]; }
@@ -2703,7 +2703,7 @@
     var isPrimary = function (a) { return a[2] === 'primary'; }, isMinor = function (a) { return a[2] !== 'primary'; };
     var weightsStage = ['CLOSED', 'WEIGHTS_OPEN', 'COMPLETED'].indexOf(s.status) >= 0;
     var more = menu('פעולות נוספות', [
-      b('downloadXlsx', 'הורדת Excel'), weightsStage ? b('weightsPdf', 'דוח משקלים (PDF)') : '', b('rebuildReport', 'עדכון הדוח'),
+      weightsStage ? arrivedBtns(v, '', '') : '', b('downloadXlsx', 'הורדת Excel'), weightsStage ? b('weightsPdf', 'דוח משקלים (PDF)') : '', b('rebuildReport', 'עדכון הדוח'),
       s.reportUrl ? '<a href="' + esc(s.reportUrl) + '" target="_blank" rel="noopener">הדוח ב-Google Sheets</a>' : '',
       payByLink() || prepay() ? '<hr>' : '', payByLink() ? b('voidDupImports', 'ביטול תשלומים כפולים מייבוא…') : '', prepay() ? b('unpaidOrders', 'הזמנות שלא שולמו בזמן…') : '',
       canFix || acts.some(isMinor) ? '<hr>' : '', canFix ? b('weightFix', 'תיקון משקל מרבי…') : ''].concat(acts.filter(isMinor).map(op)));
@@ -3869,9 +3869,62 @@
     var v = S.ctx.v;
     sb('<p><button class="btn small" data-a="editSaleStation">תחנה חדשה</button></p><div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>שם</th><th>כתובת</th><th>חלוקה</th><th>קרטונים</th><th>פעילה</th><th></th></tr></thead><tbody>' +
       v.stations.map(function (s) {
-        return '<tr><td>' + shapeIcon(v.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + esc(distRule(s)) + '</td><td>' + stationMinText(s) + '</td><td>' + (s.active ? '✓' : s.minClosedAt ? chip('נסגרה – לא הושלם המינימום', 'bad') : '—') + '</td><td><button class="btn small" data-a="editSaleStation" data-id="' + s.id + '">עריכה</button>' +
+        return '<tr><td>' + shapeIcon(v.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + esc(distRule(s)) + '</td><td>' + stationMinText(s) + '</td><td>' + (s.active ? '✓' : s.minClosedAt ? chip('נסגרה – לא הושלם המינימום', 'bad') : '—') + '</td><td><button class="btn small" data-a="editSaleStation" data-id="' + s.id + '">עריכה</button>' + (s.active && ['closed', 'weights', 'completed'].indexOf(v.sale.phase) >= 0 ? ' ' + arrivedBtns(v, s.id, 'btn small') : '') +
           (s.active && s.missing > 0 && ['OPEN', 'SCHEDULED', 'CLOSED'].indexOf(v.sale.status) >= 0 && ['open', 'closed'].indexOf(v.sale.phase) >= 0 ? ' <button class="btn small danger" data-a="cancelStationMin" data-id="' + s.id + '">ביטול ההזמנות בתחנה…</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>');
+  };
+  /** «העופות הגיעו»: בחירת תחנה, נוסח, מייל ללקוחות התחנה ונוסח מוכן לוואטסאפ. */
+  function arrivedBtns(v, stationId, cls) {
+    return (v.arrived || []).map(function (k) { return '<button type="button" class="' + cls + '" data-a="arrived" data-pid="' + esc(k.pid) + '" data-id="' + stationId + '">' + esc(k.title) + '…</button>'; }).join(' ');
+  }
+  A.arrived = function (el) {
+    var pid = el.getAttribute('data-pid') || '', K = S.ctx.v.arrived.filter(function (k) { return k.pid === pid; })[0], v = S.ctx.v, saleId = v.sale.id, list = v.stations.filter(function (s) { return s.orders || s.cartons; }), id = el.getAttribute('data-id'), P = null;
+    if (!list.length) return toast('אין הזמנות מאושרות בתחנות');
+    if (!list.some(function (s) { return s.id === id; })) id = list.length === 1 ? list[0].id : '';
+    openModal('<h2>' + esc(K.title) + '</h2><label for="ar-st">תחנה</label><select id="ar-st"><option value="">בחירת תחנה…</option>' + list.map(function (s) { return '<option value="' + s.id + '"' + (s.id === id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
+      '<label for="ar-when">מתי לבוא לקחת</label><input id="ar-when" maxlength="200" placeholder="היום בשעות 18:00–21:00"><label for="ar-note">תוספת (רשות)</label><textarea id="ar-note" rows="2" maxlength="500"></textarea><div id="ar-info"></div>' +
+      '<div class="card" style="margin-top:14px"><b>הנוסח לוואטסאפ</b><p id="ar-text" style="white-space:pre-wrap;margin:8px 0 12px"></p><div class="row"><button class="btn" type="button" id="ar-wa">פתיחה בוואטסאפ</button><button class="btn" type="button" id="ar-copy">העתקה</button></div></div><div id="ar-out"></div>' +
+      '<div class="row"><button class="btn primary" type="button" id="ar-go" disabled>שליחת מייל</button><button class="btn" type="button" id="ar-x">סגירה</button></div>');
+    var again = function () { return !!($('ar-again') && $('ar-again').checked); }, count = function () { return !P ? 0 : again() ? P.emails : P.fresh; };
+    var text = function () {
+      var when = $('ar-when').value.trim(), note = $('ar-note').value.trim();
+      return K.title + ' ל' + (P ? (/^תחנ/.test(P.stationName) ? '' : 'תחנת ') + P.stationName : 'תחנת …') + '!' + (P && P.address ? '\n' + P.address : '') + '\n\nאפשר לבוא לקחת: ' + (when || '…') + (pid ? '\n\nעל כל אריזה כתוב שם. נא לקחת רק אריזה שעליה השם שלכם.' : '\n\nעל כל קרטון כתוב שם. נא לקחת רק קרטון שעליו השם שלכם.') + (P && P.later.length ? '\n\nשימו לב: ' + P.later.join(', ') + ' – בחלוקה נפרדת, במועד אחר.' : '') + (note ? '\n\n' + note : '');
+    };
+    var draw = function () {
+      if (!$('ar-text')) return;
+      var n = count(), ready = !!P && !!$('ar-when').value.trim();
+      $('ar-text').textContent = text(); $('ar-wa').disabled = $('ar-copy').disabled = !ready;
+      $('ar-go').textContent = n ? 'שליחת מייל ל-' + n + ' לקוחות' : 'שליחת מייל'; $('ar-go').disabled = !ready || !n || !!P.problem;
+    };
+    var load = function () {
+      var sid = $('ar-st').value; P = null; $('ar-info').innerHTML = ''; draw();
+      if (!sid) return Promise.resolve();
+      return call('admin.arrived.preview', { saleId: saleId, stationId: sid, pid: pid }).then(function (r) {
+        if (!$('ar-st') || $('ar-st').value !== sid) return;
+        P = r;
+        $('ar-info').innerHTML = (r.problem ? '<div class="note bad">' + esc(r.problem) + '</div>' : '') +
+          '<p><b>' + r.orders + '</b> הזמנות מאושרות · <b>' + r.qty + '</b> ' + (pid ? 'אריזות' : 'קרטונים') + '</p>' +
+          (r.lastText ? '<div class="note">כבר נשלחה הודעה לתחנה הזאת ב-' + esc(r.lastText) + '. עוד לא קיבלו: <b>' + r.fresh + '</b>.<label class="row" style="margin-top:8px"><input type="checkbox" id="ar-again"> לשלוח שוב לכולם</label></div>' : '') +
+          (r.noEmail.length ? '<div class="note">בלי כתובת מייל – כדאי להתקשר:<br>' + r.noEmail.map(function (x) { return esc(x.name) + ' <span class="ltr">' + esc(x.phone) + '</span>'; }).join('<br>') + '</div>' : '');
+        if ($('ar-again')) $('ar-again').onchange = draw;
+        draw();
+      }).catch(fail);
+    };
+    $('ar-x').onclick = closeModal; $('ar-st').onchange = load; $('ar-when').oninput = draw; $('ar-note').oninput = draw;
+    $('ar-wa').onclick = function () { window.open('https://wa.me/?text=' + encodeURIComponent(text()), '_blank', 'noopener'); };
+    $('ar-copy').onclick = function () { var t = text(); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('הנוסח הועתק'); }).catch(function () { window.prompt('העתיקו את הנוסח:', t); }); };
+    $('ar-go').onclick = function () {
+      var btn = this, n = count(), req = { saleId: saleId, stationId: $('ar-st').value, pid: pid, when: $('ar-when').value.trim(), note: $('ar-note').value.trim(), again: again(), expected: n };
+      $('ar-out').innerHTML = '';
+      confirmDialogKeep('<p>לשלוח מייל «' + esc(K.title) + '» ל-<b>' + n + '</b> לקוחות בתחנה <b>' + esc(P.stationName) + '</b>?<br>אפשר לבוא לקחת: <b>' + esc(req.when) + '</b></p>', 'ar-out', 'כן, לשלוח').then(function (yes) {
+        if (!yes) return;
+        busy(btn, call('admin.arrived.send', req)).then(function (r) {
+          toast('נכנסו לתור ' + r.sent + ' מיילים');
+          return load().then(function () { if ($('ar-out')) $('ar-out').innerHTML = '<div class="note">נכנסו לתור <b>' + r.sent + '</b> מיילים. הם יוצאים בתוך כמה דקות.</div>'; });
+        }).catch(function () {});
+      });
+    };
+    load();
   };
   function stationMinText(s) {
     return '<b>' + (s.cartons || 0) + '</b>' + (s.minActive ? ' מתוך ' + s.minActive + ' ' + (s.missing > 0 ? chip('חסרים ' + s.missing, 'warn') : chip('הושלם', 'ok')) : '') + '<br><span class="small muted">' + (s.orders || 0) + ' הזמנות מאושרות</span>';

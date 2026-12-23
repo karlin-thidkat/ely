@@ -265,6 +265,20 @@ var Templates = (function () {
       };
     },
     /** הודעה לפני ביטול, עם מועד שהמנהל בחר. last – כבר נשלחה להזמנה הזו הודעה כזו עם מועד קודם. */
+    /** «העופות הגיעו» / «הכבד הגיע»: items = [{ name, qty, unit }], x = { title, unit, when, note, later }. */
+    orderArrived: function (c, sale, st, items, x) {
+      var at = (/^תחנ/.test(st.name) ? '' : 'תחנת ') + st.name;
+      return {
+        subject: x.title + ' ל' + at + ' – ' + sale.name,
+        html: layout(x.title + '!',
+          '<p>שלום ' + e(c.name) + ',</p><p style="font-size:17px"><b>ההזמנה שלך מחכה ב' + e(at) + '.</b>' + (st.address ? '<br>' + e(st.address) : '') + '</p>' +
+          '<p>אפשר לבוא לקחת: <b>' + e(x.when) + '</b></p>' +
+          '<p>מה מחכה לך:</p><ul>' + items.map(function (i) { return '<li>' + e(i.name) + ' – ' + (i.unit ? i.qty + ' × ' + e(i.unit) : i.qty === 1 ? 'קרטון אחד' : i.qty + ' קרטונים') + '</li>'; }).join('') + '</ul>' +
+          (x.unit ? '<p>על כל אריזה כתוב שם. נא לקחת <b>רק</b> אריזה שעליה השם שלך.</p>' : '<p>על כל קרטון כתוב שם. נא לקחת <b>רק</b> קרטון שעליו השם שלך.</p>') +
+          (x.later.length ? '<p><b>שימו לב:</b> ' + e(x.later.join(', ')) + ' – בחלוקה נפרדת, במועד אחר.</p>' : '') +
+          (x.note ? '<p>' + e(x.note).replace(/\n/g, '<br>') + '</p>' : ''))
+      };
+    },
     payNotice: function (c, sale, order, due, until, last) {
       var t = e(Time.fmtLong(until));
       return {
