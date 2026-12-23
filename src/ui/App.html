@@ -883,6 +883,7 @@
       }
       return setMain(html);
     }
+    html += reorderCard(d);
     var groups = [], byCat = {};
     d.products.forEach(function (p) {
       var c = p.category || '';
@@ -933,6 +934,20 @@
     }
     setMain(html);
   }
+  /** «כמו בפעם הקודמת»: מוצע רק כשהסל ריק ואין הזמנה מאושרת. ממלא את הסל – בלי לאשר. */
+  function reorderCard(d) {
+    var l = d.lastOrder;
+    if (!l || cartItems().length || (d.order && d.order.status === 'CONFIRMED')) return '';
+    return '<div class="card reorder"><div><h2>להזמין כמו בפעם הקודמת?</h2><p>' + l.items.map(function (i) { return '<b>' + i.qty + ' ×</b> ' + esc(i.name); }).join(' · ') + '</p>' +
+      (l.missing.length ? '<p class="small muted">לא זמין במכירה הזו: ' + l.missing.map(esc).join(', ') + '</p>' : '') +
+      '<p class="small muted">' + (l.saleName ? 'לפי ההזמנה שלך ב«' + esc(l.saleName) + '». ' : '') + 'המחירים הם של המכירה הנוכחית.</p></div><button class="btn primary" data-a="reorder">מילוי הסל</button></div>';
+  }
+  A.reorder = function () {
+    (S.ctx.d.lastOrder || { items: [] }).items.forEach(function (i) { S.ctx.cart[i.saleProductId] = i.qty; });
+    S.ctx.touched = true;
+    renderSale(); scheduleSave();
+    toast('הסל מולא. אפשר לשנות כמויות, ואז ללחוץ «אישור הזמנה»');
+  };
   function stepHead(n, title) { return '<div class="step"><span class="num">' + n + '</span><h2>' + esc(title) + '</h2></div>'; }
   function productCard(p) {
     var q = S.ctx.cart[p.id] || 0, max = S.ctx.d.maxCartonsPerProduct;
@@ -1336,7 +1351,7 @@
         var quick = [['orders', 'הזמנות', 'list'], ['payments', 'תשלומים', 'card'], ['reports', 'דוחות הכנה', 'doc'], ['labels', 'מדבקות', 'label'], ['pos', 'קופה', 'cart'], ['finance', 'סיכום כספי', 'chart']];
         html += '<section class="dash-sale"><div class="row space"><div><span class="hero-kicker">' + esc(v.sale.phaseLabel) + '</span><h2>' + esc(v.sale.name) + '</h2><p>' + esc(saleNext(v.sale)) + '</p></div>' +
           '<button class="btn gold" ' + navAttr('adminSale', { saleId: v.sale.id }) + '>לניהול המכירה</button></div><div class="quick">' +
-          quick.map(function (q) { return '<button type="button" ' + navAttr('adminSale', { saleId: v.sale.id, tab: q[0] }) + '>' + icon(q[2]) + '<span>' + q[1] + '</span></button>'; }).join('') + '</div></section>' + saleTiles(v);
+          quick.map(function (q) { return '<button type="button" ' + navAttr('adminSale', { saleId: v.sale.id, tab: q[0] }) + '>' + icon(q[2]) + '<span>' + q[1] + '</span></button>'; }).join('') + '</div></section>' + saleTiles(v) + todoHtml(v, true);
       }
       var alerts = '<div class="card"><h3>התראות פתוחות' + (d.alerts.length ? ' ' + chip(d.alerts.length, 'bad') : '') + '</h3>' + (d.alerts.length ? '<div class="alerts">' +
         d.alerts.map(function (a) {
@@ -2013,8 +2028,17 @@
       return fields.length ? '<div class="card"><h2>' + g[0] + '</h2><div class="grid set">' + fields.map(one).join('') + '</div></div>' : '';
     }).join('');
   }
+  /** גיבויים שמורים (באתר ב-Cloudflare): נוצרים לבד אחרי כל מכירה; אפשר להוריד עותק למחשב. */
+  function backupsHtml(list) {
+    return '<div class="card" id="backups"><div class="row space"><h2>גיבויים</h2><button class="btn" type="button" data-a="backupNow">גיבוי עכשיו</button></div>' +
+      '<p class="small muted">עותק של כל הנתונים נשמר לבד בלילה שאחרי סגירת ההזמנות, אחרי החלוקה ושבוע אחריה. הגיבויים שמורים באתר עצמו, ולכן כדאי מדי פעם להוריד אחד למחשב.</p>' +
+      (list.length ? '<ul class="bk">' + list.map(function (b) { return '<li><div><b>' + esc(b.tsText) + '</b><small>' + esc(b.reason) + ' · ' + (b.size / 1048576).toFixed(1) + ' MB</small></div><button class="btn small" type="button" data-a="backupGet" data-id="' + b.id + '">הורדה</button></li>'; }).join('') + '</ul>' : '<p class="muted">עוד אין גיבויים שמורים.</p>') + '</div>';
+  }
+  A.backupGet = function (el) { busy(el, call('admin.backup.get', { id: el.getAttribute('data-id') })).then(saveFile); };
   ADMIN.settings = function () {
-    return call('admin.settings.get').then(function (d) {
+    var cf = appInfo().platform === 'cloudflare';
+    return Promise.all([call('admin.settings.get'), cf ? call('admin.backup.list') : null]).then(function (res) {
+      var d = res[0];
       return pauseCard(d.settings) + '<form data-submit="saveSettings"><div class="card"><h2>הודעות דוא"ל</h2><p class="small muted">כל סוג הודעה ניתן להפעלה/כיבוי. השינוי חל מיד, גם על הודעות שממתינות בתור. בחלון השבת (שישי בצהריים עד שבת 22:00) אף הודעה לא נשלחת – הן ממתינות למוצאי שבת.</p>' +
         d.toggles.map(function (t) {
           return '<label class="switch" style="color:inherit"><span>' + esc(t.label) + '</span><input type="checkbox" name="t_' + t.type + '"' + (t.enabled ? ' checked' : '') + '></label>';
@@ -2022,7 +2046,7 @@
         '<p class="row savebar"><button class="btn primary" type="submit">שמירת הגדרות</button>' +
         (appInfo().platform === 'cloudflare'
           ? '<button class="btn" type="button" data-a="exportAll">הורדת כל הנתונים (Excel)</button><button class="btn danger" type="button" data-a="resetData">איפוס נתונים…</button>'
-          : '<button class="btn" type="button" data-a="backupNow">גיבוי עכשיו</button>') + '</p></form>';
+          : '<button class="btn" type="button" data-a="backupNow">גיבוי עכשיו</button>') + '</p></form>' + (cf ? backupsHtml(res[1]) : '');
     });
   };
   /** חסימות זמניות: מצב נוכחי + הפעלה בלחיצה אחת (שעה/שעתיים/שלוש מעכשיו) וביטול. */
@@ -2068,7 +2092,9 @@
       return call('app.boot').then(function (b) { S.app = b; renderBrand(); });
     });
   };
-  A.backupNow = function (el) { busy(el, call('admin.backup.now')).then(function (r) { toast('נוצר גיבוי: ' + r.name); }); };
+  A.backupNow = function (el) { busy(el, call('admin.backup.now')).then(function (r) {
+    if (r.list) { $('backups').outerHTML = backupsHtml(r.list); toast('הגיבוי נשמר'); } else toast('נוצר גיבוי: ' + r.name);
+  }); };
 
   ADMIN.emails = function () {
     var cf = appInfo().platform === 'cloudflare';
@@ -2178,7 +2204,7 @@
       '<header class="adm-head"><div><div class="row"><h1>' + esc(s.name) + '</h1>' + phaseChip(s) + '</div><p class="muted">' + esc(saleNext(s)) + '</p></div><div class="row">' +
       acts.filter(isPrimary).map(function (a) { return op([a[0], a[1], 'btn primary']); }).join('') + (canReopen ? b('reopenSale', 'הארכת ההזמנות…', 'btn') : '') +
       (s.status === 'WEIGHTS_OPEN' ? b('remindWeights', 'תזכורת משקלים חוזרת…', 'btn') : '') + (payByLink() ? b('importPayments', 'ייבוא תשלומים מנדרים…', 'btn') : '') + more + '</div></header>' +
-      saleTiles(v) +
+      saleTiles(v) + todoHtml(v) +
       (c.noPrepay ? '<div class="note small">' + chip(c.noPrepay + ' הזמנות מאושרות בלי תשלום רשום', 'warn') + ' כדאי להשוות לנדרים פלוס ולסמן «שולם» לפני פתיחת המשקלים.</div>' : '') +
       '<details class="card sale-facts"><summary>מועדים ופרטי המכירה</summary>' + facts('<dt>פתיחה</dt><dd>' + esc(s.openAtText) + '</dd><dt>סגירה</dt><dd>' + esc(s.closeAtText) + (s.closedAtText ? ' (נסגרה בפועל ' + esc(s.closedAtText) + ')' : '') + '</dd>' +
       '<dt>חלוקה</dt><dd>' + esc(s.distributionAtText || '—') + '</dd><dt>דמי הזמנה</dt><dd>' + money(s.orderFee) + '</dd>' +
@@ -2187,12 +2213,46 @@
       '<dt>הזמנות</dt><dd>' + c.confirmed + ' מאושרות · ' + c.drafts + ' טיוטות · ' + c.cancelled + ' בוטלו</dd><dt>דוח המכירה</dt><dd>עודכן ' + esc(s.reportBuiltAtText || '—') + '</dd>') + '</details>' +
       saleTabs(S.ctx.tab) + '<div id="sale-body"></div>';
     setMain(html);
+    bindTodo();
     SALE_TAB[S.ctx.tab]();
   }
   A.saleTab = function (el) {
     S.ctx.tab = el.getAttribute('data-t');
     Array.prototype.forEach.call(document.querySelectorAll('.gtabs button'), function (b) { b.classList.toggle('on', b === el); });
     SALE_TAB[S.ctx.tab]();
+  };
+  /** «מה נשאר לעשות»: רשימת השלבים מהשרת (Todo.gs). dash – בלוח הבקרה, בלי כפתורי פעולה. */
+  function todoHtml(v, dash) {
+    var list = v.todo || [];
+    if (!list.length) return '';
+    var id = v.sale.id, done = list.filter(function (t) { return t.state === 'done'; }).length;
+    var next = list.filter(function (t) { return t.state === 'open' || t.state === 'stale'; });
+    var closed = false; try { var mem = localStorage.getItem('todoClosed'); closed = !dash && (mem ? mem === '1' : window.innerWidth < 640); } catch (e) { /* ignore */ }
+    return '<details class="card todo" id="todo"' + (dash ? ' data-dash="1"' : '') + (closed ? '' : ' open') + '><summary><b>מה נשאר לעשות</b>' +
+      '<span class="muted small">' + (next.length ? 'עכשיו: ' + esc(next[0].title) + (next.length > 1 ? ' ועוד ' + (next.length - 1) : '') : 'אין כרגע מה לעשות') + '</span>' +
+      '<span class="todo-n">' + done + ' / ' + list.length + '</span></summary><em class="pbar"><i style="width:' + Math.round(done * 100 / list.length) + '%"></i></em><ol>' +
+      list.map(function (t) {
+        var p = t.tab ? { saleId: id, tab: t.tab } : null; if (p && t.filter) p.filter = t.filter;
+        var btn = dash ? '' : t.op && t.state === 'open' ? '<button type="button" class="btn small" data-a="saleAction" data-op="' + t.op + '">סימון</button>'
+          : t.manual && t.state !== 'wait' && (t.state !== 'done' || t.marked) ? '<button type="button" class="todo-m" data-a="todoMark" data-k="' + t.key + '" data-on="' + (t.state === 'done' ? '' : '1') + '">' + (t.state === 'done' ? 'ביטול הסימון' : 'כבר נעשה') + '</button>' : '';
+        return '<li class="' + t.state + '"><span class="ck" aria-hidden="true"></span><div>' +
+          (p ? '<a href="#" ' + navAttr('adminSale', p) + '>' + esc(t.title) + '</a>' : '<span>' + esc(t.title) + '</span>') +
+          '<span class="sr-only"> – ' + { done: 'בוצע', open: 'לטיפול', stale: 'השתנה מאז', wait: 'בהמשך' }[t.state] + '</span>' + (t.detail ? '<small>' + esc(t.detail) + '</small>' : '') + '</div>' + btn + '</li>';
+      }).join('') + '</ol></details>';
+  }
+  function bindTodo() {
+    var el = $('todo');
+    if (el && !el.getAttribute('data-dash')) el.ontoggle = function () { try { localStorage.setItem('todoClosed', el.open ? '0' : '1'); } catch (e) { /* ignore */ } };
+  }
+  function putTodo(v) {
+    var el = $('todo');
+    if (!el || !S.ctx.v || S.ctx.v.sale.id !== v.sale.id) return;
+    S.ctx.v.todo = v.todo; el.outerHTML = todoHtml(v); bindTodo();
+  }
+  /** אחרי הורדה או הדפסה: הרשימה מתעדכנת בלי לטעון את המסך מחדש. */
+  function refreshTodo(saleId) { if ($('todo')) call('admin.sales.get', { saleId: saleId }).then(putTodo).catch(function () {}); }
+  A.todoMark = function (el) {
+    busy(el, call('admin.sales.todoMark', { saleId: S.ctx.v.sale.id, key: el.getAttribute('data-k'), done: !!el.getAttribute('data-on') })).then(putTodo);
   };
   A.showMissing = function () { S.ctx.tab = 'orders'; S.ctx.orderFilter = 'MISSING_WEIGHTS'; renderAdminSale(); };
   var SALE_ACTION_TEXT = {
@@ -2592,11 +2652,11 @@
     a.download = r.filename;
     document.body.appendChild(a); a.click(); a.remove();
   }
-  A.factoryXlsx = function (el) { var o = S.ctx.prepOpts || {}; busy(el, call('admin.prep.factoryXlsx', { saleId: S.ctx.v.sale.id, pay: o.pay, weights: o.weights })).then(saveFile); };
+  A.factoryXlsx = function (el) { var o = S.ctx.prepOpts || {}; busy(el, call('admin.prep.factoryXlsx', { saleId: S.ctx.v.sale.id, pay: o.pay, weights: o.weights })).then(function (r) { saveFile(r); refreshTodo(S.ctx.v.sale.id); }); };
   A.downloadXlsx = function (el) { busy(el, call('admin.report.download', { saleId: S.ctx.v.sale.id })).then(saveFile); };
   A.exportAll = function (el) { busy(el, call('admin.backup.export')).then(saveFile); };
   A.resetData = function (el) {
-    openModal('<h2>איפוס נתונים</h2><p class="small muted">מומלץ להוריד קודם את כל הנתונים לאקסל. Cloudflare שומר גם גיבוי רציף ל-30 יום.</p>' +
+    openModal('<h2>איפוס נתונים</h2><p class="small muted">מומלץ להוריד קודם את כל הנתונים לאקסל. Cloudflare שומר גם גיבוי רציף ל-30 יום. הגיבויים השמורים במסך ההגדרות לא נמחקים באיפוס.</p>' +
       '<label class="radio" style="display:block;margin:8px 0"><input type="radio" name="rscope" value="sales" checked> <b>נתוני מכירות בלבד</b> – מכירות, הזמנות, תשלומים, משקלים, מיילים ויומנים. לקוחות, מוצרים, תחנות והגדרות נשמרים.</label>' +
       '<label class="radio" style="display:block;margin:8px 0"><input type="radio" name="rscope" value="all"> <b>הכול חוץ מההגדרות</b> – כולל לקוחות ומוצרים. כולם יצטרכו להירשם מחדש.</label>' +
       '<label style="display:block;margin-top:12px">לאישור יש להקליד: <b>מחק הכול</b><input id="rconfirm" autocomplete="off"></label>' +
@@ -3458,7 +3518,7 @@
     });
     var name = pid ? prods[0].productName : 'כל המוצרים';
     previewDoc(labelsDoc(items, (BOOT.businessName || 'מכירת עופות') + ' ' + d.sale.name + ' – מדבקות' + (pid ? ' – ' + name : ''), d.layout), function () {
-      call('admin.labels.logPrint', { saleId: d.sale.id, count: count, product: pid ? prods[0].productName : d.products.some(function (p) { return p.unit; }) ? 'כל הקרטונים' : 'הכול' }).catch(function () {});
+      call('admin.labels.logPrint', { saleId: d.sale.id, count: count, product: pid ? prods[0].productName : d.products.some(function (p) { return p.unit; }) ? 'כל הקרטונים' : 'הכול' }).then(function () { refreshTodo(d.sale.id); }).catch(function () {});
     });
   };
   var SLOT_NAMES = []; [1, 2, 3, 4, 5].forEach(function (r) { ['ימין', 'אמצע', 'שמאל'].forEach(function (c) { SLOT_NAMES.push('שורה ' + r + ' – ' + c); }); });
@@ -3909,7 +3969,7 @@
     var d = S.ctx.prep, kind = el.getAttribute('data-k'), sid = el.getAttribute('data-s') || '', pid = el.getAttribute('data-p') || '';
     var doc = prepDoc(d, kind, sid, S.ctx.prepOpts.address, pid);
     var st = sid ? (d.stations.filter(function (s) { return s.id === sid; })[0] || {}).name : '';
-    var log = function () { call('admin.prep.logPrint', { saleId: d.sale.id, kind: pid ? kind + '-unit' : kind, station: st || '' }).catch(function () {}); };
+    var log = function () { call('admin.prep.logPrint', { saleId: d.sale.id, kind: pid ? kind + '-unit' : kind, station: st || '', product: pid ? (d.totals.filter(function (t) { return t.productId === pid; })[0] || {}).productName : '' }).then(function () { refreshTodo(d.sale.id); }).catch(function () {}); };
     if (el.getAttribute('data-dl')) downloadPdf(el, doc, log); else previewDoc(doc, log);
   };
   SALE_TAB.payments = function () {

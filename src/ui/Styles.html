@@ -423,6 +423,20 @@
   /* פרטים כאריחים */
   .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px 24px; margin: 0; }
   .facts dt { font-size: 13px; color: var(--muted); margin-bottom: 2px; } .facts dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .todo summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; } .todo summary::-webkit-details-marker { display: none; }
+  .todo summary > b { font-size: 18px; color: var(--brand-900); white-space: nowrap; } .todo .todo-n { margin-inline-start: auto; font-weight: 700; color: var(--brand-800); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .todo summary::after { content: "▾"; color: var(--muted); } .todo[open] summary::after { transform: rotate(180deg); }
+  .todo ol { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 2px 28px; }
+  .todo li { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+  .todo li > div { flex: 1; min-width: 0; } .todo li a, .todo li div > span:first-child { font-weight: 600; } .todo li small { display: block; color: var(--muted); font-size: 13px; }
+  .todo .ck { flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--copper); display: grid; place-items: center; font-size: 13px; font-weight: 800; }
+  .todo .done .ck { background: var(--ok); border-color: var(--ok); color: #fff; } .todo .done .ck::before { content: "✓"; }
+  .todo .stale .ck { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); } .todo .stale .ck::before { content: "!"; } .todo .stale small { color: var(--warn); }
+  .todo .wait .ck { border-color: var(--line); border-style: dashed; } .todo .wait a, .todo .wait div > span:first-child, .todo .done a, .todo .done div > span:first-child { color: var(--muted); }
+  .todo-m { flex: none; background: none; border: 0; padding: 4px; font: inherit; font-size: 13px; color: var(--brand-600); text-decoration: underline; cursor: pointer; }
+  .reorder { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; } .reorder > div { flex: 1 1 260px; } .reorder h2 { margin: 0 0 6px; } .reorder p { margin: 0 0 4px; }
+  .bk { list-style: none; margin: 0; padding: 0; } .bk li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } .bk small { display: block; color: var(--muted); }
   .sale-facts summary { cursor: pointer; font-weight: 600; color: var(--brand-800); } .sale-facts[open] summary { margin-bottom: 16px; }
   .adm-main .card.sale-facts { padding: 14px 20px; }
 

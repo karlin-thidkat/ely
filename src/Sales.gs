@@ -412,7 +412,7 @@ var Sales = (function () {
     sum.reportUrl = s.reportFileId ? 'https://docs.google.com/spreadsheets/d/' + s.reportFileId + '/edit' : '';
     sum.reportBuiltAtText = Time.fmt(s.reportBuiltAt);
     sum.closedAtText = Time.fmt(s.closedAt);
-    return {
+    var out = {
       sale: sum,
       cartonTypes: cartonTypes(saleId),
       products: products(saleId),
@@ -435,6 +435,8 @@ var Sales = (function () {
       },
       canEditMaxWeight: beforeOpen(s)
     };
+    out.todo = Todo.list(s, out.counts);   // «מה נשאר לעשות»
+    return out;
   }
 
   function listAll() {

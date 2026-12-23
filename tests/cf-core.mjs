@@ -164,6 +164,39 @@ await test('backup export: every table as a sheet, without password hashes or to
   assert.ok(!text.includes('passwordHash') && !text.includes('mtok_'));
 });
 
+await test('saved backups: nightly after a sale event (once), manual, download, admin only', async () => {
+  const same = async (id) => { const b = await ok('admin.backup.get', { id }, adminTok); return Buffer.from(b.base64, 'base64'); };
+  await core.daily();
+  const n0 = (await ok('admin.backup.list', {}, adminTok)).length;
+  // סוגרים את האירוע לפני שעה – הלילה הבא יוצר גיבוי אחד בלבד
+  await core.run((app) => { app.Db.all('Sales').forEach((s) => { if (s.status !== 'DRAFT') app.Db.update('Sales', s.id, { distributionAt: Date.now() - 7 * 3600000 }); }); });
+  await core.daily(); await core.daily();
+  const l = await ok('admin.backup.list', {}, adminTok);
+  assert.strictEqual(l.length, n0 + 1, 'one backup per event');
+  assert.ok(l[0].reason.includes('אחרי החלוקה') && l[0].size > 1000);
+  const r = await ok('admin.backup.now', {}, adminTok);
+  assert.strictEqual(r.list.length, n0 + 2);
+  const bytes = await same(r.list[0].id);
+  assert.strictEqual(bytes.slice(0, 2).toString(), 'PK');
+  assert.strictEqual(bytes.length, r.list[0].size - ((3 - bytes.length % 3) % 3) , 'the parts were joined back in full');
+  assert.ok(bytes.toString('utf8').includes('<sheet name="Orders"') && !bytes.toString('utf8').includes('passwordHash'));
+  const cust = (await ok('auth.login', { email: 'c1@example.test', password: 'Passw0rd1' })).token;
+  assert.strictEqual((await api('admin.backup.get', { id: r.list[0].id }, cust)).error.code, 'FORBIDDEN');
+  assert.strictEqual((await api('admin.backup.get', { id: 999 }, adminTok)).error.code, 'NOT_FOUND');
+});
+
+await test('saved backups: large content is split and only the newest are kept', async () => {
+  await ok('admin.settings.save', { settings: { backupKeep: 2 } }, adminTok);
+  await core.run((app) => { for (let i = 0; i < 40; i++) app.Audit.log(null, 'BIG', 'Test', String(i), { x: 'א'.repeat(20000) }); });
+  await ok('admin.backup.now', {}, adminTok);
+  const l = (await ok('admin.backup.now', {}, adminTok)).list;
+  assert.strictEqual(l.length, 2);
+  const parts = db.sql.exec('SELECT COUNT(*) AS n, COUNT(DISTINCT backup_id) AS b FROM _backup_parts').toArray()[0];
+  assert.ok(Number(parts.n) > 2 && Number(parts.b) === 2);
+  const b = Buffer.from((await ok('admin.backup.get', { id: l[0].id }, adminTok)).base64, 'base64');
+  assert.ok(b.length > 1000000 && b.slice(-22, -18).toString('latin1') === 'PK\x05\x06', 'complete zip');
+});
+
 await test('reset: typed confirmation required; sales data cleared, customers and catalog kept', async () => {
   const bad = await api('admin.maintenance.reset', { scope: 'sales', confirm: 'כן' }, adminTok);
   assert.strictEqual(bad.error.code, 'VALIDATION');
@@ -172,6 +205,7 @@ await test('reset: typed confirmation required; sales data cleared, customers an
   const custBefore = count('Customers');
   await ok('admin.maintenance.reset', { scope: 'sales', confirm: 'מחק הכול' }, adminTok);
   assert.strictEqual(count('Orders'), 0);
+  assert.strictEqual((await ok('admin.backup.list', {}, adminTok)).length, 2, 'saved backups survive a reset');
   assert.strictEqual(count('Sales'), 0);
   assert.strictEqual(count('Customers'), custBefore);
   assert.ok(count('Products') > 0);

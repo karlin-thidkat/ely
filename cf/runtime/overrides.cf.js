@@ -143,8 +143,51 @@ var XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.she
 })();
 
 var Backup = (function () {
+  /**
+   * גיבוי שמור: עותק Excel של כל הנתונים, בטבלאות נפרדות (_backups) שאיפוס הנתונים לא נוגע בהן.
+   * נוצר לבד בתחזוקה הלילית אחרי אירוע במכירה: סגירת ההזמנות, החלוקה, ושבוע אחרי החלוקה. נשמרים backupKeep האחרונים.
+   */
+  var PART = 900000, DAY = 86400000;   // מגבלת שורה ב-SQLite של Cloudflare: 2MB
+  function q(sql) { var a = Array.prototype.slice.call(arguments); return __host.sql.exec.apply(__host.sql, a).toArray(); }
+  function tables() {
+    q('CREATE TABLE IF NOT EXISTS _backups (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, name TEXT, reason TEXT, keys TEXT, size INTEGER)');
+    q('CREATE TABLE IF NOT EXISTS _backup_parts (backup_id INTEGER, n INTEGER, data TEXT, PRIMARY KEY (backup_id, n))');
+  }
+  function save(reason, keys) {
+    tables();
+    var f = exportAll(), b = f.base64;
+    q('INSERT INTO _backups (ts, name, reason, keys, size) VALUES (?, ?, ?, ?, ?)', Time.now(), f.filename, reason, JSON.stringify(keys || []), Math.round(b.length * 3 / 4));
+    var id = Number(q('SELECT MAX(id) AS id FROM _backups')[0].id);
+    for (var i = 0, n = 0; i < b.length; i += PART, n++) q('INSERT INTO _backup_parts (backup_id, n, data) VALUES (?, ?, ?)', id, n, b.slice(i, i + PART));
+    var keep = Math.min(30, Math.max(1, Number(Settings.get('backupKeep')) || 30));
+    q('SELECT id FROM _backups ORDER BY id DESC').slice(keep).forEach(function (r) {
+      q('DELETE FROM _backup_parts WHERE backup_id = ?', r.id); q('DELETE FROM _backups WHERE id = ?', r.id);
+    });
+    return { id: String(id), name: f.filename };
+  }
+  /** התחזוקה הלילית: גיבוי אחד לכל האירועים שעוד לא גובו (רק מ-14 הימים האחרונים). */
   function run() {
-    return { id: 'cloudflare', name: 'גיבוי רציף של Cloudflare – ניתן לשחזר לכל נקודה ב-30 הימים האחרונים' };
+    tables();
+    var now = Time.now(), had = {}, keys = [], reasons = [];
+    q('SELECT keys FROM _backups').forEach(function (r) { JSON.parse(r.keys || '[]').forEach(function (k) { had[k] = true; }); });
+    Db.all('Sales').forEach(function (s) {
+      if (s.status === 'DRAFT') return;
+      [['closed', s.closedAt || s.closeAt, 'אחרי סגירת ההזמנות'], ['dist', s.distributionAt && s.distributionAt + 6 * 3600000, 'אחרי החלוקה'], ['week', s.distributionAt && s.distributionAt + 7 * DAY, 'שבוע אחרי החלוקה']].forEach(function (e) {
+        if (!e[1] || e[1] > now || e[1] < now - 14 * DAY || had[e[0] + ':' + s.id]) return;
+        keys.push(e[0] + ':' + s.id); reasons.push(s.name + ' – ' + e[2]);
+      });
+    });
+    return keys.length ? save(reasons.join(' · '), keys) : { id: '', name: '' };
+  }
+  function list() {
+    tables();
+    return q('SELECT id, ts, name, reason, size FROM _backups ORDER BY id DESC').map(function (r) { return { id: Number(r.id), tsText: Time.fmt(Number(r.ts)), name: r.name, reason: r.reason, size: Number(r.size) }; });
+  }
+  function get(id) {
+    tables();
+    var r = q('SELECT id, name FROM _backups WHERE id = ?', Number(id) || 0)[0];
+    Util.assert(r, 'NOT_FOUND', 'הגיבוי לא נמצא');
+    return { filename: r.name, mime: XLSX_MIME, base64: q('SELECT data FROM _backup_parts WHERE backup_id = ? ORDER BY n', r.id).map(function (x) { return x.data; }).join('') };
   }
   /** כל הנתונים כקובץ Excel – גיליון לכל טבלה (ללא סיסמאות, אסימוני כרטיס וקודי שחזור). */
   function exportAll() {
@@ -165,7 +208,7 @@ var Backup = (function () {
     });
     return { filename: 'גיבוי-נתונים-' + Time.format(Time.now(), 'yyyy-MM-dd_HHmm') + '.xlsx', mime: XLSX_MIME, base64: Xlsx.toBase64(Xlsx.build(sheets)) };
   }
-  return { run: run, exportAll: exportAll };
+  return { run: run, exportAll: exportAll, save: save, list: list, get: get };
 })();
 
 // ---------------- איפוס נתונים (מנהל בלבד, עם הקלדת אישור) ----------------
@@ -199,6 +242,13 @@ function resetAllData() { return resetData_(RESET_KEEP_ALL_); }
     return r;
   };
   R['admin.backup.export'] = { role: 'admin', lock: false, fn: function () { return Backup.exportAll(); } };
+  R['admin.backup.list'] = { role: 'admin', lock: false, fn: function () { return Backup.list(); } };
+  R['admin.backup.get'] = { role: 'admin', lock: false, fn: function (ctx, p) { return Backup.get(p.id); } };
+  R['admin.backup.now'] = { role: 'admin', lock: true, fn: function (ctx) {
+    var r = Backup.save('ידני', []);
+    Audit.log(ctx.actor, 'BACKUP_CREATED', 'Backup', r.id, { name: r.name });
+    return { created: r, list: Backup.list() };
+  } };
   R['admin.maintenance.reset'] = {
     role: 'admin', lock: true, fn: function (ctx, p) {
       Util.assert(p.confirm === 'מחק הכול', 'VALIDATION', 'יש להקליד "מחק הכול" לאישור');

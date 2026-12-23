@@ -184,7 +184,7 @@ var Prep = (function () {
   /** רישום הפקת דוח ביומן (מי הפיק ומתי). */
   function logPrint(actor, saleId, p) {
     var sale = Sales.getOrThrow(saleId);
-    Audit.log(actor, 'PREP_REPORT_PRINTED', 'Sale', sale.id, { kind: Util.str(p.kind, 20), station: Util.str(p.station, 80), saleId: sale.id }, null, sale.id);
+    Audit.log(actor, 'PREP_REPORT_PRINTED', 'Sale', sale.id, { kind: Util.str(p.kind, 20), station: Util.str(p.station, 80), product: Util.str(p.product, 80), saleId: sale.id }, null, sale.id);
     return { ok: true };
   }
 

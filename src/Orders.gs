@@ -714,6 +714,26 @@ var Orders = (function () {
     };
   }
 
+  /**
+   * «כמו בפעם הקודמת»: ההזמנה המאושרת האחרונה של הלקוח במכירה אחרת, מתורגמת למוצרים של המכירה הזו.
+   * missing – מוצרים שלא קיימים או לא פעילים עכשיו. רק הצעה: הסל נשמר והזמנה מאושרת רק בפעולה של הלקוח.
+   */
+  function lastOrder(user, sale) {
+    var prev = Db.where('Orders', function (o) { return o.customerId === user.id && o.saleId !== sale.id && o.status === 'CONFIRMED' && (o.items || []).length > 0; })
+      .sort(function (a, b) { return (b.confirmedAt || b.createdAt || 0) - (a.confirmedAt || a.createdAt || 0); })[0];
+    if (!prev) return null;
+    var now = {}, max = Number(Settings.get('maxCartonsPerProduct')) || 30, items = [], missing = [];
+    Sales.products(sale.id).forEach(function (p) { if (p.active && p.productId && !now[p.productId]) now[p.productId] = p; });
+    prev.items.forEach(function (i) {
+      var old = Db.get('SaleProducts', i.saleProductId) || {}, p = now[old.productId];
+      if (!p) { if (old.name) missing.push(old.name); return; }
+      var same = items.filter(function (x) { return x.saleProductId === p.id; })[0];
+      if (same) same.qty = Math.min(max, same.qty + i.qty);
+      else items.push({ saleProductId: p.id, name: p.name, unit: Catalog.isUnit(p), qty: Math.min(max, i.qty) });
+    });
+    return items.length ? { saleName: (Sales.get(prev.saleId) || {}).name || '', items: items, missing: missing } : null;
+  }
+
   function customerSale(user, p) {
     var sale = Sales.getOrThrow(p.saleId);
     var ph = Sales.phase(sale);
@@ -739,6 +759,7 @@ var Orders = (function () {
       fixedStationId: (function () { var ss = saleStationFor(sale.id, user); return ss ? ss.id : ''; })(),
       myStationName: (function () { var st = Auth.stationOf(user); return st ? st.name : ''; })(),
       order: order ? view(order, sale, cat) : null,
+      lastOrder: ph === 'open' && !(order && order.status === 'CONFIRMED') ? lastOrder(user, sale) : null,
       maxCartonsPerProduct: Number(Settings.get('maxCartonsPerProduct')) || 30,
       confirmPause: Settings.confirmPause(),
       creditBalance: Payments.creditBalance(user.id),
