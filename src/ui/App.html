@@ -28,41 +28,128 @@
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function chip(text, kind) { return '<span class="chip ' + (kind || '') + '">' + esc(text) + '</span>'; }
   /**
-   * חיפוש ברשימות: לכל טבלת רשימה (class="lst") נוספת תיבת חיפוש שמסננת את השורות באותו מסך.
-   * כל מילה בחיפוש צריכה להופיע בשורה (שם, טלפון – גם בלי מקפים, מספר הזמנה וכו').
+   * טבלאות הרשימה (class="lst"): סרגל חיפוש, מיון בלחיצה על כותרת, סינון לפי עמודה, שורת סיכום וכותרת דביקה.
+   * חיפוש: כל מילה צריכה להופיע בשורה (שם, טלפון – גם בלי מקפים, מספר הזמנה וכו').
+   * על th: data-f="שם" – סינון לפי ערכי העמודה · data-sum="₪" / "" – סיכום השורות המוצגות.
+   * על td: data-s – ערך למיון ולסיכום · data-fv – ערך לסינון. ברירת המחדל לשניהם: הטקסט שבתא.
    */
+  function each(list, fn) { Array.prototype.forEach.call(list, fn); }
   function lqKey(wrap) { var th = wrap.querySelector('thead'); return S.navId + '|' + (th ? th.textContent : ''); }
-  function lqApply(inp, wrap) {
-    var words = inp.value.toLowerCase().split(/\s+/).map(function (w) { return w.replace(/-/g, ''); }).filter(Boolean);
-    var rows = wrap.querySelectorAll('tbody tr'), shown = 0;
-    Array.prototype.forEach.call(rows, function (tr) {
+  function cellText(td) { return td ? (td.textContent || '').replace(/\s+/g, ' ').trim() : ''; }
+  function cellNum(td) {
+    var v = td && td.hasAttribute('data-s') ? td.getAttribute('data-s') : cellText(td);
+    var d = /^\D*(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\D+(\d{1,2}):(\d{2}))?/.exec(v);
+    if (d) return Date.UTC(d[3], d[2] - 1, d[1], d[4] || 0, d[5] || 0);
+    v = v.replace(/₪|ק"ג|[\u200e\u200f,\s]/g, '').replace('−', '-');
+    return /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : null;
+  }
+  function facetVal(td) { return td ? (td.hasAttribute('data-fv') ? td.getAttribute('data-fv') : cellText(td)) || 'לא רשום' : ''; }
+  function lqApply(bar, wrap, st) {
+    var words = (st.q || '').toLowerCase().split(/\s+/).map(function (w) { return w.replace(/-/g, ''); }).filter(Boolean);
+    var cols = Object.keys(st.f).filter(function (i) { return st.f[i]; }), on = !!(words.length || cols.length);
+    var rows = wrap.querySelectorAll('tbody tr:not(.wide)'), shown = [];
+    each(rows, function (tr) {
       var t = tr.textContent.toLowerCase().replace(/[-\s]/g, '');
-      var hit = words.every(function (w) { return t.indexOf(w) >= 0; });
-      tr.style.display = hit ? '' : 'none'; if (hit) shown++;
+      var hit = words.every(function (w) { return t.indexOf(w) >= 0; }) && cols.every(function (i) { return facetVal(tr.children[i]) === st.f[i]; });
+      tr.style.display = hit ? '' : 'none'; if (hit) shown.push(tr);
     });
-    var n = inp.parentNode.querySelector('.lq-n'); if (n) n.textContent = words.length ? (shown ? shown + ' מתוך ' + rows.length : 'לא נמצא') : '';
+    each(wrap.querySelectorAll('tbody tr.wide'), function (tr) { tr.style.display = on ? 'none' : ''; });
+    wrap.classList.toggle('none', on && !shown.length);
+    bar.querySelector('.lq-n').textContent = on ? shown.length + ' מתוך ' + rows.length : rows.length === 1 ? 'שורה אחת' : rows.length + ' שורות';
+    bar.querySelector('.lq-x').hidden = !on;
+    var ths = wrap.querySelectorAll('thead th'), foot = wrap.querySelector('tfoot');
+    if (foot) foot.innerHTML = '<tr>' + Array.prototype.map.call(ths, function (th, i) {
+      if (!th.hasAttribute('data-sum')) return '<td>' + (i ? '' : 'סה"כ') + '</td>';
+      var v = Math.round(shown.reduce(function (a, tr) { return a + (cellNum(tr.children[i]) || 0); }, 0) * 100) / 100;
+      return '<td data-label="' + esc(cellText(th)) + '">' + (th.getAttribute('data-sum') ? money(v) : v.toLocaleString('he-IL')) + '</td>';
+    }).join('') + '</tr>';
+  }
+  function lqSort(wrap, st) {
+    var body = wrap.querySelector('tbody'), i = st.s[0], dir = st.s[1];
+    if (i == null) return;
+    var rows = Array.prototype.slice.call(body.querySelectorAll('tr:not(.wide)')).map(function (tr) { return { tr: tr, n: cellNum(tr.children[i]), t: tr.children[i].getAttribute('data-s') || cellText(tr.children[i]) }; });
+    var full = rows.filter(function (x) { return x.t && x.t !== '—' && x.t !== '–'; });
+    var numeric = full.length && full.filter(function (x) { return x.n !== null; }).length >= full.length * 0.8;
+    var blank = function (x) { return numeric ? x.n === null : full.indexOf(x) < 0; };
+    rows.forEach(function (x) { x.b = blank(x) ? 1 : 0; });
+    // תאים ריקים תמיד בסוף
+    rows.sort(function (a, b) { return a.b - b.b || (a.b ? 0 : dir * (numeric ? a.n - b.n : a.t.localeCompare(b.t, 'he', { numeric: true }))); });
+    var wide = body.querySelector('tr.wide');
+    rows.forEach(function (x) { body.insertBefore(x.tr, wide); });
+    each(wrap.querySelectorAll('thead th'), function (th, k) { if (k === i) th.setAttribute('aria-sort', dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort'); });
+  }
+  /** טבלה שנכנסת לרוחב המסך לא צריכה גלילה פנימית, ואז הכותרת שלה נשארת מתחת לסרגל העליון. */
+  function lqFit() {
+    var bar = document.querySelector('.topbar');
+    document.documentElement.style.setProperty('--top', (bar ? bar.offsetHeight : 0) + 'px');
+    each(document.querySelectorAll('.adm-main .table-wrap.lst'), function (wrap) {
+      wrap.classList.remove('fits');
+      wrap.classList.toggle('fits', wrap.scrollWidth <= wrap.clientWidth + 1);
+    });
   }
   function lqInject() {
-    Array.prototype.forEach.call(document.querySelectorAll('.table-wrap.lst'), function (wrap) {
+    var added = false;
+    each(document.querySelectorAll('.table-wrap.lst'), function (wrap) {
       var prev = wrap.previousElementSibling;
       if (prev && prev.classList.contains('lq-bar')) return;
-      var ths = wrap.querySelectorAll('thead th');
-      Array.prototype.forEach.call(wrap.querySelectorAll('tbody tr'), function (tr) {
-        if (tr.children.length === ths.length) Array.prototype.forEach.call(tr.children, function (td, i) { td.setAttribute('data-label', ths[i].textContent.trim()); });
-        else tr.classList.add('wide');
+      added = true;
+      var k = lqKey(wrap), ths = wrap.querySelectorAll('thead th'), rows = wrap.querySelectorAll('tbody tr');
+      S.lq = S.lq || {};
+      var st = S.lq[k] = S.lq[k] || { q: '', f: {}, s: [null, 1] };
+      each(rows, function (tr) {
+        if (tr.children.length !== ths.length) return tr.classList.add('wide');
+        each(tr.children, function (td, i) { td.setAttribute('data-label', cellText(ths[i])); });
+        if (tr.querySelector('td a[data-a=nav]')) tr.classList.add('go');
       });
+      var facets = '', sums = false, sorts = '';
+      each(ths, function (th, i) {
+        var name = cellText(th);
+        if (th.hasAttribute('data-sum')) sums = true;
+        if (name && rows.length > 1) {
+          th.setAttribute('data-sort', i); th.tabIndex = 0;
+          sorts += '<option value="' + i + '"' + (st.s[0] === i ? ' selected' : '') + '>מיון: ' + esc(name) + '</option>';
+        }
+        if (!th.hasAttribute('data-f')) return;
+        var n = {}, order = [];
+        each(rows, function (tr) { if (tr.classList.contains('wide')) return; var v = facetVal(tr.children[i]); if (!n[v]) { n[v] = 0; order.push(v); } n[v]++; });
+        if (st.f[i] && !n[st.f[i]]) st.f[i] = '';
+        if (order.length < 2) return;
+        order.sort(function (a, b) { return a.localeCompare(b, 'he', { numeric: true }); });
+        facets += '<select class="lq-f" data-i="' + i + '" aria-label="סינון לפי ' + esc(th.getAttribute('data-f') || name) + '"><option value="">' + esc(th.getAttribute('data-f') || name) + ': הכל</option>' +
+          order.map(function (v) { return '<option value="' + esc(v) + '"' + (st.f[i] === v ? ' selected' : '') + '>' + esc(v) + ' (' + n[v] + ')</option>'; }).join('') + '</select>';
+      });
+      if (sums && rows.length > 1 && !wrap.querySelector('tfoot')) wrap.querySelector('table').appendChild(document.createElement('tfoot'));
       var bar = document.createElement('div');
       bar.className = 'row lq-bar';
-      bar.innerHTML = '<input type="search" class="list-q" placeholder="חיפוש ברשימה (שם, טלפון, מספר…)" aria-label="חיפוש ברשימה"><span class="small muted lq-n"></span>' +
-        (S.user && S.user.role === 'admin' ? '<button type="button" class="btn small right lq-pdf" title="השורות שמוצגות כעת (אחרי החיפוש והסינון)">PDF</button>' : '');
+      bar.innerHTML = '<input type="search" class="list-q" placeholder="חיפוש…" title="שם, טלפון, מספר הזמנה…" aria-label="חיפוש ברשימה">' + facets +
+        '<select class="lq-sort" aria-label="מיון"><option value="">מיון: רגיל</option>' + sorts + '</select>' +
+        '<button type="button" class="btn small lq-x" hidden>ניקוי</button><span class="small muted lq-n right"></span>' +
+        (S.user && S.user.role === 'admin' ? '<button type="button" class="btn small lq-pdf" title="השורות שמוצגות כעת (אחרי החיפוש והסינון)">PDF</button>' : '');
       wrap.parentNode.insertBefore(bar, wrap);
-      var pdfBtn = bar.querySelector('.lq-pdf');
+      var pdfBtn = bar.querySelector('.lq-pdf'), inp = bar.querySelector('input'), sel = bar.querySelector('.lq-sort');
       if (pdfBtn) pdfBtn.onclick = function () { previewDoc(tableDoc(wrap)); };
-      var inp = bar.querySelector('input'), k = lqKey(wrap);
-      S.lq = S.lq || {};
-      inp.oninput = function () { S.lq[k] = inp.value; lqApply(inp, wrap); };
-      if (S.lq[k]) { inp.value = S.lq[k]; lqApply(inp, wrap); }
+      inp.value = st.q;
+      inp.oninput = function () { st.q = inp.value; lqApply(bar, wrap, st); };
+      each(bar.querySelectorAll('.lq-f'), function (f) { f.onchange = function () { st.f[f.getAttribute('data-i')] = f.value; lqApply(bar, wrap, st); }; });
+      bar.querySelector('.lq-x').onclick = function () { st.q = inp.value = ''; st.f = {}; each(bar.querySelectorAll('.lq-f'), function (f) { f.value = ''; }); lqApply(bar, wrap, st); };
+      sel.onchange = function () { if (sel.value === '') return; st.s = [Number(sel.value), 1]; lqSort(wrap, st); };
+      var sortBy = function (e) {
+        var th = e.target.closest('th[data-sort]');
+        if (!th || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        var i = Number(th.getAttribute('data-sort'));
+        st.s = [i, st.s[0] === i ? -st.s[1] : 1]; sel.value = String(i);
+        lqSort(wrap, st);
+      };
+      wrap.querySelector('thead').onclick = sortBy; wrap.querySelector('thead').onkeydown = sortBy;
+      lqSort(wrap, st); lqApply(bar, wrap, st);
     });
+    if (added) lqFit();
+  }
+  /** עיגול עם ראשי התיבות של הלקוח (קישוט בלבד – לא נכנס לחיפוש, למיון ול-PDF). */
+  function avatar(name) {
+    var w = String(name || '').replace(/[^\u0590-\u05ffA-Za-z ]/g, ' ').trim().split(/\s+/);
+    return '<span class="av" aria-hidden="true" data-i="' + esc((w[0] || '').charAt(0) + (w.length > 1 ? w[w.length - 1].charAt(0) : '')) + '"></span>';
   }
   function getTokenRaw() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
   function getToken() { try { return localStorage.getItem(TOKEN_KEY) || S.mem || ''; } catch (e) { return S.mem || ''; } }
@@ -458,6 +545,13 @@
   $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closeModal(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('modal').classList.contains('hidden')) closeModal(); });
   new MutationObserver(lqInject).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('resize', lqFit);
+  // לחיצה בכל מקום בשורה פותחת את ההזמנה / המכירה
+  document.addEventListener('click', function (e) {
+    var tr = e.target.closest && e.target.closest('.lst tr.go');
+    if (!tr || e.defaultPrevented || e.target.closest('a,button,input,select,label,details,.menu') || String(window.getSelection())) return;
+    tr.querySelector('td a[data-a=nav]').click();
+  });
 
   A.nav = function (el) { go(el.getAttribute('data-v'), JSON.parse(el.getAttribute('data-p') || '{}')); };
   A.logout = function () { call('auth.logout').catch(function () {}).then(function () { setToken(''); S.user = null; go('login'); }); };
@@ -1385,15 +1479,15 @@
       return (toCheck ? '<p class="note small"><b>' + toCheck + ' לקוחות מסומנים «לבדיקת שם»</b> – שם המשפחה שלהם בן כמה מילים, ולרוב זה שם ישן שפוצל אוטומטית (למשל «שמואל מאיר שיין» נשמר כשם פרטי «שמואל» ושם משפחה «מאיר שיין»). לחצו «עריכת שם», תקנו או אשרו כמו שהוא – והסימון יורד.</p>' : '') +
         (payByLink() ? '<div class="row" style="margin-bottom:12px"><button class="btn" data-a="creditCheck">בדיקת זיכויים חשודים…</button>' +
         '<span class="small muted">מוצא אוטומטית הזמנות ששולם בהן יותר מפעם אחת, ומסביר למה נוצר הזיכוי</span></div>' : '') +
-        '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>דוא"ל</th><th>כתובת ותחנה</th><th>זיכוי</th><th>נרשם</th><th></th></tr></thead><tbody>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>דוא"ל</th><th>כתובת</th><th data-f="תחנה">תחנה</th><th>זיכוי</th><th>נרשם</th><th></th></tr></thead><tbody>' +
         list.map(function (c) {
           var isAdm = c.role === 'admin', b = function (a, text, attrs) { return '<button type="button" data-a="' + a + '" ' + attrs + '>' + text + '</button>'; }, id = 'data-id="' + esc(c.id) + '"', cid = 'data-cid="' + esc(c.id) + '"';
           var chips = [isAdm ? chip('מנהל', 'warn') : '', c.profileComplete || isAdm ? '' : chip('פרטים חסרים', 'warn'), c.nameCheck ? chip('לבדיקת שם', 'warn') : '', prepay() && c.noPrepay && !isAdm ? chip('בלי תשלום מראש', 'ok') : ''].filter(Boolean).join(' ');
-          return '<tr><td><b>' + esc(c.displayName || c.name) + '</b>' + (c.wifeName ? '<div class="small muted">' + esc(c.wifeName) + '</div>' : '') + (chips ? '<div class="chips">' + chips + '</div>' : '') + '</td>' +
+          return '<tr><td data-s="' + esc(c.displayName || c.name) + '"><div class="who">' + avatar(c.displayName || c.name) + '<div><b>' + esc(c.displayName || c.name) + '</b>' + (c.wifeName ? ' <div class="small muted">' + esc(c.wifeName) + '</div>' : '') + (chips ? ' <div class="chips">' + chips + '</div>' : '') + '</div></div></td>' +
             '<td class="ltr">' + esc(c.phone || '') + (c.phone2 ? '<br>' + esc(c.phone2) : '') + '</td><td class="small"><span class="ltr">' + esc(c.email) + '</span><div class="muted">' + [c.hasPassword ? 'סיסמה' : '', c.hasGoogle ? 'Google' : ''].filter(Boolean).join(' · ') + '</div></td>' +
             '<td class="small">' + (c.city || c.street ? esc([c.street, c.city].filter(Boolean).join(', ')) : (isAdm ? '' : chip('כתובת חסרה', 'warn'))) +
-            (c.stationName ? '<div class="muted">' + esc(c.stationName) + '</div>' : (isAdm ? '' : '<div>' + chip('תחנה לא נבחרה', 'warn') + '</div>')) + '</td>' +
-            '<td>' + (c.creditBalance < 0 ? chip('חוב ' + money(-c.creditBalance), 'warn') : c.creditBalance ? '<b>' + money(c.creditBalance) + '</b>' : '<span class="muted">—</span>') + '</td>' +
+            '</td><td class="small">' + (c.stationName ? esc(c.stationName) : (isAdm ? '' : chip('לא נבחרה', 'warn'))) + '</td>' +
+            '<td data-s="' + (c.creditBalance || 0) + '">' + (c.creditBalance < 0 ? chip('חוב ' + money(-c.creditBalance), 'warn') : c.creditBalance ? '<b>' + money(c.creditBalance) + '</b>' : '<span class="muted">—</span>') + '</td>' +
             '<td class="small">' + esc(c.createdAtText) + '</td><td>' + menu('פעולות', [
               isAdm ? '' : b('editName', 'עריכת שם', id), b('editCredit', 'עדכון זיכוי', id),
               isAdm || c.status === 'BLOCKED' ? '' : b('sendReset', 'שליחת קוד שחזור סיסמה', id),
@@ -1474,23 +1568,23 @@
     if (!d.rows.length && !d.balances.length) return html + '<p class="muted">אין חובות פתוחים 🎉</p>';
     html += '<div class="row" style="gap:8px;flex-wrap:wrap"><label style="margin:0">מכירה:</label><select data-ch="debtSale" style="max-width:260px"><option value="">כל המכירות</option>' +
       d.sales.map(function (s) { return '<option value="' + esc(s.id) + '"' + (S.ctx.debtSale === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
-      '<button class="btn primary" data-a="debtRemind">שליחת תזכורת לנבחרים…</button><button class="btn" data-a="debtCsv">הורדה לאקסל</button>' +
+      '<label class="row only-sm" style="margin:0"><input type="checkbox" data-ch="debtAll"> בחירת כל המוצגות</label><button class="btn primary" data-a="debtRemind">שליחת תזכורת לנבחרים…</button><button class="btn" data-a="debtCsv">הורדה לאקסל</button>' +
       (S.ctx.debtSale ? '<span class="small">במכירה זו: ' + rows.length + ' הזמנות · ' + money(sum) + '</span>' : '') + '</div>';
-    html += rows.length ? '<div class="card table-wrap lst"><table><thead><tr><th><input type="checkbox" data-ch="debtAll" aria-label="בחירת הכל"></th><th>לקוח</th><th>טלפון</th><th>מכירה</th><th>הזמנה</th><th>שלב</th><th>ימים</th><th>לתשלום</th><th>תזכורת אחרונה</th><th>קישור</th></tr></thead><tbody>' +
+    html += rows.length ? '<div class="card table-wrap lst"><table><thead><tr><th><input type="checkbox" data-ch="debtAll" aria-label="בחירת הכל"></th><th>לקוח</th><th>טלפון</th><th>מכירה</th><th>הזמנה</th><th data-f="שלב">שלב</th><th>ימים</th><th data-sum="₪">לתשלום</th><th>תזכורת אחרונה</th><th>קישור</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr><td>' + (r.canRemind ? '<input type="checkbox" class="dsel" value="' + esc(r.orderId) + '" aria-label="בחירה">' : '') + '</td>' +
-          '<td><a href="#" ' + navAttr('adminOrder', { orderId: r.orderId }) + '>' + esc(r.customerName) + '</a></td><td class="ltr">' + esc(r.phone) + '</td>' +
+          '<td><span class="who">' + avatar(r.customerName) + '<a href="#" ' + navAttr('adminOrder', { orderId: r.orderId }) + '>' + esc(r.customerName) + '</a></span></td><td class="ltr">' + esc(r.phone) + '</td>' +
           '<td>' + esc(r.saleName) + '</td><td class="ltr">' + esc(r.orderRef) + '</td>' +
           '<td>' + chip(r.stageLabel, r.stage === 'CHECK' ? 'warn' : (r.stage === 'AFTER' ? 'bad' : '')) + '</td>' +
           '<td>' + (r.days == null ? '' : r.days) + '</td><td><b>' + money(r.due) + '</b></td>' +
           '<td class="small">' + (r.remindedAtText ? esc(r.remindedAtText) : '<span class="muted">—</span>') + '</td>' +
           '<td class="ltr">' + (r.payUrl ? '<a href="' + esc(r.payUrl) + '" target="_blank" rel="noopener">קישור</a> · ' +
             waBtn(r.phone, payWaText(r.customerName, r.due, r.orderRef, r.saleName, r.payUrl), 'וואטסאפ', 'wa') : '') + '</td></tr>';
-      }).join('') + '<tr class="tot"><td></td><td colspan="6"><b>סה"כ' + (S.ctx.debtSale ? ' במכירה זו' : '') + ' (' + rows.length + ' הזמנות)</b></td><td><b>' + money(sum) + '</b></td><td colspan="2"></td></tr>' +
+      }).join('') +
       '</tbody></table></div>' : '<p class="muted">אין הזמנות עם יתרה במכירה זו.</p>';
     if (d.balances.length) {
       html += '<h2>חוב בחשבון (לא משויך להזמנה)</h2><p class="small muted">למשל אחרי ביטול הזמנה שהחוב נוסף אליה. החוב יתווסף אוטומטית לתשלום בהזמנה הבאה של הלקוח.</p>' +
-        '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>דוא"ל</th><th>חוב</th></tr></thead><tbody>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>דוא"ל</th><th data-sum="₪">חוב</th></tr></thead><tbody>' +
         d.balances.map(function (b) { return '<tr><td>' + esc(b.customerName) + '</td><td class="ltr">' + esc(b.phone) + '</td><td class="ltr">' + esc(b.email) + '</td><td><b>' + money(b.amount) + '</b></td></tr>'; }).join('') +
         '</tbody></table></div>';
     }
@@ -1642,7 +1736,7 @@
       return '<div class="note small">עסקת קופה היא מכירה נפרדת מההזמנות (סחורה שנותרה וכד׳). התשלום מתבצע בדף המאובטח של נדרים פלוס, בקישור עם סכום נעול. ' +
         'העסקה מסומנת «שולמה» רק אחרי אישור מנדרים: עדכון אוטומטי, או רישום מספר האישור מנדרים. פרטי אשראי לא נשמרים במערכת.</div>' +
         '<p><button class="btn primary" ' + navAttr('posnew', saleId ? { saleId: saleId } : {}) + '>עסקה חדשה</button></p>' +
-        (list.length ? '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th>עסקה</th><th>לקוח</th><th>טלפון</th><th>מכירה</th><th>סכום</th><th>סטטוס</th><th>בוצע ע"י</th></tr></thead><tbody>' +
+        (list.length ? '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th>עסקה</th><th>לקוח</th><th>טלפון</th><th data-f="מכירה">מכירה</th><th>סכום</th><th data-f="סטטוס">סטטוס</th><th>בוצע ע"י</th></tr></thead><tbody>' +
           list.map(function (x) {
             return '<tr><td class="small">' + esc(x.createdAtText) + '</td><td><a href="#" ' + navAttr('postx', { id: x.id }) + ' class="ltr">' + esc(x.ref) + '</a></td><td>' + esc(x.customerName || '—') + '</td><td class="ltr">' + esc(x.customerPhone || '') + '</td>' +
               '<td class="small">' + esc(x.saleName) + '</td><td>' + money(x.total) + '</td><td>' + chip(x.statusLabel, posChipCls(x.status)) + (x.extraPayments.length ? ' ' + chip('תשלום נוסף', 'bad') : '') + '</td><td class="small">' + esc(x.createdByName) + '</td></tr>';
@@ -2004,12 +2098,12 @@
       var types = order.length ? '<div class="card"><h3 style="margin-top:0">24 השעות האחרונות, לפי סוג הודעה</h3><div class="table-wrap"><table><thead><tr><th>סוג</th><th>נשלחו</th><th>ממתינות</th><th>נכשלו</th></tr></thead><tbody>' +
         order.map(function (k) { var b = by[k]; return '<tr><td class="small">' + esc(k) + '</td><td><b>' + b.SENT + '</b></td><td>' + (b.PENDING || '—') + '</td><td>' + (b.FAILED ? '<b class="bad">' + b.FAILED + '</b>' : '—') + '</td></tr>'; }).join('') + '</tbody></table></div></div>' : '';
       return summary + test + types + '<p class="small muted">500 ההודעות האחרונות. בתיבת החיפוש אפשר לחפש לפי שם, מייל, סוג או «Gmail 4». בחלון השבת (שישי בצהריים עד שבת 22:00) הודעות ממתינות ויוצאות במוצאי שבת.</p>' +
-        '<div class="card table-wrap lst"><table><thead><tr><th>נוצרה</th><th>סוג</th><th>למי</th><th>נושא</th><th>סטטוס</th><th>נשלחה</th><th>מאיזה חשבון</th></tr></thead><tbody>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>נוצרה</th><th data-f="סוג">סוג</th><th>למי</th><th>נושא</th><th data-f="סטטוס">סטטוס</th><th>נשלחה</th><th data-f="חשבון">מאיזה חשבון</th></tr></thead><tbody>' +
         rows.map(function (r) {
           var kind = r.status === 'SENT' ? 'ok' : (r.status === 'FAILED' ? 'bad' : 'warn');
           return '<tr><td class="small">' + esc(r.createdAtText) + '</td><td class="small">' + esc(r.typeLabel) + '</td>' +
             '<td class="small">' + (r.customerName ? '<b>' + esc(r.customerName) + '</b><br>' : '') + '<span class="ltr">' + esc(r.to) + '</span></td><td class="small">' + esc(r.subject) + '</td>' +
-            '<td>' + chip(r.statusLabel, kind) + (r.lastError ? '<div class="small" style="color:var(--bad)">' + esc(r.lastError) + '</div>' : '') +
+            '<td data-fv="' + esc(r.statusLabel) + '">' + chip(r.statusLabel, kind) + (r.lastError ? '<div class="small" style="color:var(--bad)">' + esc(r.lastError) + '</div>' : '') +
             (r.status === 'PENDING' ? '<div class="small muted">יעד: ' + esc(r.dueAtText) + '</div>' : '') + '</td>' +
             '<td class="small">' + esc(r.sentAtText) + '</td><td class="small">' + (r.via ? 'Gmail ' + r.via : '—') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
@@ -2039,7 +2133,7 @@
   };
   function auditTable(rows) {
     if (!rows.length) return '<p class="muted">אין רשומות</p>';
-    return '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th>פעולה</th><th>ישות</th><th>מבצע</th><th>פרטים</th></tr></thead><tbody>' +
+    return '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th><th data-f="פעולה">פעולה</th><th>ישות</th><th>מבצע</th><th>פרטים</th></tr></thead><tbody>' +
       rows.map(function (r) {
         return '<tr><td class="small">' + esc(r.tsText) + '</td><td>' + esc(r.action) + '</td><td class="small">' + esc(r.entity) + ' <span class="muted ltr">' + esc(r.entityId) + '</span></td>' +
           '<td class="small">' + esc(r.actorRole) + ' <span class="muted ltr">' + esc(r.actorId) + '</span></td><td class="small ltr" style="max-width:360px;word-break:break-all;white-space:normal">' + esc(JSON.stringify(r.details || '')) + '</td></tr>';
@@ -2274,6 +2368,7 @@
       if (!rows.length) { rows = null; return toast('לא נמצאו שורות – יש להדביק את הטבלה כולל הכותרות', true); }
       busy(btn, call('admin.payments.import', { rows: rows, dryRun: dry, force: dry ? [] : forced() })).then(function (r) {
         $('imp-out').innerHTML = importReport(r);
+        $('imp-out').scrollIntoView({ block: 'start' });
         if (dry) {
           var label = function () {
             var n = r.recorded + forced().length;
@@ -3082,25 +3177,39 @@
       S.ctx.orderFilter = '';
     }).catch(fail);
   };
+  /** תשלום ומשקלים נספרים רק בהזמנות מאושרות – כמו באריחים שבראש המכירה. */
+  function orderMatch(o, f) {
+    if (!f || o.status === f) return true;
+    return o.status === 'CONFIRMED' && (f === 'MISSING_WEIGHTS' ? o.missingWeights > 0 : (o.paymentStatus === f || o.weightsStatus === f));
+  }
   function renderOrdersList(filter) {
-    var list = S.ctx.orders.filter(function (o) { return !filter || (filter === 'MISSING_WEIGHTS' ? o.missingWeights > 0 : (o.status === filter || o.paymentStatus === filter || o.weightsStatus === filter)); });
+    var list = S.ctx.orders.filter(function (o) { return orderMatch(o, filter); });
     // מאושרות קודם, אחריהן טיוטות ובסוף מבוטלות; בתוך כל קבוצה – לפי השם (כך גם בקובץ ה-PDF)
     var RANK = { CONFIRMED: 0, DRAFT: 1, CANCELLED: 2 };
     list = list.slice().sort(function (a, b) {
       var ra = a.status in RANK ? RANK[a.status] : 3, rb = b.status in RANK ? RANK[b.status] : 3;
       return ra - rb || String(a.customerName).localeCompare(String(b.customerName), 'he');
     });
-    sb('<div class="row"><label style="margin:0">סינון:</label><select data-ch="orderFilter" style="max-width:260px">' +
-      [['', 'הכל'], ['CONFIRMED', 'מאושרות'], ['DRAFT', 'טיוטות'], ['CANCELLED', 'בוטלו'], ['OPEN', 'ממתינות למשקלים'], ['AWAITING_PAYMENT', 'ממתינות לתשלום'], ['PAYMENT_CHECK', 'בדיקת תשלום מראש'], ['MISSING_WEIGHTS', 'חסר משקל – נדרשת עזרה'], ['CHARGE_FAILED', 'חיוב נכשל']].map(function (o) {
-        return '<option value="' + o[0] + '"' + (o[0] === filter ? ' selected' : '') + '>' + o[1] + '</option>';
-      }).join('') + '</select><span class="muted small">' + list.length + ' הזמנות</span>' + (payByLink() && ['OPEN', 'CLOSED'].indexOf(S.ctx.v.sale.status) >= 0 ? '<button class="btn primary" data-a="newOrder">+ הזמנה חדשה ללקוח</button>' : '') + '</div>' +
-      '<div class="card table-wrap lst" style="margin-top:10px"><table><thead><tr><th>לקוח</th><th>טלפון</th><th>תחנה</th><th>סטטוס</th><th>קרטונים / יח׳</th><th>מסגרת</th><th>משקלים</th><th>סופי</th><th>תשלום</th></tr></thead><tbody>' +
-      list.map(function (o) {
-        return '<tr><td><a href="#" ' + navAttr('adminOrder', { orderId: o.id }) + '>' + esc(o.customerName) + '</a></td><td class="ltr">' + esc(o.customerPhone || '') + '</td><td>' + esc(o.stationName) + '</td>' +
-          '<td>' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : (o.status === 'DRAFT' ? 'warn' : '')) + (o.hasDraft && o.status === 'CONFIRMED' ? ' ' + chip('שינויים לא מאושרים', 'warn') : '') + '</td>' +
-          '<td>' + o.cartons + (o.units ? ' <span class="small muted">+ ' + o.units + ' יח׳</span>' : '') + '</td><td>' + money(o.holdTotal) + '</td><td class="small">' + esc(o.weightsStatusLabel) + (o.missingWeights ? '<br>' + chip('חסר משקל: ' + o.missingWeights + ' קרטונים', 'bad') : '') + '</td><td>' + money(o.finalAmount) + '</td>' +
-          '<td>' + (o.paymentStatus ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</td></tr>';
-      }).join('') + '</tbody></table></div>');
+    var all = S.ctx.orders, count = function (f) { return all.filter(function (o) { return orderMatch(o, f); }).length; };
+    var tabsHtml = [['', 'הכל'], ['CONFIRMED', 'מאושרות'], ['DRAFT', 'טיוטות'], ['OPEN', 'ממתינות למשקלים'], ['AWAITING_PAYMENT', 'ממתינות לתשלום'], ['PAYMENT_CHECK', 'בדיקת תשלום מראש'], ['MISSING_WEIGHTS', 'חסר משקל'], ['CHARGE_FAILED', 'חיוב נכשל'], ['CANCELLED', 'בוטלו']].map(function (f) {
+      var n = count(f[0]);
+      return n || !f[0] || f[0] === filter ? '<button type="button" class="' + (f[0] === filter ? 'on' : '') + '" data-a="orderFilter" data-f="' + f[0] + '" aria-pressed="' + (f[0] === filter) + '">' + f[1] + ' <b>' + n + '</b></button>' : '';
+    }).join('');
+    var est = false;
+    var body = list.map(function (o) {
+      var amount = o.finalAmount != null ? o.finalAmount : (payByLink() ? o.maxTotal : o.holdTotal), isEst = o.finalAmount == null && amount > 0;
+      if (isEst) est = true;
+      var st = (o.status !== 'CONFIRMED' ? chip(o.statusLabel, o.status === 'DRAFT' ? 'warn' : '') : '') + (o.hasDraft && o.status === 'CONFIRMED' ? chip('שינויים לא מאושרים', 'warn') : '');
+      return '<tr><td data-s="' + esc(o.customerName) + '"><div class="who">' + avatar(o.customerName) + '<div><a href="#" ' + navAttr('adminOrder', { orderId: o.id }) + '>' + esc(o.customerName) + '</a>' + (st ? ' <div class="chips">' + st + '</div>' : '') + '</div></div></td><td class="ltr">' + esc(o.customerPhone || '') + '</td><td>' + esc(o.stationName) + '</td>' +
+        '<td data-s="' + o.cartons + '"><b>' + o.cartons + '</b>' + (o.units ? ' <span class="small muted">+ ' + o.units + ' יח׳</span>' : '') + '</td>' +
+        '<td class="small">' + (o.missingWeights ? chip('חסר ל-' + o.missingWeights + ' קרטונים', 'bad') : esc(o.weightsStatusLabel)) + '</td>' +
+        '<td' + (isEst ? ' class="est" title="לפי המשקל המרבי"' : '') + ' data-s="' + (amount || 0) + '">' + (amount || o.finalAmount != null ? money(amount) : '—') + '</td>' +
+        '<td data-s="' + (o.chargedAmount || 0) + '">' + (o.chargedAmount ? money(o.chargedAmount) : '—') + '</td>' +
+        '<td>' + (o.paymentStatus ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</td></tr>';
+    }).join('');
+    sb('<div class="row space"><div class="fchips" role="group" aria-label="סינון הזמנות">' + tabsHtml + '</div>' + (payByLink() && ['OPEN', 'CLOSED'].indexOf(S.ctx.v.sale.status) >= 0 ? '<button class="btn primary" data-a="newOrder">+ הזמנה חדשה ללקוח</button>' : '') + '</div>' +
+      (list.length ? '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th data-f="תחנה">תחנה</th><th data-sum="">קרטונים</th><th>משקלים</th><th data-sum="₪">סכום</th><th data-sum="₪">שולם</th><th data-f="תשלום">תשלום</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
+        (est ? '<p class="small muted">סכום באפור – לפי המשקל המרבי, עד שהמשקל הסופי ידוע.</p>' : '') : '<div class="card muted">אין הזמנות ברשימה הזו.</div>'));
   }
   /** הזמנה חדשה עבור לקוח רשום – גם כשהמכירה סגורה. טיוטה קיימת של הלקוח נטענת לטופס. */
   A.newOrder = function (el) {
@@ -3154,7 +3263,7 @@
       };
     }).catch(function () {});
   };
-  CH.orderFilter = function (el) { renderOrdersList(el.value); };
+  A.orderFilter = function (el) { renderOrdersList(el.getAttribute('data-f')); };
   // ---------------- מדבקות לקרטונים ----------------
   function shapeSvg(shapes, key) { var sh = (shapes || []).filter(function (x) { return x.key === key; })[0]; return sh ? sh.svg : ''; }
   /** אייקון הצורה (SVG קבוע מהשרת) על רקע לבן – גם במצב כהה. */
@@ -3186,7 +3295,7 @@
         '<details style="margin-top:8px"><summary>כיול ההדפסה לגיליון ולמדפסת…</summary>' + labelCalibForm(L) + '</details></div>' + warn +
         '<h2>' + d.total + ' מדבקות</h2>' +
         (d.total ? labelButtons(d) : '<p class="muted">אין הזמנות מאושרות.</p>') +
-        '<div class="card table-wrap lst"><table><thead><tr><th>מוצר</th><th>קרטונים לפי תחנה</th><th>סה"כ</th><th></th></tr></thead><tbody>' +
+        '<div class="card table-wrap lst"><table><thead><tr><th>מוצר</th><th>קרטונים לפי תחנה</th><th data-sum="">סה"כ</th><th></th></tr></thead><tbody>' +
         d.products.map(function (p) {
           return '<tr><td><b>' + esc(p.productName) + '</b></td><td class="small">' + p.stations.map(function (x) { return shapeIcon(d.shapes, x.shape, 16) + ' ' + (x.stationNumber ? '<b>' + esc(x.stationNumber) + '</b> ' : '') + esc(x.stationName) + ': ' + x.count; }).join('<br>') + '</td>' +
             '<td>' + p.total + '</td><td><button class="btn small" data-a="printLabels" data-p="' + esc(p.productId) + '">PDF למוצר</button></td></tr>';
@@ -3525,6 +3634,7 @@
   /** כל טבלת רשימה במסך – כ-PDF: השורות שמוצגות (אחרי חיפוש וסינון), בלי כפתורים ושדות עריכה. */
   function tableDoc(wrap) {
     var t = wrap.querySelector('table').cloneNode(true);
+    if (t.querySelector('tfoot')) t.querySelector('tfoot').remove();
     var heads = t.querySelectorAll('thead th');
     var drop = [];
     Array.prototype.forEach.call(heads, function (th, i) { if (!th.textContent.trim()) drop.push(i); });
@@ -3539,7 +3649,7 @@
       var v = el.tagName === 'SELECT' ? (el.options[el.selectedIndex] || {}).text : (el.type === 'checkbox' ? (el.checked ? '✓' : '') : el.value);
       el.replaceWith(document.createTextNode(v || ''));
     });
-    Array.prototype.forEach.call(t.querySelectorAll('.menu,button,svg'), function (el) { el.remove(); });
+    Array.prototype.forEach.call(t.querySelectorAll('.menu,.av,button,svg'), function (el) { el.remove(); });
     Array.prototype.forEach.call(t.querySelectorAll('[style]'), function (el) { el.removeAttribute('style'); });
     Array.prototype.forEach.call(t.querySelectorAll('tbody td'), function (td) {
       if (/^[-−]?[\d,.]+\s*(₪|ק"ג)?$|^₪\s*[\d,.]+$/.test((td.textContent || '').trim())) td.classList.add('num');
@@ -3691,7 +3801,7 @@
       ' · יתרה פתוחה ' + money(t.due) + (t.creditEarned ? ' · זיכויים ללקוחות ' + money(t.creditEarned) : '') + '</p>' +
       '<p>' + btn('', 'הכל', t.orders) + btn('UNPAID', 'לא שולם', t.unpaid) + btn('PAID', 'שולם', t.paid) + btn('WAITING_LOCK', 'ממתינות לנעילה', t.waitingLock) +
       (t.cancelled ? btn('CANCELLED', 'בוטלו', t.cancelled) : '') + '<button class="btn small" data-a="wfrCsv">הורדה לאקסל</button></p>' +
-      (rows.length ? '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>הזמנה</th><th>תחנה</th><th>מצב</th><th>תוספת מהתיקון</th><th>עדכן משקל</th><th>סכום סופי</th><th>שולם אחרי התיקון</th><th>יתרה</th></tr></thead><tbody>' +
+      (rows.length ? '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>הזמנה</th><th data-f="תחנה">תחנה</th><th>מצב</th><th>תוספת מהתיקון</th><th>עדכן משקל</th><th>סכום סופי</th><th>שולם אחרי התיקון</th><th>יתרה</th></tr></thead><tbody>' +
         rows.map(function (x) {
           var s = WFR_STATE[x.state] || ['', ''];
           return '<tr><td><a href="#" ' + navAttr('adminOrder', { orderId: x.orderId }) + '>' + esc(x.customerName) + '</a></td><td class="ltr">' + esc(x.orderRef) + '</td><td>' + esc(x.stationName) + '</td>' +
@@ -3720,7 +3830,7 @@
   };
   function paymentsTable(list, withCustomer) {
     if (!list.length) return '<p class="muted">אין פעולות תשלום</p>';
-    return '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th>' + (withCustomer ? '<th>לקוח</th><th>טלפון</th>' : '') + '<th>סוג</th><th>סכום</th><th>סטטוס</th><th>אסמכתה</th><th>תשובה</th><th></th></tr></thead><tbody>' +
+    return '<div class="card table-wrap lst"><table><thead><tr><th>מועד</th>' + (withCustomer ? '<th>לקוח</th><th>טלפון</th>' : '') + '<th data-f="סוג">סוג</th><th>סכום</th><th data-f="סטטוס">סטטוס</th><th>אסמכתה</th><th>תשובה</th><th></th></tr></thead><tbody>' +
       list.map(function (p) {
         return '<tr><td class="small">' + esc(p.createdAtText) + '</td>' + (withCustomer ? '<td>' + esc(p.customerName) + '</td><td class="ltr">' + esc(p.customerPhone || '') + '</td>' : '') +
           '<td>' + esc(p.typeLabel) + '</td><td>' + money(p.amount) + '</td><td>' + chip(p.statusLabel, p.status === 'SUCCESS' ? 'ok' : (p.status === 'FAILED' ? 'bad' : '')) + '</td>' +
