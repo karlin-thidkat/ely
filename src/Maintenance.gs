@@ -10,7 +10,7 @@
  * של Drive (ניתנים לשחזור 30 יום). אם הסליקה במצב ייצור וקיימות מסגרות אשראי פעילות – האיפוס נחסם,
  * כדי לא לאבד מעקב אחרי כסף אמיתי שתפוס אצל לקוחות.
  */
-var RESET_KEEP_SALES_ONLY_ = ['Settings', 'Customers', 'CartonTypes', 'Products', 'Stations'];
+var RESET_KEEP_SALES_ONLY_ = ['Settings', 'Customers', 'CartonTypes', 'Products', 'Stations', 'Notices'];
 var RESET_KEEP_ALL_ = ['Settings'];
 
 function resetSalesData() { return resetData_(RESET_KEEP_SALES_ONLY_); }

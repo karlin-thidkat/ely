@@ -71,6 +71,9 @@ var SCHEMA = {
   AuditLog: ['id', 'ts:n', 'actorId', 'actorRole', 'action', 'entity', 'entityId', 'saleId', 'opId', 'details:j'],
   Alerts: ['id', 'ts:n', 'kind', 'message', 'entity', 'entityId', 'saleId', 'details:j', 'acknowledged:b', 'ackBy', 'ackAt:n'],
 
+  // מודעות שהמנהל כותב; body = הטקסט והבחירות (ראו Notices.gs)
+  Notices: ['id', 'name', 'body:j', 'createdAt:n', 'updatedAt:n', 'updatedBy'],
+
   // סימולטור Cardcom לסביבת פיתוח בלבד (CARDCOM_MODE=mock)
   MockCardcom: ['id', 'kind', 'opKey', 'amount:n', 'status', 'token', 'last4', 'approvalNumber', 'transactionId',
     'successUrl', 'failedUrl', 'jType', 'createdAt:n', 'updatedAt:n']
@@ -80,5 +83,5 @@ var ID_PREFIX = {
   Customers: 'cus', Sessions: 'ses', PasswordResets: 'pwr', CartonTypes: 'ctp', Products: 'prd', Stations: 'stn',
   Sales: 'sal', SaleCartonTypes: 'sct', SaleProducts: 'spr', SaleStations: 'sst', Orders: 'ord', OrderCartons: 'crt',
   WeightUpdates: 'wgt', PaymentMethods: 'pmt', Holds: 'hld', Payments: 'pay', EmailQueue: 'eml', AuditLog: 'aud',
-  Alerts: 'alr', MockCardcom: 'mck', Credits: 'crd', PosSales: 'pos'
+  Alerts: 'alr', MockCardcom: 'mck', Credits: 'crd', PosSales: 'pos', Notices: 'ntc'
 };

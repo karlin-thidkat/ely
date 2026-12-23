@@ -213,7 +213,7 @@ var Backup = (function () {
 
 // ---------------- איפוס נתונים (מנהל בלבד, עם הקלדת אישור) ----------------
 // באיפוס נתוני מכירות המשתמשים נשארים מחוברים
-var RESET_KEEP_SALES_ONLY_ = ['Settings', 'Customers', 'Sessions', 'CartonTypes', 'Products', 'Stations'];
+var RESET_KEEP_SALES_ONLY_ = ['Settings', 'Customers', 'Sessions', 'CartonTypes', 'Products', 'Stations', 'Notices'];
 var RESET_KEEP_ALL_ = ['Settings'];
 function resetData_(keep) {
   return Util.withLock(function () {

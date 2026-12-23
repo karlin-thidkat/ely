@@ -157,6 +157,9 @@ var Api = (function () {
   route('admin.emails.test', 'admin', true, function (ctx, p) { return Email.testSend(ctx.actor, p.to, p.relay); });
   route('admin.emails.relayStats', 'admin', false, function () { return Email.relayStats(); });
   route('admin.emails.testStatus', 'admin', false, function (ctx, p) { return Email.testStatus(p.id); });
+  route('admin.notices.list', 'admin', false, function () { return Notices.list(); });
+  route('admin.notices.save', 'admin', true, function (ctx, p) { return Notices.save(ctx.actor, p); });
+  route('admin.notices.remove', 'admin', true, function (ctx, p) { return Notices.remove(ctx.actor, p); });
   route('admin.audit.list', 'admin', false, function (ctx, p) { return Audit.list(p); });
   route('admin.alerts.list', 'admin', false, function (ctx, p) { return Alerts.list(!p.all); });
   route('admin.alerts.ack', 'admin', true, function (ctx, p) { return Alerts.ack(ctx.actor, p.alertId); });

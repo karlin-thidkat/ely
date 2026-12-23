@@ -1,0 +1,45 @@
+/**
+ * «מודעות»: טקסט שהמנהל כותב ומעוצב בממשק על הבלאנק (assets/notice-blank.jpg).
+ * בשרת נשמר רק הטקסט והבחירות; העיצוב, ה-PDF והתמונה נוצרים בדפדפן.
+ */
+var Notices = (function () {
+  var MAX = 300;
+  var SIZES = { normal: 1, large: 1, xlarge: 1 };
+
+  function clean(b) {
+    b = b || {};
+    // הטקסט לא נחתך בשקט: ארוך מדי = שגיאה
+    var text = String(b.text == null ? '' : b.text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f]/g, '');
+    Util.assert(text.length <= 12000, 'VALIDATION', 'הטקסט ארוך מדי');
+    return {
+      date: Util.str(b.date, 80), title: Util.str(b.title, 120), text: text, sign: String(b.sign == null ? '' : b.sign).replace(/\r\n?/g, '\n').slice(0, 300),
+      bh: b.bh !== false, shabbat: b.shabbat !== false, size: SIZES[b.size] ? b.size : 'normal', align: b.align === 'justify' ? 'justify' : 'center'
+    };
+  }
+  function view(n) { return { id: n.id, name: n.name, body: clean(n.body), updatedAt: n.updatedAt, updatedAtText: Time.fmt(n.updatedAt) }; }
+
+  function list() {
+    return Db.all('Notices').sort(function (a, b) { return b.updatedAt - a.updatedAt; }).map(view);
+  }
+  function save(actor, p) {
+    var id = Util.str(p.id, 64), body = clean(p.body), name = Util.str(p.name, 80) || body.title;
+    Util.assert(name, 'VALIDATION', 'צריך לתת למודעה שם או כותרת');
+    Util.assert(body.title || body.text.trim(), 'VALIDATION', 'המודעה ריקה');
+    var row = { name: name, body: body, updatedAt: Time.now(), updatedBy: actor.id }, out;
+    if (id) { Db.getOrThrow('Notices', id); out = Db.update('Notices', id, row); }
+    else {
+      Util.assert(Db.all('Notices').length < MAX, 'VALIDATION', 'יש כבר ' + MAX + ' מודעות שמורות. צריך למחוק ישנות.');
+      row.createdAt = row.updatedAt;
+      out = Db.insert('Notices', row);
+    }
+    Audit.log(actor, id ? 'NOTICE_UPDATED' : 'NOTICE_CREATED', 'Notice', out.id, { name: name });
+    return view(Db.get('Notices', out.id));
+  }
+  function remove(actor, p) {
+    var n = Db.getOrThrow('Notices', Util.str(p.id, 64));
+    Db.removeWhere('Notices', function (x) { return x.id === n.id; });
+    Audit.log(actor, 'NOTICE_DELETED', 'Notice', n.id, { name: n.name });
+    return { removed: n.id };
+  }
+  return { list: list, save: save, remove: remove };
+})();

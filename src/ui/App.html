@@ -155,7 +155,7 @@
   function getToken() { try { return localStorage.getItem(TOKEN_KEY) || S.mem || ''; } catch (e) { return S.mem || ''; } }
   // ---------------- מטמון תצוגה בדפדפן ----------------
   // מסך שכבר נטען מוצג מיד, והנתונים העדכניים נטענים ברקע ומחליפים אותו. כל פעולת כתיבה מנקה את המטמון.
-  var READ_ACTIONS = /^(app\.boot|admin\.weightSheet\.(list|match|preview)|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(emails\.list|dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
+  var READ_ACTIONS = /^(app\.boot|admin\.weightSheet\.(list|match|preview)|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(emails\.list|notices\.list|dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
   var VC_KEY = 'poultry_vc';
   var VC = (function () { try { return JSON.parse(sessionStorage.getItem(VC_KEY) || '{}'); } catch (e) { return {}; } })();
   function vcGet(k) { return VC[k]; }
@@ -1241,11 +1241,11 @@
 
   // ================= ממשק ניהול =================
   var ADMIN_TABS = [
-    ['ניהול שוטף', [['dashboard', 'לוח בקרה', 'home'], ['sales', 'מכירות', 'box'], ['customers', 'לקוחות', 'users'], ['debts', 'חובות פתוחים', 'wallet']]],
+    ['ניהול שוטף', [['dashboard', 'לוח בקרה', 'home'], ['sales', 'מכירות', 'box'], ['customers', 'לקוחות', 'users'], ['debts', 'חובות פתוחים', 'wallet'], ['notices', 'מודעות', 'doc']]],
     ['המערכת', [['catalog', 'קטלוג', 'tag'], ['emails', 'מיילים', 'mail'], ['settings', 'הגדרות', 'gear'], ['audit', 'יומן פעולות', 'clock']]]
   ];
   var ADMIN_SUB = {
-    sales: 'כל המכירות, מהחדשה לישנה', customers: 'פרטי לקוחות, זיכויים ופטור מתשלום מראש', debts: 'הזמנות שנשארה בהן יתרה לתשלום',
+    sales: 'כל המכירות, מהחדשה לישנה', customers: 'פרטי לקוחות, זיכויים ופטור מתשלום מראש', debts: 'הזמנות שנשארה בהן יתרה לתשלום', notices: 'כותבים טקסט, והמודעה יוצאת מעוצבת על הבלאנק',
     catalog: 'המוצרים, הקרטונים והתחנות שמהם נבנית כל מכירה חדשה', emails: 'מה נשלח, למי ומאיזה חשבון', settings: 'הודעות, זמנים, תשלום וחסימות', audit: 'מי עשה מה ומתי'
   };
   // אייקונים קוויים (24×24)
@@ -2168,6 +2168,232 @@
       })();
     }, function () { res.textContent = ''; });
   };
+  // ---------------- מודעות על הבלאנק ----------------
+  // הטקסט מעוצב כ-HTML בגודל A4 (794×1123), ואותו HTML בדיוק מוצג בתצוגה ומצויר לקובץ. המידות והצבעים – לפי המודעות הקיימות.
+  // הגופן נלקח מהמחשב (לא מופץ באתר); בלי הגופן מוצגת אזהרה.
+  var NT = { blank: 'assets/notice-blank.jpg', font: 'FbShefa Pro', W: 794, H: 1123, top: 284, bottom: 1072, sizes: { normal: 24, large: 30, xlarge: 38 }, min: 13 };
+  NT.css = '.nt{position:relative;width:794px;height:1123px;overflow:hidden;direction:rtl;text-align:center;color:#80350d;font:400 24px/1.6 "FbShefa Pro","SR_Shefa","FrankRuehl","David",serif;letter-spacing:normal;word-spacing:normal}' +
+    '.nt div,.nt b,.nt u{box-sizing:border-box;margin:0;padding:0;color:inherit;font-family:inherit}.nt b{font-weight:700}' +
+    '.nt .bh{position:absolute;top:224px;right:26px;font-size:17px}.nt .dt{position:absolute;top:250px;left:246px;font-size:17px}' +
+    '.nt .bx{position:absolute;left:246px;right:26px;top:284px}.nt.sh .bx{right:52px}' +
+    '.nt .ti{font-size:1.8em;font-weight:700;color:#632423;line-height:1.25;margin-bottom:.35em}.nt .su{font-size:1.15em;font-weight:700}.nt .ga{height:.7em}' +
+    '.nt .bx>div{text-wrap:balance}.nt .bx>.ju,.nt .li{text-wrap:wrap}.nt .ju{text-align:justify}.nt .li{display:flex;text-align:justify}.nt .li>div:first-child{flex:none;width:1.5em;text-align:right}.nt .li>div:last-child{flex:1}' +
+    '.nt .pr{display:flex;font-weight:700;text-align:right;margin:.2em 0}.nt .pr>div{flex:1;padding-right:.4em}.nt .sg{margin-top:1.2em}' +
+    '.nt .sb{position:absolute;left:588px;top:722px;width:360px;height:40px;line-height:40px;font-size:30px;font-weight:700;white-space:nowrap;transform:rotate(-90deg);text-shadow:1px 2px 2px rgba(128,53,13,.35)}';
+  var NT_TPL = [
+    ['blank', 'דף ריק', { title: '', text: '' }],
+    ['open', 'פתיחת מכירה', { title: 'הודעה משמחת', text: '**לכלל אנשי שלומנו הע"י בכל אתר ואתר**\nאי"ה כמידי חודש בחודשו נפתחה ההרשמה למכירת __עופות טריים__\n**של השחיטה המיוחדת שע"י איגוד רבני קארלין**\n\n**להלן רשימת המחירים לפי ק"ג, ההזמנות הן לפי קרטון שלם**\n{מחירים}\n\nהרישום ייפתח **ביום [יום]** בשעה [שעה]\nוייסגר ביום [יום] בשעה [שעה]\n\n**ההזמנות באמצעות האתר בלבד**\nההספקה בעז"ה ביום [יום] בשעות [שעות]', sign: 'בברכה\nצדקת רבי יוחנן' }],
+    ['close', 'סגירת ההרשמה', { title: 'הודעה חשובה', text: '**לכלל אנשי שלומנו הע"י**\n\nההרשמה למכירת חודש [חודש]\nתיסגר אי"ה **ביום [יום] בשעה [שעה]**\n\nלאחר מועד זה לא יהיה ניתן להזמין או לשנות הזמנה.', sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' }],
+    ['dist', 'יום החלוקה', { title: 'חלוקת העופות', text: '**למזמינים במכירת חודש [חודש]**\n\nהחלוקה תתקיים אי"ה **ביום [יום]**\nבשעות [שעות]\n\nלכל אחד מוכן קרטון עם שמו.\nיש לקחת רק את הקרטון שעליו השם שלכם.', sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' }],
+    ['pay', 'תזכורת לתשלום', { title: 'תזכורת', text: '**למזמינים במכירת חודש [חודש]**\n\nמי שעדיין לא השלים את התשלום\nמתבקש להסדיר אותו באתר\n**עד יום [יום] בשעה [שעה]**', sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' }]
+  ];
+  function ntInline(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/__(.+?)__/g, '<u>$1</u>'); }
+  /** טקסט → בלוקים: «# » כותרת משנה, «1. » סעיף, «* » שורת מחיר (שני טורים), שורה ריקה = רווח. */
+  function ntBlocks(text, align) {
+    var out = [], pr = [];
+    var flush = function () {
+      if (!pr.length) return;
+      var half = Math.ceil(pr.length / 2), col = function (l) { return '<div>' + l.map(function (x) { return '<div>' + ntInline(x) + '</div>'; }).join('') + '</div>'; };
+      out.push('<div class="pr">' + col(pr.slice(0, half)) + col(pr.slice(half)) + '</div>'); pr = [];
+    };
+    text.replace(/^\n+|\s+$/g, '').split('\n').forEach(function (l) {
+      var m; l = l.trim();
+      if ((m = /^\*\s+(.+)$/.exec(l))) { pr.push(m[1]); return; }
+      flush();
+      if (!l) out.push('<div class="ga"></div>');
+      else if ((m = /^#\s*(.+)$/.exec(l))) out.push('<div class="su">' + ntInline(m[1]) + '</div>');
+      else if ((m = /^(\d{1,2})[.)]\s+(.+)$/.exec(l))) out.push('<div class="li"><div>' + m[1] + '.</div><div>' + ntInline(m[2]) + '</div></div>');
+      else out.push('<div' + (align === 'justify' ? ' class="ju"' : '') + '>' + ntInline(l) + '</div>');
+    });
+    flush();
+    return out.join('');
+  }
+  function ntPages(b) {
+    var parts = b.text.split(/^[ \t]*-{3,}[ \t]*$/m), last = parts.length - 1;
+    return parts.map(function (t, i) {
+      // כותרת משנה בראש עמוד המשך = כותרת העמוד
+      var h = i && /^\s*#\s*(.+)/.exec(t), ti = i ? (h ? h[1] : '') : b.title;
+      if (h) t = t.slice(h[0].length);
+      return '<div class="nt' + (b.shabbat ? ' sh' : '') + '">' + (b.bh ? '<div class="bh">ב"ה</div>' : '') + (b.date && !i ? '<div class="dt">' + esc(b.date) + '</div>' : '') +
+        '<div class="bx">' + (ti ? '<div class="ti">' + ntInline(ti) + '</div>' : '') + ntBlocks(t, b.align) +
+        (i === last && b.sign.trim() ? '<div class="sg">' + b.sign.trim().split('\n').map(function (l) { return '<div>' + (ntInline(l) || '&#160;') + '</div>'; }).join('') + '</div>' : '') + '</div>' +
+        (b.shabbat ? '<div class="sb">אין לקרוא בשבת</div>' : '') + '</div>';
+    });
+  }
+  /** מקטין את האות עד שהטקסט נכנס בעמוד. מחזיר false אם גם בגודל המזערי לא נכנס. */
+  function ntFit(pg, size) {
+    var bx = pg.querySelector('.bx'), room = NT.bottom - NT.top, s = NT.sizes[size] || NT.sizes.normal;
+    var over = function () { return bx.scrollHeight > room || bx.scrollWidth > bx.clientWidth + 1; };
+    for (bx.style.fontSize = s + 'px'; over() && s > NT.min; bx.style.fontSize = s + 'px') s -= 0.5;
+    var ok = !over(), free = room - bx.scrollHeight;
+    bx.style.top = NT.top + (ok ? Math.min(90, Math.max(0, Math.round(free / 4))) : 0) + 'px';
+    return ok;
+  }
+  function ntHasFont() {
+    var g = document.createElement('canvas').getContext('2d'), w = function (f) { g.font = '60px ' + f; return g.measureText('השחיטה המיוחדת אבגד 123').width; };
+    return ['monospace', 'serif', 'sans-serif'].some(function (f) { return Math.abs(w('"' + NT.font + '",' + f) - w(f)) > 0.5; });
+  }
+  function ntRead() {
+    return { date: $('nt-date').value.trim(), title: $('nt-title').value.trim(), text: $('nt-text').value, sign: $('nt-sign').value, bh: $('nt-bh').checked, shabbat: $('nt-sh').checked, size: $('nt-size').value, align: $('nt-align').value };
+  }
+  function ntDraw() {
+    var box = $('nt-pages'); if (!box) return;
+    var b = ntRead(), bad = [], w = box.clientWidth || 400, k = w / NT.W;
+    box.innerHTML = '<style>' + NT.css + '</style>' + ntPages(b).map(function (h) {
+      return '<div class="nt-fit" style="height:' + Math.round(NT.H * k) + 'px"><div style="width:794px;height:1123px;transform:scale(' + k + ');background:#fff url(' + NT.blank + ') 0 0/794px 1123px no-repeat">' + h + '</div></div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.nt'), function (p, i) { if (!ntFit(p, b.size)) bad.push(i + 1); });
+    var holes = (b.title + b.date + b.text + b.sign).match(/\[[^\]\n]{1,20}\]/g) || [], msg = [];
+    if (bad.length) msg.push('<div class="note bad">הטקסט לא נכנס בעמוד ' + bad.join(', ') + '. אפשר לקצר, או ללחוץ «דף חדש» במקום שבו רוצים להמשיך לעמוד הבא.</div>');
+    if (holes.length) msg.push('<div class="note">נשארו מקומות למילוי: ' + esc(holes.filter(function (x, i) { return holes.indexOf(x) === i; }).join(' ')) + '</div>');
+    if (!NT.fontOk) msg.push('<div class="note">הגופן «' + NT.font + '» לא מותקן במכשיר הזה, ולכן המודעה מוצגת ותרד בגופן אחר. כדאי להוציא מודעות מהמחשב שבו הגופן מותקן.</div>');
+    $('nt-msg').innerHTML = msg.join('');
+    S.ctx.ntBad = bad.length;
+  }
+  var ntTimer;
+  function ntChanged() {
+    S.ctx.ntDirty = true;
+    try { localStorage.setItem('notice-draft', JSON.stringify({ id: S.ctx.ntId || '', name: $('nt-name').value, body: ntRead() })); } catch (e) { /* ignore */ }
+    clearTimeout(ntTimer); ntTimer = setTimeout(ntDraw, 150);
+  }
+  function ntDropDraft() { try { localStorage.removeItem('notice-draft'); } catch (e) { /* ignore */ } }
+  function ntEditor(n) {
+    var b = n.body, sel = function (id, label, cur, opts) { return '<div><label for="' + id + '">' + label + '</label><select id="' + id + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>'; };
+    var inp = function (id, label, v, ph) { return '<label for="' + id + '">' + label + '</label><input id="' + id + '" value="' + esc(v || '') + '" placeholder="' + esc(ph || '') + '">'; };
+    var tb = function (k, label) { return '<button class="btn small" type="button" data-a="ntIns" data-k="' + k + '">' + label + '</button>'; };
+    S.ctx.ntId = n.id || ''; S.ctx.ntDirty = false; NT.fontOk = ntHasFont();
+    $('admin-body').innerHTML = '<div class="row" style="margin-bottom:14px"><button class="btn" type="button" data-a="ntBack">חזרה לרשימה</button><button class="btn primary" type="button" data-a="ntSave">שמירה</button>' +
+      '<button class="btn" type="button" data-a="ntPdf">הורדת PDF</button><button class="btn" type="button" data-a="ntImg">הורדת תמונה</button></div>' +
+      '<div class="nt-ed"><div class="card">' + inp('nt-name', 'שם לרשימה (לא מודפס)', n.name, 'למשל: פתיחת מכירת שבט') + inp('nt-date', 'תאריך או פרשה', b.date, 'פרשת ויגש תשפ"ז') + inp('nt-title', 'כותרת', b.title) +
+      '<label for="nt-text">תוכן המודעה</label><div class="nt-tb">' + tb('b', '<b>מודגש</b>') + tb('u', '<u>קו תחתון</u>') + tb('h', 'כותרת משנה') + tb('n', 'סעיף ממוספר') + tb('p', 'שורת מחיר') + tb('all', 'מחירון מהקטלוג') + tb('pg', 'דף חדש') + '</div>' +
+      '<textarea id="nt-text">' + esc(b.text) + '</textarea><p class="small muted">מסמנים מילים ולוחצים «מודגש» או «קו תחתון». הסימנים שמופיעים בטקסט לא יופיעו במודעה.</p>' +
+      '<label for="nt-sign">חתימה</label><textarea id="nt-sign" rows="2">' + esc(b.sign || '') + '</textarea><div class="grid2">' +
+      sel('nt-size', 'גודל האות', b.size || 'normal', [['normal', 'רגיל'], ['large', 'גדול'], ['xlarge', 'גדול מאוד']]) + sel('nt-align', 'יישור', b.align || 'center', [['center', 'למרכז'], ['justify', 'לשני הצדדים']]) + '</div>' +
+      '<div class="nt-chk"><label><input type="checkbox" id="nt-bh"' + (b.bh === false ? '' : ' checked') + '> ב"ה למעלה</label><label><input type="checkbox" id="nt-sh"' + (b.shabbat === false ? '' : ' checked') + '> «אין לקרוא בשבת» בצד</label></div></div>' +
+      '<div class="nt-pv"><div id="nt-msg"></div><div id="nt-pages"></div></div></div>';
+    var ed = $('admin-body').querySelector('.nt-ed');
+    ed.oninput = ntChanged; ed.onchange = ntChanged;
+    ntDraw();
+  }
+  window.addEventListener('resize', function () { if ($('nt-pages')) { clearTimeout(ntTimer); ntTimer = setTimeout(ntDraw, 150); } });
+  function ntPrices() {
+    return call('admin.catalog').then(function (c) {
+      var l = c.products.filter(function (p) { return p.active; }).map(function (p) {
+        return '* ' + p.name + (p.soldBy === 'UNIT' ? (p.unitLabel ? ' ' + p.unitLabel : '') + ' - ' + p.unitPrice : ' - ' + p.pricePerKg) + ' ₪';
+      });
+      if (!l.length) throw new Error('אין מוצרים פעילים בקטלוג');
+      return l.join('\n');
+    });
+  }
+  function ntPut(from, to, s, selA, selB) {
+    var t = $('nt-text'); t.focus(); t.setSelectionRange(from, to);
+    // execCommand שומר על «ביטול» (Ctrl+Z)
+    if (!document.execCommand('insertText', false, s)) t.setRangeText(s, from, to, 'end');
+    if (selA != null) t.setSelectionRange(from + selA, from + selB);
+    ntChanged();
+  }
+  A.ntIns = function (el) {
+    var k = el.getAttribute('data-k'), t = $('nt-text'), v = t.value, a = t.selectionStart, z = t.selectionEnd;
+    if (k === 'b' || k === 'u') {
+      var m = k === 'b' ? '**' : '__', raw = v.slice(a, z), s = raw.trim();
+      if (/\n/.test(s)) return ntPut(a, z, raw.split('\n').map(function (l) { return l.trim() ? m + l.trim() + m : l; }).join('\n'));
+      if (!s) return ntPut(a, z, m + 'טקסט' + m, 2, 6);
+      if (v.slice(a - 2, a) === m && v.slice(z, z + 2) === m) return ntPut(a - 2, z + 2, raw);
+      return ntPut(a, z, raw.replace(s, function () { return m + s + m; }));
+    }
+    var start = v.lastIndexOf('\n', a - 1) + 1, end = v.indexOf('\n', z); if (end < 0) end = v.length;
+    var line = v.slice(start, end), pre = v.slice(0, start);
+    if (k === 'h') return ntPut(start, end, /^#/.test(line) ? line.replace(/^#\s*/, '') : '# ' + line);
+    if (k === 'p') return ntPut(start, end, line.split('\n').map(function (l) { return /^\*\s/.test(l) ? l : '* ' + (l.trim() || 'מוצר - 0 ₪'); }).join('\n'));
+    if (k === 'n') {
+      var prev = /(?:^|\n)(\d{1,2})[.)][^\n]*\n$/.exec(pre), n = prev ? Number(prev[1]) : 0;
+      return ntPut(start, end, line.split('\n').map(function (l) { return (++n) + '. ' + l.replace(/^\d{1,2}[.)]\s*/, ''); }).join('\n'));
+    }
+    if (k === 'pg') return ntPut(end, end, (end && v.charAt(end - 1) !== '\n' ? '\n' : '') + '---\n');
+    return busy(el, ntPrices()).then(function (p) { ntPut(end, end, (end && v.charAt(end - 1) !== '\n' ? '\n' : '') + p + '\n'); }).catch(function () {});
+  };
+  ADMIN.notices = function () {
+    return call('admin.notices.list').then(function (rows) {
+      S.ctx.notices = rows;
+      var d = null; try { d = JSON.parse(localStorage.getItem('notice-draft')); } catch (e) { /* ignore */ }
+      return (d && d.body ? '<div class="note">יש מודעה שלא נשמרה: <b>' + esc(d.name || d.body.title || 'בלי שם') + '</b> <button class="btn small" type="button" data-a="ntDraft">להמשיך</button> <button class="btn small" type="button" data-a="ntDrop">לזרוק</button></div>' : '') +
+        '<div class="card"><h2>מודעה חדשה</h2><p class="small muted">בוחרים נוסח, משנים את הפרטים ומורידים.</p><div class="row">' +
+        NT_TPL.map(function (t) { return '<button class="btn" type="button" data-a="ntNew" data-k="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div></div>' +
+        (rows.length ? '<div class="card table-wrap lst"><table><thead><tr><th>מודעה</th><th>עודכנה</th><th></th></tr></thead><tbody>' + rows.map(function (n) {
+          return '<tr><td><b>' + esc(n.name) + '</b></td><td class="small" data-s="' + n.updatedAt + '">' + esc(n.updatedAtText) + '</td><td><div class="row"><button class="btn small" type="button" data-a="ntOpen" data-id="' + n.id + '">פתיחה</button>' +
+            '<button class="btn small" type="button" data-a="ntCopy" data-id="' + n.id + '">שכפול</button><button class="btn small" type="button" data-a="ntDel" data-id="' + n.id + '">מחיקה</button></div></td></tr>';
+        }).join('') + '</tbody></table></div>' : '<div class="card muted">עוד אין מודעות שמורות.</div>');
+    });
+  };
+  function ntFind(el) { return S.ctx.notices.filter(function (n) { return n.id === el.getAttribute('data-id'); })[0]; }
+  A.ntOpen = function (el) { ntEditor(ntFind(el)); };
+  A.ntCopy = function (el) { var n = ntFind(el); ntEditor({ name: n.name + ' – עותק', body: n.body }); };
+  A.ntDraft = function () { var d = JSON.parse(localStorage.getItem('notice-draft')); ntEditor(d); S.ctx.ntDirty = true; };
+  A.ntDrop = function () { ntDropDraft(); go('admin', { tab: 'notices' }); };
+  A.ntNew = function (el) {
+    var t = NT_TPL.filter(function (x) { return x[0] === el.getAttribute('data-k'); })[0], b = Object.assign({ date: '', sign: '' }, t[2]);
+    if (b.text.indexOf('{מחירים}') < 0) return ntEditor({ name: '', body: b });
+    return busy(el, ntPrices()).then(function (p) { b.text = b.text.replace('{מחירים}', function () { return p; }); ntEditor({ name: '', body: b }); }).catch(function () {});
+  };
+  A.ntBack = function () {
+    if (!S.ctx.ntDirty) return go('admin', { tab: 'notices' });
+    openModal('<h2>המודעה לא נשמרה</h2><p>לשמור לפני שחוזרים לרשימה?</p><div class="row"><button class="btn primary" type="button" id="nt-y">שמירה וחזרה</button><button class="btn" type="button" id="nt-n">חזרה בלי לשמור</button></div>');
+    $('nt-y').onclick = function () { A.ntSave(this).then(function () { closeModal(); go('admin', { tab: 'notices' }); }).catch(function () {}); };
+    $('nt-n').onclick = function () { closeModal(); ntDropDraft(); go('admin', { tab: 'notices' }); };
+  };
+  A.ntSave = function (el) {
+    var p = busy(el, call('admin.notices.save', { id: S.ctx.ntId, name: $('nt-name').value, body: ntRead() })).then(function (n) {
+      S.ctx.ntId = n.id; S.ctx.ntDirty = false; ntDropDraft();
+      if ($('nt-name')) $('nt-name').value = n.name;
+      toast('המודעה נשמרה');
+    });
+    p.catch(function () {});
+    return p;
+  };
+  A.ntDel = function (el) {
+    var n = ntFind(el);
+    openModal('<h2>מחיקת מודעה</h2><p>למחוק את «' + esc(n.name) + '»? אי אפשר לשחזר.</p><div class="row"><button class="btn danger" type="button" id="nt-y">מחיקה</button><button class="btn" type="button" id="nt-n">ביטול</button></div>');
+    $('nt-n').onclick = closeModal;
+    $('nt-y').onclick = function () { busy(this, call('admin.notices.remove', { id: n.id })).then(function () { closeModal(); toast('המודעה נמחקה'); go('admin', { tab: 'notices' }); }).catch(function () {}); };
+  };
+  /** מצייר את העמודים שבתצוגה לתמונות JPEG באיכות הדפסה. */
+  function ntJpgs() {
+    clearTimeout(ntTimer); ntDraw();
+    if (S.ctx.ntBad) return Promise.reject(new Error('הטקסט לא נכנס בעמוד. צריך לקצר או להוסיף «דף חדש».'));
+    var load = function (src) { return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = function () { no(new Error('לא ניתן להכין את הקובץ. נסו לרענן את הדף.')); }; i.src = src; }); };
+    var svgs = Array.prototype.map.call(document.querySelectorAll('#nt-pages .nt'), function (p) {
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="794" height="1123"><foreignObject x="0" y="0" width="794" height="1123"><div xmlns="http://www.w3.org/1999/xhtml"><style>' + NT.css.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</style>' + new XMLSerializer().serializeToString(p) + '</div></foreignObject></svg>');
+    });
+    return load(NT.blank).then(function (bg) {
+      return Promise.all(svgs.map(function (s) {
+        return load(s).then(function (im) {
+          var cv = document.createElement('canvas'), g = cv.getContext('2d'), k = 220 / 96;
+          cv.width = Math.round(NT.W * k); cv.height = Math.round(NT.H * k);
+          g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+          g.imageSmoothingQuality = 'high'; g.drawImage(bg, 0, 0, cv.width, cv.height);
+          g.scale(k, k); g.drawImage(im, 0, 0);
+          return new Promise(function (ok, no) { cv.toBlob(function (b) { if (b) ok(b); else no(new Error('לא ניתן להכין את הקובץ בדפדפן הזה.')); }, 'image/jpeg', 0.93); }).then(function (b) { return { blob: b, w: cv.width, h: cv.height }; });
+        });
+      }));
+    });
+  }
+  function ntFile(blob, ext, i) {
+    var a = document.createElement('a'), url = URL.createObjectURL(blob);
+    a.href = url; a.download = docFileName({ title: $('nt-name').value.trim() || $('nt-title').value.trim() || 'מודעה' }) + (i ? ' ' + i : '') + ext;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }
+  function ntBusy(el, p) { var t = el.textContent; el.textContent = 'מכין את הקובץ…'; busy(el, p).catch(function () {}).then(function () { el.textContent = t; }); }
+  A.ntPdf = function (el) {
+    ntBusy(el, ntJpgs().then(function (l) {
+      return Promise.all(l.map(function (x) { return x.blob.arrayBuffer().then(function (b) { return { d: new Uint8Array(b), w: x.w, h: x.h }; }); }));
+    }).then(function (l) { ntFile(jpgsToPdf(l, 210 * 96 / 25.4, 297 * 96 / 25.4), '.pdf'); toast('הקובץ ירד'); }));
+  };
+  A.ntImg = function (el) {
+    ntBusy(el, ntJpgs().then(function (l) { l.forEach(function (x, i) { ntFile(x.blob, '.jpg', l.length > 1 ? i + 1 : 0); }); toast(l.length > 1 ? 'ירדו ' + l.length + ' תמונות' : 'התמונה ירדה'); }));
+  };
+
+
   ADMIN.audit = function () {
     return Promise.resolve('<form data-submit="auditSearch" class="row"><input name="q" placeholder="חיפוש לפי פעולה/מזהה" style="max-width:300px"><button class="btn" type="submit">חיפוש</button></form><div id="audit-list"></div>')
       .then(function (html) { setTimeout(function () { A.auditSearch(null, { q: '' }); }, 0); return html; });
@@ -4100,7 +4326,10 @@
         };
         return one(0);
       });
-    }).then(function (jpgs) {
+    }).then(function (jpgs) { return jpgsToPdf(jpgs, W, H); }).finally(function () { fr.remove(); });
+  }
+  /** תמונות JPEG של עמודים שלמים → קובץ PDF. W,H = גודל העמוד בפיקסלים (96 לאינץ'). */
+  function jpgsToPdf(jpgs, W, H) {
       var parts = [], len = 0, at = [], enc = new TextEncoder(), pw = (W * 0.75).toFixed(2), ph = (H * 0.75).toFixed(2);
       var put = function (x) { if (typeof x === 'string') x = enc.encode(x); parts.push(x); len += x.length; };
       var obj = function (n, dict, data) { at[n] = len; put(n + ' 0 obj\n' + dict); if (data) { put('\nstream\n'); put(data); put('\nendstream'); } put('\nendobj\n'); };
@@ -4118,7 +4347,6 @@
       for (var i = 1; i < total; i++) put(('0000000000' + at[i]).slice(-10) + ' 00000 n \n');
       put('trailer\n<</Size ' + total + '/Root 1 0 R>>\nstartxref\n' + start + '\n%%EOF');
       return new Blob(parts, { type: 'application/pdf' });
-    }).finally(function () { fr.remove(); });
   }
   function downloadPdf(btn, doc, done) {
     var label = btn.textContent;
