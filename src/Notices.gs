@@ -6,7 +6,7 @@ var Notices = (function () {
   var MAX = 300;
   var SIZES = { normal: 18, large: 22, xlarge: 28 }; // שמות ישנים → גודל בנקודות, כמו ב-Word
   function size(v) { var n = SIZES[v] || Math.round(Number(v)) || 18; return Math.min(48, Math.max(10, n)); }
-  function plain(s) { return s.replace(/^\{[rclj]\}/, '').replace(/\{\d{2,3}:([^{}]*)\}/g, '$1').replace(/\*\*|__/g, ''); }
+  function plain(s) { return s.replace(/^\{[rclj]\}/, '').replace(/\{\d{2,3}:([^{}]*)\}/g, '$1').replace(/\{@[^|{}]*\|([^{}]*)\}/g, '$1').replace(/\*\*|__/g, ''); }
 
   function clean(b) {
     b = b || {};
@@ -14,7 +14,7 @@ var Notices = (function () {
     var text = String(b.text == null ? '' : b.text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f]/g, '');
     Util.assert(text.length <= 12000, 'VALIDATION', 'הטקסט ארוך מדי');
     return {
-      date: Util.str(b.date, 80), title: Util.str(b.title, 400), text: text, sign: String(b.sign == null ? '' : b.sign).replace(/\r\n?/g, '\n').slice(0, 2000),
+      date: Util.str(b.date, 80), title: Util.str(b.title, 1000), text: text, sign: String(b.sign == null ? '' : b.sign).replace(/\r\n?/g, '\n').slice(0, 2000),
       bh: b.bh !== false, shabbat: b.shabbat !== false, size: size(b.size), align: b.align === 'justify' ? 'justify' : 'center'
     };
   }

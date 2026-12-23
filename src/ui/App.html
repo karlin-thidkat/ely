@@ -2173,7 +2173,7 @@
   // הגופן נלקח מהמחשב (לא מופץ באתר); בלי הגופן מוצגת אזהרה.
   var NT = { blank: 'assets/notice-blank.jpg', font: 'FbShefa Pro', W: 794, H: 1123, top: 284, bottom: 1072, sizes: { normal: 18, large: 22, xlarge: 28 }, minPt: 10, maxPt: 48 };
   NT.css = '.nt{position:relative;width:794px;height:1123px;overflow:hidden;direction:rtl;text-align:center;color:#80350d;font:400 24px/1.6 "FbShefa Pro","SR_Shefa","FrankRuehl","David",serif;letter-spacing:normal;word-spacing:normal}' +
-    '.nt div,.nt b,.nt u{box-sizing:border-box;margin:0;padding:0;color:inherit;font-family:inherit}.nt b{font-weight:700}' +
+    '.nt div,.nt b,.nt u{box-sizing:border-box;margin:0;padding:0;color:inherit;font-family:inherit}.nt b{font-weight:700}.nt a{color:inherit;text-decoration:underline}' +
     '.nt .bh{position:absolute;top:224px;right:26px;font-size:17px}.nt .dt{position:absolute;top:250px;left:246px;font-size:17px}' +
     '.nt .bx{position:absolute;left:246px;right:26px;top:284px}.nt.sh .bx{right:52px}' +
     '.nt .ti{font-size:1.8em;font-weight:700;color:#632423;line-height:1.25;margin-bottom:.35em}.nt .su{font-size:1.15em;font-weight:700}.nt .ga{height:.7em}' +
@@ -2182,25 +2182,33 @@
     '.nt .sb{position:absolute;left:588px;top:722px;width:360px;height:40px;line-height:40px;font-size:30px;font-weight:700;white-space:nowrap;transform:rotate(-90deg);text-shadow:1px 2px 2px rgba(128,53,13,.35)}';
   var NT_TPL = [
     ['blank', 'דף ריק', { title: '', text: '' }],
-    ['open', 'פתיחת מכירה', { title: 'הודעה משמחת', text: '**לכלל אנשי שלומנו הע"י בכל אתר ואתר**\nאי"ה כמידי חודש בחודשו נפתחה ההרשמה למכירת __עופות טריים__\n**של השחיטה המיוחדת שע"י איגוד רבני קארלין**\n\n**להלן רשימת המחירים לפי ק"ג, ההזמנות הן לפי קרטון שלם**\n{מחירים}\n\nהרישום ייפתח **ביום [יום]** בשעה [שעה]\nוייסגר ביום [יום] בשעה [שעה]\n\n**ההזמנות באמצעות האתר בלבד**\nההספקה בעז"ה ביום [יום] בשעות [שעות]', sign: 'בברכה\nצדקת רבי יוחנן' }],
+    ['open', 'פתיחת מכירה', { title: 'הודעה משמחת', text: '**לכלל אנשי שלומנו הע"י בכל אתר ואתר**\nאי"ה כמידי חודש בחודשו נפתחה ההרשמה למכירת __עופות טריים__\n**של השחיטה המיוחדת שע"י איגוד רבני קארלין**\n\n**להלן רשימת המחירים לפי ק"ג, ההזמנות הן לפי קרטון שלם**\n{מחירים}\n\nהרישום ייפתח **ביום [יום]** בשעה [שעה]\nוייסגר ביום [יום] בשעה [שעה]\n\n**ההזמנות באמצעות האתר בלבד**\n{אתר}\nההספקה בעז"ה ביום [יום] בשעות [שעות]', sign: 'בברכה\nצדקת רבי יוחנן' }],
     ['close', 'סגירת ההרשמה', { title: 'הודעה חשובה', text: '**לכלל אנשי שלומנו הע"י**\n\nההרשמה למכירת חודש [חודש]\nתיסגר אי"ה **ביום [יום] בשעה [שעה]**\n\nלאחר מועד זה לא יהיה ניתן להזמין או לשנות הזמנה.', sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' }],
     ['dist', 'יום החלוקה', { title: 'חלוקת העופות', text: '**למזמינים במכירת חודש [חודש]**\n\nהחלוקה תתקיים אי"ה **ביום [יום]**\nבשעות [שעות]\n\nלכל אחד מוכן קרטון עם שמו.\nיש לקחת רק את הקרטון שעליו השם שלכם.', sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' }],
-    ['pay', 'תזכורת לתשלום', { title: 'תזכורת', text: '**למזמינים במכירת חודש [חודש]**\n\nמי שעדיין לא השלים את התשלום\nמתבקש להסדיר אותו באתר\n**עד יום [יום] בשעה [שעה]**', sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' }]
+    ['pay', 'תזכורת לתשלום', { title: 'תזכורת', text: '**למזמינים במכירת חודש [חודש]**\n\nמי שעדיין לא השלים את התשלום\nמתבקש להסדיר אותו באתר\n**עד יום [יום] בשעה [שעה]**\n\n{אתר}', sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' }]
   ];
   // הטקסט נשמר בשורות עם סימנים פנימיים (המשתמש לא רואה אותם): {r}/{c}/{l}/{j} יישור, «# » כותרת משנה, «* » שורת מחיר, «---» דף חדש,
-  // **מודגש**, __קו תחתון__, {130:טקסט} = 130% מגודל האות. בזיכרון: שורה = {t,al,pb,ch:[{c,b,u,p}]}.
+  // **מודגש**, __קו תחתון__, {130:טקסט} = 130% מגודל האות, {@כתובת|טקסט} = קישור. בזיכרון: שורה = {t,al,pb,ch:[{c,b,u,p,a}]}.
   var NT_AL = { r: 'right', c: 'center', l: 'left', j: 'justify' };
   function ntParse(l) {
     if (/^\s*-{3,}\s*$/.test(l)) return { pb: true, t: '', al: '', ch: [] };
-    var m = /^\s*(?:\{([rclj])\})?\s*(?:(#)\s*|(\*)\s+)?/.exec(l), o = { t: m[2] ? 'h' : m[3] ? 'p' : '', al: m[1] || '', ch: [] }, b = false, u = false, p = 100, k;
+    var m = /^\s*(?:\{([rclj])\})?\s*(?:(#)\s*|(\*)\s+)?/.exec(l), o = { t: m[2] ? 'h' : m[3] ? 'p' : '', al: m[1] || '', ch: [] }, b = false, u = false, p = 100, a = '', k;
     for (var i = m[0].length; i < l.length; i++) {
       var two = l.substr(i, 2);
       if (two === '**') { b = !b; i++; } else if (two === '__') { u = !u; i++; }
       else if ((k = /^\{(\d{2,3}):/.exec(l.substr(i, 5)))) { p = Math.min(400, Math.max(40, Number(k[1]))); i += k[0].length - 1; }
+      else if ((k = /^\{@([^|{}\s]+)\|/.exec(l.slice(i, i + 2100)))) { a = ntUrl(k[1]); i += k[0].length - 1; }
       else if (l.charAt(i) === '}' && p !== 100) p = 100;
-      else if (l.charAt(i) !== '\u2060') o.ch.push({ c: l.charAt(i), b: b, u: u, p: p });
+      else if (l.charAt(i) === '}' && a) a = '';
+      else if (l.charAt(i) !== '\u2060') o.ch.push({ c: l.charAt(i), b: b, u: u, p: p, a: a });
     }
     return o;
+  }
+  /** כתובת תקינה לקישור (אתר, מייל או טלפון), או ריק. */
+  function ntUrl(s) {
+    s = String(s || '').trim();
+    if (s && !/^(https?:|mailto:|tel:)/i.test(s)) { if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s) || !/^[^\s\/]+\.[^\s]{2,}/.test(s)) return ''; s = 'https://' + s; }
+    try { return s ? new URL(s).href.replace(/[|{}\s]/g, encodeURIComponent) : ''; } catch (e) { return ''; }
   }
   function ntRuns(ch, key, fn) {
     var out = '';
@@ -2210,19 +2218,20 @@
   function ntStr(ch) { return ch.map(function (x) { return x.c; }).join(''); }
   function ntLine(o) {
     if (o.pb) return '---';
-    return (o.al ? '{' + o.al + '}' : '') + (o.t === 'h' ? '# ' : o.t === 'p' ? '* ' : '') + ntRuns(o.ch, 'p', function (p, a) {
+    return (o.al ? '{' + o.al + '}' : '') + (o.t === 'h' ? '# ' : o.t === 'p' ? '* ' : '') + ntRuns(o.ch, 'a', function (h, all) { var w = ntRuns(all, 'p', function (p, a) {
       var s = ntRuns(a, 'b', function (b, x) {
         var w = ntRuns(x, 'u', function (u, y) { var q = ntStr(y).replace(/([*_])(?=\1)/g, '$1\u2060'); return u ? '__' + q + '__' : q; });
         return b ? '**' + w + '**' : w;
       });
-      return p === 100 ? s : '{' + p + ':' + s.replace(/\{/g, '(').replace(/\}/g, ')') + '}';
-    });
+      if (p !== 100 || h) s = s.replace(/\{/g, '(').replace(/\}/g, ')');
+      return p === 100 ? s : '{' + p + ':' + s + '}';
+    }); return h ? '{@' + h + '|' + w + '}' : w; });
   }
   function ntHtml(ch) {
-    return ntRuns(ch, 'p', function (p, a) {
+    return ntRuns(ch, 'a', function (h, all) { var w = ntRuns(all, 'p', function (p, a) {
       var s = ntRuns(a, 'b', function (b, x) { var w = ntRuns(x, 'u', function (u, y) { return u ? '<u>' + esc(ntStr(y)) + '</u>' : esc(ntStr(y)); }); return b ? '<b>' + w + '</b>' : w; });
       return p === 100 ? s : '<span style="font-size:' + p / 100 + 'em">' + s + '</span>';
-    });
+    }); return h ? '<a href="' + esc(h) + '" target="_blank" rel="noopener">' + w + '</a>' : w; });
   }
   function ntPlain(s) { return ntStr(ntParse(s).ch); }
   function ntPt(v) { return Math.min(NT.maxPt, Math.max(NT.minPt, NT.sizes[v] || Math.round(Number(v)) || 18)); }
@@ -2315,7 +2324,7 @@
       '<button class="btn" type="button" data-a="ntPdf">הורדת PDF</button><button class="btn" type="button" data-a="ntImg">הורדת תמונה</button></div>' +
       '<div class="nt-ed"><div class="card">' + inp('nt-name', 'שם לרשימה (לא מודפס)', n.name, 'למשל: פתיחת מכירת שבט') + inp('nt-date', 'תאריך או פרשה', b.date, 'פרשת ויגש תשפ"ז') +
       '<div class="nt-tb"><span>' + tb('undo', '↶', 'ביטול הפעולה האחרונה') + tb('redo', '↷', 'ביצוע מחדש') + '</span><span>' + tb('b', '<b>B</b>', 'מודגש') + tb('u', '<u>U</u>', 'קו תחתון') + tb('up', 'א<sup>+</sup>', 'הגדלת המסומן') + tb('dn', 'א<sup>−</sup>', 'הקטנת המסומן') + '</span><span>' +
-      al('r', 'יישור לימין') + al('c', 'יישור למרכז') + al('l', 'יישור לשמאל') + al('j', 'יישור לשני הצדדים') + '</span><span>' + tb('h', 'כותרת משנה') + tb('n', 'סעיף ממוספר') + tb('p', 'שורת מחיר') + '</span><span>' + tb('all', 'מחירון מהקטלוג') + tb('pg', 'דף חדש') + '</span></div>' +
+      al('r', 'יישור לימין') + al('c', 'יישור למרכז') + al('l', 'יישור לשמאל') + al('j', 'יישור לשני הצדדים') + '</span><span>' + tb('h', 'כותרת משנה') + tb('n', 'סעיף ממוספר') + tb('p', 'שורת מחיר') + '</span><span>' + tb('all', 'מחירון מהקטלוג') + tb('link', 'קישור לאתר') + tb('pg', 'דף חדש') + '</span></div>' +
       '<label>כותרת</label>' + rt('nt-title', 'כותרת', 'one') + '<label>תוכן המודעה</label>' + rt('nt-text', 'תוכן המודעה', 'big') + '<label>חתימה</label>' + rt('nt-sign', 'חתימה') +
       '<p class="small muted">כמו ב-Word: מסמנים טקסט ולוחצים על כפתור. יישור פועל על השורה שעומדים בה, או על כל השורות המסומנות.</p>' +
       '<div><label>גודל האות בכל המודעה</label><div class="nt-sz"><button class="btn" type="button" data-a="ntSize" data-d="-1" aria-label="הקטנת האות">−</button><b id="nt-size-v" aria-live="polite"></b><button class="btn" type="button" data-a="ntSize" data-d="1" aria-label="הגדלת האות">+</button><input type="hidden" id="nt-size" value="' + ntPt(b.size) + '"></div></div>' +
@@ -2367,7 +2376,7 @@
         if (c.nodeType === 3) {
           if (!c.data.length) continue;
           if (!cur) open(k);
-          for (var j = 0; j <= c.data.length; j++) { note(c, j); if (j < c.data.length) cur.ch.push({ c: /\s/.test(c.data.charAt(j)) ? ' ' : c.data.charAt(j), b: f.b, u: f.u, p: f.p }); }
+          for (var j = 0; j <= c.data.length; j++) { note(c, j); if (j < c.data.length) cur.ch.push({ c: /\s/.test(c.data.charAt(j)) ? ' ' : c.data.charAt(j), b: f.b, u: f.u, p: f.p, a: f.a }); }
         } else if (c.nodeName === 'BR') { if (!cur) open(k); cur = null; }
         else if (c.nodeType === 1 && /^(DIV|P|LI|UL|OL|H\d)$/.test(c.nodeName)) {
           cur = null;
@@ -2378,12 +2387,12 @@
           cur = null;
         } else if (c.nodeType === 1) {
           var st = c.style, w = st.fontWeight, em = /^([\d.]+)em$/.exec(st.fontSize), td = st.textDecorationLine || st.textDecoration || '';
-          walk(c, { b: /^(B|STRONG)$/.test(c.nodeName) || (w ? w === 'bold' || Number(w) >= 600 : f.b), u: c.nodeName === 'U' || /underline/.test(td) || f.u, p: em ? Math.round(em[1] * 100) : f.p }, k);
+          walk(c, { b: /^(B|STRONG)$/.test(c.nodeName) || (w ? w === 'bold' || Number(w) >= 600 : f.b), u: c.nodeName === 'U' || /underline/.test(td) || f.u, p: em ? Math.round(em[1] * 100) : f.p, a: c.nodeName === 'A' ? ntUrl(c.getAttribute('href')) : f.a }, k);
         }
       }
       note(n, i, true);
     };
-    walk(el, { b: false, u: false, p: 100 }, { t: '', al: '' });
+    walk(el, { b: false, u: false, p: 100, a: '' }, { t: '', al: '' });
     if (!L.length) { open({ t: '', al: '' }); }
     var end = [L.length - 1, L[L.length - 1].ch.length], fix = function (x) { return !x ? end.slice() : x[0] >= L.length ? end.slice() : x; };
     return { L: L, a: fix(a), z: fix(z || a), has: !!a };
@@ -2474,11 +2483,47 @@
       var s = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/\n$/, ''); if (!s) return;
       if (id === 'nt-title') s = s.replace(/\n+/g, ' ');
       var m = ntModel(el), a = m.a, z = m.z, A0 = m.L[a[0]], head = A0.ch.slice(0, a[1]), tail = m.L[z[0]].ch.slice(z[1]), like = head[head.length - 1] || tail[0] || { b: false, u: false, p: 100 };
-      var rows = s.split('\n').map(function (l) { return { t: A0.t, al: A0.al, ch: l.split('').map(function (c) { return { c: c, b: like.b, u: like.u, p: like.p }; }) }; });
+      var rows = s.split('\n').map(function (l) { return { t: A0.t, al: A0.al, ch: l.split('').map(function (c) { return { c: c, b: like.b, u: like.u, p: like.p, a: '' }; }) }; });
       rows[0].ch = head.concat(rows[0].ch); var lr = rows[rows.length - 1], end = lr.ch.length; lr.ch = lr.ch.concat(tail);
       Array.prototype.splice.apply(m.L, [a[0], z[0] - a[0] + 1].concat(rows));
       ntSet(el, m.L, [a[0] + rows.length - 1, end]); ntOp();
     });
+  }
+  function ntSite() { return location.origin + '/'; }
+  /** חלון הקישור: על טקסט מסומן, על קישור קיים שעומדים בו, או שורה חדשה «אתר: מכירת עופות». */
+  function ntLink(f) {
+    var m = ntModel(f), o = m.L[m.a[0]], x = m.a[1], y = m.z[1], same = m.a[0] === m.z[0], url = '';
+    if (!same) return toast('לקישור מסמנים מילים בשורה אחת');
+    var near = !o.pb && (x < y ? o.ch[x] : (o.ch[x - 1] && o.ch[x - 1].a ? o.ch[x - 1] : o.ch[x]));
+    if (near && near.a) { // כל הקישור הקיים
+      url = near.a; if (x === y) { x = o.ch.indexOf(near); y = x + 1; }
+      while (x > 0 && o.ch[x - 1].a === url) x--;
+      while (y < o.ch.length && o.ch[y].a === url) y++;
+    }
+    var has = x < y;
+    openModal('<h2>קישור לאתר</h2><p class="small muted">בקובץ ה-PDF לחיצה על המילים תפתח את הכתובת.</p><form id="nt-lf">' + (has ? '' : '<label>לפני הקישור</label><input name="pre" value="אתר:">') +
+      '<label>המילים שלוחצים עליהן</label><input name="text" required value="' + esc(has ? ntStr(o.ch.slice(x, y)) : 'מכירת עופות') + '"><label>הכתובת שנפתחת</label><input name="url" required dir="ltr" value="' + esc(url || ntSite()) + '">' +
+      '<div class="row" style="margin-top:14px"><button class="btn primary">' + (url ? 'עדכון' : 'הוספה') + '</button>' + (url ? '<button class="btn" type="button" id="nt-lx">הסרת הקישור</button>' : '') + '<button class="btn" type="button" id="nt-lc">ביטול</button></div></form>');
+    var done = function (at) { closeModal(); ntSet(f, m.L, at); ntOp(); };
+    $('nt-lc').onclick = closeModal;
+    if (url) $('nt-lx').onclick = function () { for (var i = x; i < y; i++) o.ch[i].a = ''; done([m.a[0], y]); };
+    $('nt-lf').onsubmit = function (e) {
+      e.preventDefault();
+      var d = e.target.elements, u = ntUrl(d.url.value), t = d.text.value.trim();
+      if (!u) return toast('הכתובת לא תקינה', true);
+      if (!t) return toast('צריך לכתוב את המילים שלוחצים עליהן', true);
+      if (has) {
+        var old = o.ch.slice(x, y), ch = t === ntStr(old).trim() ? old : t.split('').map(function (c) { return { c: c, b: old[0].b, u: old[0].u, p: old[0].p }; });
+        ch.forEach(function (c) { c.a = u; });
+        o.ch = o.ch.slice(0, x).concat(ch, o.ch.slice(y)); return done([m.a[0], x + ch.length]);
+      }
+      var mk = function (s, a) { return s.split('').map(function (c) { return { c: c, b: true, u: false, p: 100, a: a }; }); }, pre = d.pre.value.trim();
+      var add = (pre ? mk(pre + ' ', '') : []).concat(mk(t, u)), i = m.a[0];
+      if (!o.pb && !ntStr(o.ch).trim()) o.ch = add;
+      else if (f.id === 'nt-title') o.ch = o.ch.concat(mk(' ', ''), add);
+      else m.L.splice(++i, 0, { t: '', al: o.al || '', ch: add });
+      done([i, m.L[i].ch.length]);
+    };
   }
   A.ntIns = function (el) {
     var k = el.getAttribute('data-k'), f = ntField(), v = el.getAttribute('data-v');
@@ -2489,6 +2534,7 @@
       document.execCommand(k === 'b' ? 'bold' : 'underline');
       return ntOp();
     }
+    if (k === 'link') return ntLink(f);
     if (k === 'al') return ntEach(f, function (o) { o.al = v; });
     if (k === 'up' || k === 'dn') return ntEach(f, function (o, x, y) {
       for (var i = x; i < y; i++) o.ch[i].p = Math.min(400, Math.max(40, o.ch[i].p + (k === 'up' ? 10 : -10)));
@@ -2535,6 +2581,7 @@
   A.ntDrop = function () { ntDropDraft(); go('admin', { tab: 'notices' }); };
   A.ntNew = function (el) {
     var t = NT_TPL.filter(function (x) { return x[0] === el.getAttribute('data-k'); })[0], b = Object.assign({ date: '', sign: '' }, t[2]);
+    b.text = b.text.replace('{אתר}', function () { return '**אתר: **{@' + ntSite() + '|**מכירת עופות**}'; });
     if (b.text.indexOf('{מחירים}') < 0) return ntEditor({ name: '', body: b });
     return busy(el, ntPrices()).then(function (p) { b.text = b.text.replace('{מחירים}', function () { return p; }); ntEditor({ name: '', body: b }); }).catch(function () {});
   };
@@ -2567,15 +2614,21 @@
     var svgs = Array.prototype.map.call(document.querySelectorAll('#nt-pages .nt'), function (p) {
       return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="794" height="1123"><foreignObject x="0" y="0" width="794" height="1123"><div xmlns="http://www.w3.org/1999/xhtml"><style>' + NT.css.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</style>' + new XMLSerializer().serializeToString(p) + '</div></foreignObject></svg>');
     });
+    // מקום הקישורים בעמוד (יחסית לגודלו), לאזורים הלחיצים ב-PDF
+    var links = Array.prototype.map.call(document.querySelectorAll('#nt-pages .nt'), function (p) {
+      var r = p.getBoundingClientRect(), out = [];
+      Array.prototype.forEach.call(p.querySelectorAll('a[href]'), function (a) { Array.prototype.forEach.call(a.getClientRects(), function (q) { out.push({ url: a.href, x: (q.left - r.left) / r.width, y: (q.top - r.top) / r.height, w: q.width / r.width, h: q.height / r.height }); }); });
+      return out;
+    });
     return load(NT.blank).then(function (bg) {
-      return Promise.all(svgs.map(function (s) {
+      return Promise.all(svgs.map(function (s, pi) {
         return load(s).then(function (im) {
           var cv = document.createElement('canvas'), g = cv.getContext('2d'), k = 220 / 96;
           cv.width = Math.round(NT.W * k); cv.height = Math.round(NT.H * k);
           g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
           g.imageSmoothingQuality = 'high'; g.drawImage(bg, 0, 0, cv.width, cv.height);
           g.scale(k, k); g.drawImage(im, 0, 0);
-          return new Promise(function (ok, no) { cv.toBlob(function (b) { if (b) ok(b); else no(new Error('לא ניתן להכין את הקובץ בדפדפן הזה.')); }, 'image/jpeg', 0.93); }).then(function (b) { return { blob: b, w: cv.width, h: cv.height }; });
+          return new Promise(function (ok, no) { cv.toBlob(function (b) { if (b) ok(b); else no(new Error('לא ניתן להכין את הקובץ בדפדפן הזה.')); }, 'image/jpeg', 0.93); }).then(function (b) { return { blob: b, w: cv.width, h: cv.height, links: links[pi] }; });
         });
       }));
     });
@@ -2589,7 +2642,7 @@
   function ntBusy(el, p) { var t = el.textContent; el.textContent = 'מכין את הקובץ…'; busy(el, p).catch(function () {}).then(function () { el.textContent = t; }); }
   A.ntPdf = function (el) {
     ntBusy(el, ntJpgs().then(function (l) {
-      return Promise.all(l.map(function (x) { return x.blob.arrayBuffer().then(function (b) { return { d: new Uint8Array(b), w: x.w, h: x.h }; }); }));
+      return Promise.all(l.map(function (x) { return x.blob.arrayBuffer().then(function (b) { return { d: new Uint8Array(b), w: x.w, h: x.h, links: x.links }; }); }));
     }).then(function (l) { ntFile(jpgsToPdf(l, 210 * 96 / 25.4, 297 * 96 / 25.4), '.pdf'); toast('הקובץ ירד'); }));
   };
   A.ntImg = function (el) {
@@ -4531,7 +4584,7 @@
       });
     }).then(function (jpgs) { return jpgsToPdf(jpgs, W, H); }).finally(function () { fr.remove(); });
   }
-  /** תמונות JPEG של עמודים שלמים → קובץ PDF. W,H = גודל העמוד בפיקסלים (96 לאינץ'). */
+  /** תמונות JPEG של עמודים שלמים → קובץ PDF. links (רשות) = אזורים לחיצים, ביחס לגודל העמוד. W,H = גודל העמוד בפיקסלים (96 לאינץ'). */
   function jpgsToPdf(jpgs, W, H) {
       var parts = [], len = 0, at = [], enc = new TextEncoder(), pw = (W * 0.75).toFixed(2), ph = (H * 0.75).toFixed(2);
       var put = function (x) { if (typeof x === 'string') x = enc.encode(x); parts.push(x); len += x.length; };
@@ -4541,7 +4594,10 @@
       obj(2, '<</Type/Pages/Count ' + jpgs.length + '/Kids[' + jpgs.map(function (_, i) { return (3 + i * 3) + ' 0 R'; }).join(' ') + ']>>');
       jpgs.forEach(function (j, i) {
         var n = 3 + i * 3, c = 'q ' + pw + ' 0 0 ' + ph + ' 0 0 cm /I Do Q';
-        obj(n, '<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + pw + ' ' + ph + ']/Resources<</XObject<</I ' + (n + 2) + ' 0 R>>>>/Contents ' + (n + 1) + ' 0 R>>');
+        obj(n, '<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + pw + ' ' + ph + ']/Resources<</XObject<</I ' + (n + 2) + ' 0 R>>>>/Contents ' + (n + 1) + ' 0 R' + (j.links && j.links.length ? '/Annots[' + j.links.map(function (k) {
+          var f = function (v, of) { return (v * of).toFixed(2); };
+          return '<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[' + [f(k.x, pw), f(1 - k.y - k.h, ph), f(k.x + k.w, pw), f(1 - k.y, ph)].join(' ') + ']/A<</S/URI/URI(' + k.url.replace(/[\\()]/g, '\\$&') + ')>>>>';
+        }).join('') + ']' : '') + '>>');
         obj(n + 1, '<</Length ' + c.length + '>>', c);
         obj(n + 2, '<</Type/XObject/Subtype/Image/Width ' + j.w + '/Height ' + j.h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + j.d.length + '>>', j.d);
       });

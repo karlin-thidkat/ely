@@ -43,7 +43,7 @@ test('עדכון לא יוצר מודעה נוספת', () => {
 test('גודל אות: מספר נשמר, חריג נחתך לטווח, סימני גודל לא נכנסים לשם', () => {
   const s = (size) => ok('admin.notices.save', { id, name: 'שם חדש', body: Object.assign({}, body, { size }) }, admin).body.size;
   assert.deepStrictEqual([25, 500, 1, 'x'].map(s), [25, 48, 10, 18]);
-  assert.strictEqual(ok('admin.notices.save', { id, body: { title: '{r}{130:**גדול**} רגיל' } }, admin).name, 'גדול רגיל');
+  assert.strictEqual(ok('admin.notices.save', { id, body: { title: '{r}{@https://example.test/|{130:**גדול**}} רגיל' } }, admin).name, 'גדול רגיל');
 });
 test('ריקה, ארוכה מדי או לא קיימת – נדחית', () => {
   assert.strictEqual(code('admin.notices.save', { name: 'א', body: { text: '  ' } }, admin), 'VALIDATION');
