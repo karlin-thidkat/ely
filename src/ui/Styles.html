@@ -93,6 +93,15 @@
   tbody tr:hover { background: rgba(242,230,214,.35); }
   .table-wrap { overflow-x: auto; }
 
+  .ws small { display: block; color: var(--muted); } .ws td small.muted { display: inline; }
+  .ws input[type=text] { width: 96px; min-width: 0; padding: 9px 10px; text-align: center; font-weight: 600; } .ws input.odd { border-color: var(--bad); background: var(--bad-bg); }
+  .ws-g td { background: var(--surface-2); font-weight: 600; color: var(--brand-800); font-size: 13px; } .ws-ok { color: var(--ok); font-weight: 600; }
+  .ws-top { justify-content: space-between; } .ws-top h2 { margin: 0; }
+  .ws-f { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 10px; } .ws-c { padding: 2px 0; } .ws-c.odd { color: var(--bad); } .ws-c label { display: inline-flex; gap: 5px; margin: 0 6px; align-items: center; }
+  .ws-m { white-space: nowrap; }
+  .ws-bar { position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px 16px; box-shadow: var(--shadow); }
+  @media (max-width: 640px) { .ws-f { grid-template-columns: 1fr 1fr; } .ws-f input { grid-column: 1 / -1; } .ws th, .ws td { padding: 9px 6px; } .ws input[type=text] { width: 72px; } .ws-m { white-space: normal; } }
+
   /* ---------- תגיות והודעות ---------- */
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 999px; background: var(--sand); color: var(--brand-800); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .7; }

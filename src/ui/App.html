@@ -155,7 +155,7 @@
   function getToken() { try { return localStorage.getItem(TOKEN_KEY) || S.mem || ''; } catch (e) { return S.mem || ''; } }
   // ---------------- מטמון תצוגה בדפדפן ----------------
   // מסך שכבר נטען מוצג מיד, והנתונים העדכניים נטענים ברקע ומחליפים אותו. כל פעולת כתיבה מנקה את המטמון.
-  var READ_ACTIONS = /^(app\.boot|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(emails\.list|dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
+  var READ_ACTIONS = /^(app\.boot|admin\.weightSheet\.(list|match|preview)|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(emails\.list|dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
   var VC_KEY = 'poultry_vc';
   var VC = (function () { try { return JSON.parse(sessionStorage.getItem(VC_KEY) || '{}'); } catch (e) { return {}; } })();
   function vcGet(k) { return VC[k]; }
@@ -2169,7 +2169,7 @@
   // ---------------- ניהול מכירה ----------------
   var SALE_TABS = [
     ['הזמנות', [['orders', 'הזמנות'], ['payments', 'תשלומים'], ['pos', 'קופה']]],
-    ['הכנה וחלוקה', [['reports', 'דוחות'], ['labels', 'מדבקות'], ['stock', 'מלאי ביד']]],
+    ['הכנה וחלוקה', [['reports', 'דוחות'], ['labels', 'מדבקות'], ['wsheet', 'משקלים מהדף'], ['stock', 'מלאי ביד']]],
     ['הגדרת המכירה', [['details', 'פרטים'], ['products', 'מוצרים ומחירים'], ['cartons', 'קרטונים'], ['stations', 'תחנות']]],
     ['כספים', [['finance', 'סיכום כספי']]]
   ];
@@ -2926,6 +2926,174 @@
     return html;
   }
   /** מלאי ביד: כמה נשאר מכל מוצר (ק"ג / יחידות). יורד כשמוסיפים להזמנה שנסגרה או בקופה. */
+  // ---------------- משקלים מהדף ----------------
+  /** ההקלדה נשמרת בדפדפן (מזהי קרטונים ומספרים בלבד) עד השמירה, כדי שלא תלך לאיבוד ברענון. */
+  function wsKey() { return 'wsheet:' + S.ctx.v.sale.id; }
+  function wsStore() { var w = S.ctx.ws; try { if (Object.keys(w.vals).length) localStorage.setItem(wsKey(), JSON.stringify(w.vals)); else localStorage.removeItem(wsKey()); } catch (e) { /* ignore */ } }
+  function wsNum(v) { var s = String(v == null ? '' : v).trim().replace(',', '.'); return /^\d*\.?\d+$|^\d+\.$/.test(s) ? Number(s) : NaN; }
+  function wsOdd(v, max) { var n = wsNum(v); return !(n > 0) || n > max || n < max / 2; }
+  SALE_TAB.wsheet = function () {
+    sb('<div class="loading">טוען…</div>');
+    var saleId = S.ctx.v.sale.id;
+    call('admin.weightSheet.list', { saleId: saleId }).then(function (d) {
+      if (!S.ctx.v || S.ctx.v.sale.id !== saleId || S.ctx.tab !== 'wsheet') return;
+      var old = {}, vals = {}; try { old = JSON.parse(localStorage.getItem(wsKey()) || '{}') || {}; } catch (e) { /* ignore */ }
+      d.rows.forEach(function (r) { if (r.weightKg == null && old[r.cartonId]) vals[r.cartonId] = old[r.cartonId]; });
+      S.ctx.ws = { d: d, vals: vals, checked: {}, finish: true, prod: '', st: '', q: '' };
+      wsRender();
+    }).catch(fail);
+  };
+  function wsRender() {
+    var w = S.ctx.ws, d = w.d;
+    if (!d.rows.length) return sb('<div class="card"><p class="muted">אין קרטונים לשקילה בהזמנות מאושרות.</p></div>');
+    if (!d.linkMode) return sb('<div class="note">המסך הזה פועל רק בתשלום בקישור (נדרים פלוס).</div>');
+    if (!d.open) return sb('<div class="note">אפשר להזין משקלים רק אחרי שטבלאות המשקלים נפתחות. הן נפתחות לבד בבוקר שאחרי סגירת ההזמנות, או בכפתור «פתיחת טבלאות משקלים עכשיו» למעלה.</div>');
+    var uniq = function (k) { var o = {}; d.rows.forEach(function (r) { o[r[k] || '—'] = 1; }); return Object.keys(o); };
+    var opt = function (l, cur, all) { return '<option value="">' + all + '</option>' + l.map(function (x) { return '<option' + (x === cur ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); };
+    sb('<div class="card"><div class="row ws-top"><h2>משקלים מהדף</h2><button class="btn" type="button" data-a="wsPaste">הדבקת רשימה…</button></div>' +
+      '<p class="small muted">הקרטונים מופיעים בסדר של המדבקות. מקלידים משקל בק"ג ולוחצים Enter כדי לעבור לבא. שום דבר לא נשמר לפני מסך הבדיקה.</p>' +
+      '<div class="ws-f"><select id="ws-p" aria-label="מוצר">' + opt(uniq('productName'), w.prod, 'כל המוצרים') + '</select><select id="ws-s" aria-label="תחנה">' + opt(uniq('stationName'), w.st, 'כל התחנות') + '</select>' +
+      '<input id="ws-q" type="search" placeholder="שם, טלפון או מספר הזמנה" aria-label="חיפוש" value="' + esc(w.q) + '"></div></div>' +
+      '<div class="card table-wrap ws"><table><thead><tr><th>לקוח</th><th>מוצר</th><th>קרטון</th><th>משקל (ק"ג)</th></tr></thead><tbody id="ws-b"></tbody></table></div>' +
+      '<div class="ws-bar"><span id="ws-n"></span><button class="btn primary" type="button" data-a="wsCheck">בדיקה לפני שמירה</button></div>');
+    $('ws-p').onchange = function () { w.prod = this.value; wsRows(); };
+    $('ws-s').onchange = function () { w.st = this.value; wsRows(); };
+    $('ws-q').oninput = function () { w.q = this.value; wsRows(); };
+    var b = $('ws-b');
+    b.oninput = function (e) {
+      var id = e.target.getAttribute('data-w'); if (!id) return;
+      var v = e.target.value.trim(); if (v) w.vals[id] = v; else delete w.vals[id];
+      delete w.checked[id];
+      e.target.classList.toggle('odd', !!v && wsOdd(v, Number(e.target.getAttribute('data-max'))));
+      wsStore(); wsCount();
+    };
+    b.onkeydown = function (e) {
+      if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      var all = Array.prototype.slice.call(b.querySelectorAll('input')), i = all.indexOf(e.target); if (i < 0) return;
+      e.preventDefault();
+      var nx = all[i + (e.key === 'ArrowUp' ? -1 : 1)]; if (nx) { nx.focus(); nx.select(); nx.scrollIntoView({ block: 'center' }); }
+    };
+    wsRows();
+  }
+  function wsRows() {
+    var w = S.ctx.ws, q = w.q.toLowerCase().replace(/[-\s]/g, ''), last = '';
+    $('ws-b').innerHTML = w.d.rows.filter(function (r) {
+      return (!w.prod || r.productName === w.prod) && (!w.st || (r.stationName || '—') === w.st) && (!q || (r.name + r.phone + r.orderRef).toLowerCase().replace(/[-\s]/g, '').indexOf(q) >= 0);
+    }).map(function (r) {
+      var g = r.productName + ' · ' + (r.stationNumber ? r.stationNumber + ' ' : '') + (r.stationName || '—'), v = w.vals[r.cartonId] || '';
+      var h = g !== last ? '<tr class="ws-g"><td colspan="4">' + esc(g) + '</td></tr>' : ''; last = g;
+      return h + '<tr><td><b>' + esc(r.name) + '</b><small><span class="ltr">' + esc(r.phone) + '</span> · <span class="ltr">' + esc(r.orderRef) + '</span></small></td><td>' + esc(r.productName) + '</td><td>' + r.n + ' מתוך ' + r.of + '</td><td>' +
+        (r.weightKg != null ? '<span class="ws-ok">' + r.weightKg + ' ✓</span> <small class="muted">' + (r.byAdmin ? 'מנהל' : 'לקוח') + '</small>'
+          : '<input type="text" inputmode="decimal" autocomplete="off" dir="ltr" data-w="' + esc(r.cartonId) + '" data-max="' + r.maxWeightKg + '" value="' + esc(v) + '" class="' + (v && wsOdd(v, r.maxWeightKg) ? 'odd' : '') + '" aria-label="' + esc('משקל ' + r.name + ' ' + r.productName + ' קרטון ' + r.n) + '">') + '</td></tr>';
+    }).join('') || '<tr><td colspan="4" class="muted">לא נמצאו קרטונים</td></tr>';
+    wsCount();
+  }
+  function wsCount() {
+    var w = S.ctx.ws, typed = Object.keys(w.vals).length, miss = w.d.rows.filter(function (r) { return r.weightKg == null; }).length;
+    if ($('ws-n')) $('ws-n').innerHTML = 'הוקלדו <b>' + typed + '</b> · נשארו <b>' + (miss - typed) + '</b> מתוך ' + w.d.rows.length + ' קרטונים';
+  }
+  var WS_COLS = [['ref', /הזמנה/], ['phone', /טלפון|נייד/], ['name', /שם|לקוח/], ['product', /מוצר/], ['carton', /קרטון/], ['weight', /משקל|קילו|ק"ג/]];
+  /** טקסט מודבק → שורות. מפריד: טאב (אקסל) או |. כותרות מזוהות; בלעדיהן – 6 עמודות בסדר הקבוע. */
+  function wsParse(text) {
+    var rows = (text.indexOf('\t') >= 0 ? splitPaste(text) : text.replace(/\r\n?/g, '\n').split('\n').map(function (l) { return l.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(function (c) { return c.trim(); }); }))
+      .map(function (c, i) { return { c: c, line: i + 1 }; }).filter(function (r) { return r.c.some(Boolean) && !r.c.every(function (x) { return /^:?-*:?$/.test(x); }); });
+    if (!rows.length) throw new Error('הרשימה ריקה');
+    var map = {}, head = rows[0].c;
+    head.forEach(function (h, i) { WS_COLS.some(function (k) { if (map[k[0]] == null && k[1].test(h) && !/\d/.test(h)) { map[k[0]] = i; return true; } }); });
+    if (map.weight != null) rows.shift();
+    else if (head.length === 6) { map = {}; WS_COLS.forEach(function (k, i) { map[k[0]] = i; }); }
+    else throw new Error('לא זוהו העמודות. השורה הראשונה צריכה לכלול כותרות, ובהן «משקל».');
+    return rows.map(function (r) { var o = { line: r.line }; Object.keys(map).forEach(function (k) { o[k] = r.c[map[k]] || ''; }); return o; });
+  }
+  A.wsPaste = function () {
+    openModal('<h2>הדבקת רשימת משקלים</h2><p class="small muted">העמודות: מספר הזמנה, טלפון, שם, מוצר, קרטון, משקל. אפשר להדביק מאקסל, או רשימה שהוכנה מהסריקה. לא כל העמודות חובה, אבל צריך טלפון או מספר הזמנה, ומשקל.</p>' +
+      '<textarea id="ws-t" rows="9" aria-label="רשימת המשקלים"></textarea><div class="row" style="margin-top:14px"><button class="btn primary" type="button" id="ws-go">התאמה לקרטונים</button><button class="btn" type="button" id="ws-x">ביטול</button></div>');
+    $('ws-x').onclick = closeModal; $('ws-t').focus();
+    $('ws-go').onclick = function () {
+      var rows; try { rows = wsParse($('ws-t').value); } catch (e) { return fail(e); }
+      busy(this, call('admin.weightSheet.match', { saleId: S.ctx.v.sale.id, rows: rows })).then(function (d) {
+        var w = S.ctx.ws, put = 0, over = 0;
+        d.rows.forEach(function (r) {
+          if (r.problem || r.saved != null) return;
+          if (w.vals[r.cartonId] && wsNum(w.vals[r.cartonId]) !== r.weightKg) over++;
+          w.vals[r.cartonId] = String(r.weightKg); delete w.checked[r.cartonId]; put++;
+        });
+        wsStore(); wsRows();
+        var bad = d.rows.filter(function (r) { return r.problem; }), same = d.matched - put;
+        openModal('<h2>תוצאת ההתאמה</h2><p><b>' + put + '</b> משקלים נכנסו לטבלה.' + (same ? ' ' + same + ' כבר שמורים באותו משקל.' : '') + (over ? ' ' + over + ' החליפו משקל שהוקלד קודם.' : '') + ' עדיין לא נשמר כלום.</p>' +
+          (bad.length ? '<div class="note bad"><b>שורות שלא נכנסו: ' + bad.length + '.</b> צריך לבדוק מול הדף:</div><div class="table-wrap"><table><thead><tr><th>שורה</th><th>מה כתוב</th><th>הסיבה</th></tr></thead><tbody>' +
+            bad.map(function (r) { return '<tr><td>' + r.line + '</td><td class="small">' + esc(r.text) + '</td><td>' + esc(r.problem) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+          '<div class="row" style="margin-top:14px"><button class="btn primary" type="button" id="ws-x">סגירה</button></div>');
+        $('ws-x').onclick = closeModal;
+      }).catch(function () {});
+    };
+  };
+  function wsPayload() {
+    var w = S.ctx.ws;
+    return w.d.rows.filter(function (r) { return w.vals[r.cartonId]; }).map(function (r) { var n = wsNum(w.vals[r.cartonId]); return { cartonId: r.cartonId, weightKg: isNaN(n) ? '' : n, checked: !!w.checked[r.cartonId] }; });
+  }
+  A.wsCheck = function (el) {
+    var w = S.ctx.ws, rows = wsPayload();
+    if (!rows.length) return toast('עוד לא הוקלד משקל', true);
+    return busy(el, call('admin.weightSheet.preview', { saleId: S.ctx.v.sale.id, rows: rows, finish: w.finish })).then(function (d) { w.pv = d; wsPreview(); }).catch(function () {});
+  };
+  function wsMoney(o) {
+    if (o.action === 'NONE') return '<span class="muted">לא יישמר</span>';
+    if (o.action === 'SAVE') return '<span class="muted">רק שמירה' + (o.missing ? ' · חסרים עוד ' + o.missing : '') + '</span>';
+    var s = '<small>סופי ' + money(o.finalAmount) + ' · שולם ' + money(o.paid) + '</small>';
+    if (o.action === 'PAY_CHECK') return '<span class="chip warn">לבדוק תשלום</span>' + s;
+    if (o.action === 'PAY') return '<span class="chip bad">לתשלום ' + money(o.due) + '</span>' + (o.credit < 0 ? '<small>וגם יבוטל זיכוי קודם של ' + money(-o.credit) + '</small>' : '') + s;
+    if (o.action === 'CREDIT') return '<span class="chip ok">זיכוי ' + money(o.credit) + '</span>' + s;
+    return '<span class="chip">' + (o.credit < 0 ? 'זיכוי קטן ב-' + money(-o.credit) : 'בלי הפרש') + '</span>' + s;
+  }
+  function wsPreview() {
+    var w = S.ctx.ws, d = w.pv, t = d.totals, info = {};
+    w.d.rows.forEach(function (r) { info[r.cartonId] = r; });
+    var rank = function (o) { return o.rows.some(function (r) { return r.state !== 'OK' && r.state !== 'SAME'; }) ? 0 : 1; };
+    var list = d.orders.map(function (o, i) { return { o: o, i: i }; }).sort(function (a, b) { return rank(a.o) - rank(b.o) || a.i - b.i; });
+    sb('<div class="card"><h2>בדיקה לפני שמירה</h2><p><b>' + t.save + '</b> משקלים ב-<b>' + t.orders + '</b> הזמנות · זיכוי: <b>' + t.credit + '</b> (' + money(t.creditSum) + ') · לתשלום: <b>' + t.pay + '</b> (' + money(t.paySum) + ')' +
+      (t.payCheck ? ' · לבדוק תשלום: <b>' + t.payCheck + '</b>' : '') + '</p>' +
+      '<label class="row"><input type="checkbox" id="ws-fin"' + (w.finish ? ' checked' : '') + '> כשכל המשקלים של הלקוח מולאו, לאשר את ההזמנה ולחשב זיכוי או תשלום</label></div>' +
+      (t.check ? '<div class="note bad"><b>משקלים חריגים: ' + t.check + '.</b> הם יישמרו רק אחרי בדיקה מול הדף וסימון «נכון».</div>' : '') +
+      (t.diff + t.blocked ? '<div class="note bad"><b>משקלים שלא יישמרו: ' + (t.diff + t.blocked) + '.</b> הסיבה כתובה ליד כל אחד.</div>' : '') +
+      '<div class="card table-wrap ws"><table><thead><tr><th>לקוח</th><th>קרטונים</th><th>תוצאה</th></tr></thead><tbody>' + list.map(function (x) {
+        var o = x.o;
+        return '<tr><td><b>' + esc(o.name) + '</b><small class="ltr">' + esc(o.orderRef) + '</small></td><td>' + o.rows.map(function (r) {
+          var l = info[r.cartonId] || {}, checked = !!w.checked[r.cartonId];
+          return '<div class="ws-c' + (r.state === 'OK' || r.state === 'SAME' ? '' : ' odd') + '">' + esc(r.productName) + ' ' + (l.n || r.seq) + '/' + (l.of || '') + ': <b>' + esc(String(w.vals[r.cartonId])) + '</b>' + (r.why ? ' <span class="small">' + esc(r.why) + '</span>' : '') +
+            (r.state === 'CHECK' || checked ? ' <label><input type="checkbox" data-wsok="' + esc(r.cartonId) + '"' + (checked ? ' checked' : '') + '> נכון</label>' : '') + '</div>';
+        }).join('') + '</td><td class="ws-m">' + wsMoney(o) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<div class="note"><b>המשקלים שיישמרו הם סופיים</b> ואי אפשר לשנות אותם אחר כך. מי שמגיע לו זיכוי או שצריך להשלים תשלום יקבל מייל, כרגיל.</div>' +
+      '<div class="ws-bar"><button class="btn" type="button" data-a="wsBack">חזרה לתיקון</button><button class="btn primary" type="button" data-a="wsApply"' + (t.save ? '' : ' disabled') + '>שמירת ' + t.save + ' משקלים</button></div>');
+    $('ws-fin').onchange = function () { w.finish = this.checked; A.wsCheck(this); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-wsok]'), function (c) {
+      c.onchange = function () { var id = c.getAttribute('data-wsok'); if (c.checked) w.checked[id] = 1; else delete w.checked[id]; A.wsCheck(c); };
+    });
+  }
+  A.wsBack = function () { wsRender(); };
+  /** השמירה במנות של 15 הזמנות; אם מנה נכשלת – מה שנשמר קודם נשאר, והשאר נשאר מוקלד. */
+  A.wsApply = function (el) {
+    var w = S.ctx.ws, saleId = S.ctx.v.sale.id, n = 0, stale = [];
+    var todo = w.pv.orders.filter(function (o) { return o.save; }).map(function (o) {
+      return { hash: o.hash, rows: o.rows.map(function (r) { return { cartonId: r.cartonId, weightKg: r.weightKg, checked: !!w.checked[r.cartonId] }; }) };
+    });
+    var step = function () {
+      if (!todo.length) return Promise.resolve();
+      return call('admin.weightSheet.apply', { saleId: saleId, orders: todo.splice(0, 15), finish: w.finish }).then(function (d) {
+        n += d.cartons; stale = stale.concat(d.stale); d.saved.forEach(function (id) { delete w.vals[id]; }); wsStore();
+        el.textContent = 'נשמרו ' + n + '…';
+        return step();
+      });
+    };
+    document.querySelectorAll('.ws-bar button, .ws input, #ws-fin').forEach(function (x) { x.disabled = true; });
+    step().then(function () {
+      toast('נשמרו ' + n + ' משקלים' + (stale.length ? '. ' + stale.length + ' הזמנות השתנו בינתיים ולא נשמרו: ' + stale.map(function (x) { return x.name; }).join(', ') : ''), stale.length > 0);
+    }, function (e) { toast('נשמרו ' + n + ' משקלים, ואז אירעה תקלה: ' + ((e && e.message) || 'שגיאה') + '. השאר נשארו מוקלדים.', true); }).then(function () {
+      if (S.ctx.ws !== w) return;
+      SALE_TAB.wsheet(); refreshTodo(saleId);
+    });
+  };
   SALE_TAB.stock = function () {
     sb('<div class="loading">טוען…</div>');
     call('admin.stock.list', { saleId: S.ctx.v.sale.id }).then(function (d) { S.ctx.stock = d; sb(stockHtml(d)); }).catch(fail);
