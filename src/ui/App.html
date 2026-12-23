@@ -3510,7 +3510,7 @@
         d.stations.map(function (s) {
           return '<tr><td>' + shapeIcon(d.shapes, s.shape, 22) + '</td><td>' + esc(s.name) + '</td><td>' + s.orders.length + '</td>' +
             '<td><button class="btn small" data-a="prepPreview" data-k="station" data-dl="1" data-s="' + esc(s.id) + '">הורדת PDF</button> <button class="btn small" data-a="prepPreview" data-k="station" data-s="' + esc(s.id) + '">תצוגה מקדימה</button></td></tr>';
-        }).join('') + '</tbody></table></div>');
+        }).join('') + '</tbody></table></div>' + d.totals.filter(function (t) { return t.unit; }).map(function (t) { return unitReportHtml(d, t); }).join(''));
       Array.prototype.forEach.call(document.querySelectorAll('[data-prep-st]'), function (cb) {
         cb.onchange = function () {
           var st = Array.prototype.filter.call(document.querySelectorAll('[data-prep-st]'), function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-prep-st'); });
@@ -3550,16 +3550,38 @@
     }).join('') + '</tbody></table>';
   }
   /** מסמך הדוח (A4, מימין לשמאל). kind: factory | station */
-  function prepDoc(d, kind, stationId, withAddr) {
+  /** נתוני הדוח למוצר אחד שנמכר ביחידות (כבד): רק ההזמנות שיש בהן ממנו, ורק התחנות שיש בהן הזמנות כאלה. */
+  function unitPrep(d, pid) {
+    var o = Object.assign({}, d), only = function (x) { return x.productId === pid; };
+    o.stations = d.stations.map(function (s) {
+      return Object.assign({}, s, { totals: s.totals.filter(only), orders: s.orders.filter(function (x) { return x.items.some(only); }).map(function (x) { return Object.assign({}, x, { items: x.items.filter(only), missing: 0 }); }) });
+    }).filter(function (s) { return s.orders.length; });
+    return o;
+  }
+  function unitQty(s) { return s.totals.reduce(function (a, t) { return a + t.qty; }, 0); }
+  function unitReportHtml(d, t) {
+    var u = unitPrep(d, t.productId), at = ' data-a="prepPreview" data-p="' + esc(t.productId) + '"';
+    return secHead(esc(t.productName) + ' – דוח נציג לכל תחנה', '<span class="row"><button class="btn primary"' + at + ' data-k="stations" data-dl="1">הורדת כל התחנות – PDF אחד</button><button class="btn"' + at + ' data-k="stations">תצוגה מקדימה</button></span>') +
+      '<p class="muted small">רק מי שהזמין ' + esc(t.productName) + ', וכמה (' + esc(t.unitLabel) + ' ליחידה).</p>' +
+      '<div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>תחנה</th><th data-sum="">הזמנות</th><th data-sum="">כמות</th><th></th></tr></thead><tbody>' + u.stations.map(function (s) {
+        var b = at + ' data-k="station" data-s="' + esc(s.id) + '"';
+        return '<tr><td>' + shapeIcon(d.shapes, s.shape, 22) + '</td><td>' + esc(s.name) + '</td><td>' + s.orders.length + '</td><td><b>' + unitQty(s) + '</b></td>' +
+          '<td><button class="btn small"' + b + ' data-dl="1">הורדת PDF</button> <button class="btn small"' + b + '>תצוגה מקדימה</button></td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  function prepDoc(d, kind, stationId, withAddr, pid) {
+    var unit = pid ? d.totals.filter(function (t) { return t.productId === pid; })[0] : null;
+    if (unit) d = unitPrep(d, pid);
     var rep = kind !== 'factory';
     var all = kind === 'stations';   // כל דוחות הנציגים בקובץ אחד, כל תחנה בעמוד חדש
     var sts = rep && !all ? d.stations.filter(function (s) { return s.id === stationId; }) : d.stations;
     var title = all ? 'דוחות נציגים – כל התחנות' : rep ? 'דוח נציג – ' + (sts[0] ? sts[0].name : '') : 'דוח הכנה למפעל – כל התחנות';
-    var cols = '<th class="n">#</th><th>לקוח</th><th>טלפון</th>' + (withAddr ? '<th>כתובת</th>' : '') + '<th>מוצרים</th><th class="ref">הזמנה</th>' + (rep ? '<th class="ok">נמסר</th>' : '');
+    if (unit) title = unit.productName + ' – ' + title;
+    var cols = '<th class="n">#</th><th>לקוח</th><th>טלפון</th>' + (withAddr ? '<th>כתובת</th>' : '') + (unit ? '<th class="uq">' + esc(unit.productName) + '</th>' : '<th>מוצרים</th>') + '<th class="ref">הזמנה</th>' + (rep ? '<th class="ok">נמסר</th>' : '');
     var ncol = 5 + (withAddr ? 1 : 0) + (rep ? 1 : 0);
     var head = function (s) {
       return '<tr class="h"><td colspan="' + ncol + '"><div class="hd"><div class="shp">' + shapeSvg(d.shapes, s.shape) + '</div><div><div class="t">' + esc(s.name) + '</div>' +
-        '<div class="sub">' + esc(d.sale.name) + ' · ' + esc(rep ? 'דוח נציג תחנה' : 'דוח הכנה למפעל') + (s.address ? ' · ' + esc(s.address) : '') + ' · ' + s.orders.length + ' הזמנות</div></div></div></td></tr><tr>' + cols + '</tr>';
+        '<div class="sub">' + esc(d.sale.name) + ' · ' + esc((unit ? unit.productName + ' – ' : '') + (rep ? 'דוח נציג תחנה' : 'דוח הכנה למפעל')) + (s.address ? ' · ' + esc(s.address) : '') + ' · ' + s.orders.length + ' הזמנות</div></div></div></td></tr><tr>' + cols + '</tr>';
     };
     var sections = sts.map(function (s) {
       return '<section class="st"><table class="ord"><thead>' + head(s) + '</thead><tbody>' + s.orders.map(function (o, i) {
@@ -3567,10 +3589,11 @@
           (o.statusLabel ? '<div class="tag">' + esc(o.statusLabel) + '</div>' : '') + (o.payLabel && o.payState !== 'PAID' ? '<div class="tag">' + esc(o.payLabel) + '</div>' : '') + (o.missing ? '<div class="tag mk">⚠ חסר משקל ל-' + o.missing + ' קרטונים</div>' : '') + '</td>' +
           '<td class="ph"><span dir="ltr">' + esc(o.phone) + '</span>' + (o.phone2 ? '<br><span dir="ltr">' + esc(o.phone2) + '</span>' : '') + '</td>' +
           (withAddr ? '<td>' + esc([o.street, o.city].filter(Boolean).join(', ')) + '</td>' : '') +
-          '<td>' + o.items.map(prepItem).join('') + '</td><td class="ref" dir="ltr">' + esc(o.orderRef) + '</td>' + (rep ? '<td class="ok">☐</td>' : '') + '</tr>';
-      }).join('') + '</tbody></table><h3>סיכום כמויות – ' + esc(s.name) + '</h3>' + prepTotalsTable(s.totals) + prepStats(s.orders, s.totals) + '</section>';
+          (unit ? '<td class="uq"><b>' + o.items[0].qty + '</b><div class="w">' + esc(unit.unitLabel) + '</div></td>' : '<td>' + o.items.map(prepItem).join('') + '</td>') + '<td class="ref" dir="ltr">' + esc(o.orderRef) + '</td>' + (rep ? '<td class="ok">☐</td>' : '') + '</tr>';
+      }).join('') + '</tbody></table><h3>סיכום כמויות – ' + esc(s.name) + '</h3>' + (unit ? unitTotals([s], unit) : prepTotalsTable(s.totals) + prepStats(s.orders, s.totals)) + '</section>';
     }).join('');
     var summary = '';
+    if (unit && all && sts.length > 1) summary = '<section class="st"><div class="hd"><div><div class="t">' + esc(unit.productName) + ' – סיכום כל התחנות</div><div class="sub">' + esc(d.sale.name) + '</div></div></div>' + unitTotals(sts, unit) + '</section>';
     if (!rep && sts.length) {
       summary = '<section class="st"><div class="hd"><div><div class="t">סיכום המכירה – כמויות להכנה</div><div class="sub">' + esc(d.sale.name) + ' · ' + d.orderCount + ' הזמנות</div></div></div>' +
         '<table class="sum mx"><thead><tr><th>תחנה</th>' + d.totals.map(function (t) { return '<th>' + esc(t.productName) + (t.unit ? '<div class="w">' + esc(t.unitLabel) + '</div>' : '<div class="w">קרטונים</div>') + '</th>'; }).join('') + '</tr></thead><tbody>' +
@@ -3581,7 +3604,7 @@
     var css = '@page{size:A4;margin:11mm 9mm 14mm;@bottom-center{content:"עמוד " counter(page) " מתוך " counter(pages);font:8pt Arial,sans-serif;color:#666}}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#000}' +
       'body{font-family:"Segoe UI",Arial,sans-serif;direction:rtl;font-size:10.5pt;line-height:1.45;font-variant-numeric:tabular-nums}' +
       '@media screen{html{background:#d1d5db}body{max-width:210mm;margin:12px auto;padding:10mm 9mm;box-shadow:0 1px 6px rgba(0,0,0,.25)}.st+.st{margin-top:14mm;border-top:2px dashed #9ca3af;padding-top:8mm}}' +
-      '.st+.st{break-before:page;page-break-before:always}' +
+      '.st+.st{break-before:page;page-break-before:always;margin-top:4px}' +
       '*{-webkit-print-color-adjust:exact;print-color-adjust:exact}table{width:100%;border-collapse:collapse}th,td{border:.6pt solid #666;padding:4px 6px;vertical-align:top;text-align:right}th{background:#e4e4e4;font-size:9pt;font-weight:700;border-bottom:1.4pt solid #000}' +
       '.ord tbody tr:nth-child(even) td{background:#f5f5f5}.sum tbody tr:nth-child(even) td{background:#f5f5f5}' +
       'thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}' +
@@ -3590,9 +3613,17 @@
       '.n{width:7mm;text-align:center}.ref{width:20mm;font-family:monospace;font-size:9pt}.ok{width:12mm;text-align:center;font-size:14pt}.ph{white-space:nowrap}' +
       '.w{font-size:8.5pt;font-weight:normal}.tag{display:inline-block;border:.8pt solid #000;padding:0 4px;margin-top:2px;font-size:8.5pt;font-weight:700}.mk{font-weight:800}' +
       'tr.miss td{border-width:1.6pt}.sum{width:auto;min-width:60%}.mx{width:100%;font-size:9pt}.mx td,.mx th{text-align:center}.mx td:first-child,.mx th:first-child{text-align:right}.tot td{font-weight:800;border-top:1.6pt solid #000}' +
-      '.meta{font-size:8.5pt;margin-bottom:6px}';
+      '.uq{width:24mm;text-align:center}td.uq b{font-size:15pt;line-height:1.1}.meta{font-size:8.5pt;margin-bottom:6px}';
     var meta = '<div class="meta">הופק ' + esc(d.generatedAtText) + (d.sale.distributionAtText ? ' · חלוקה ' + esc(d.sale.distributionAtText) : '') + esc(prepFilterText(d)) + '</div>';
     return { title: title + ' – ' + d.sale.name, html: '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title + ' – ' + d.sale.name) + '</title><style>' + css + '</style></head><body>' + meta + sections + summary + '</body></html>' };
+  }
+  /** סיכום מוצר ביחידות: הזמנות וכמות לכל תחנה, ושורת סה"כ כשיש כמה תחנות. */
+  function unitTotals(sts, unit) {
+    var row = function (name, n, q, c) { return '<tr' + (c || '') + '><td>' + name + '</td><td>' + n + '</td><td><b>' + q + '</b></td></tr>'; };
+    var real = function (s) { return s.orders.filter(function (o) { return o.status === 'CONFIRMED'; }).length; };
+    var sum = function (f) { return sts.reduce(function (a, s) { return a + f(s); }, 0); };
+    return '<table class="sum"><thead><tr><th>תחנה</th><th>הזמנות</th><th>' + esc(unit.productName + ' (' + unit.unitLabel + ')') + '</th></tr></thead><tbody>' + sts.map(function (s) { return row(esc(s.name), real(s), unitQty(s)); }).join('') +
+      (sts.length > 1 ? row('סה"כ', sum(real), sum(unitQty), ' class="tot"') : '') + '</tbody></table>';
   }
   /** שורת סיכום מפורט לדוחות ההכנה והנציג: הזמנות, פריטים, תשלום, משקלים חסרים, סטטוסים. */
   function prepStats(orders, totals, stCount) {
@@ -3875,10 +3906,10 @@
     $('pv-pdf').focus();
   }
   A.prepPreview = function (el) {
-    var d = S.ctx.prep, kind = el.getAttribute('data-k'), sid = el.getAttribute('data-s') || '';
-    var doc = prepDoc(d, kind, sid, S.ctx.prepOpts.address);
+    var d = S.ctx.prep, kind = el.getAttribute('data-k'), sid = el.getAttribute('data-s') || '', pid = el.getAttribute('data-p') || '';
+    var doc = prepDoc(d, kind, sid, S.ctx.prepOpts.address, pid);
     var st = sid ? (d.stations.filter(function (s) { return s.id === sid; })[0] || {}).name : '';
-    var log = function () { call('admin.prep.logPrint', { saleId: d.sale.id, kind: kind, station: st || '' }).catch(function () {}); };
+    var log = function () { call('admin.prep.logPrint', { saleId: d.sale.id, kind: pid ? kind + '-unit' : kind, station: st || '' }).catch(function () {}); };
     if (el.getAttribute('data-dl')) downloadPdf(el, doc, log); else previewDoc(doc, log);
   };
   SALE_TAB.payments = function () {
