@@ -3289,7 +3289,7 @@
       var html = '<div class="card"><div class="row" style="gap:16px;flex-wrap:wrap;align-items:center">' +
         '<label class="row" style="color:inherit"><input type="checkbox" id="lbl-paid"' + (opts.onlyPaid ? ' checked' : '') + '> רק הזמנות ששולמו</label>' +
         '<span class="small">גיליון A4 עם ' + (L.cols * L.rows) + ' מדבקות (' + L.cols + ' לרוחב × ' + L.rows + ' לאורך) · מדבקה ' + L.pitchX + '×' + L.pitchY + ' מ"מ ברוטו, שטח הדפסה ' + L.netW + '×' + L.netH + ' מ"מ</span></div>' +
-        '<p class="small muted" style="margin:8px 0 0">כל מוצר מתחיל בדף שער (סיכום הקרטונים לפי תחנה), ואחריו גיליונות המדבקות שלו. הקובץ נפתח בתצוגה מקדימה; משם «הדפסה / שמירה כ-PDF». ' +
+        '<p class="small muted" style="margin:8px 0 0">כל מוצר מתחיל בדף שער (סיכום הקרטונים לפי תחנה), ואחריו גיליונות המדבקות שלו. הקובץ נפתח בתצוגה מקדימה; משם «הדפסה» או «הורדת PDF». ' +
         '<b>בחלון ההדפסה: נייר A4, קנה מידה 100% («גודל בפועל»), שוליים «ללא».</b></p>' +
         '<p style="margin:10px 0 0"><button class="btn" type="button" data-a="stationNumbers">מספרי התחנות במפעל…</button> <span class="small muted">במדבקה מודפס מספר התחנה במקום השם.</span></p>' +
         '<details style="margin-top:8px"><summary>כיול ההדפסה לגיליון ולמדפסת…</summary>' + labelCalibForm(L) + '</details></div>' + warn +
@@ -3501,15 +3501,15 @@
         '<div class="row" style="gap:18px;flex-wrap:wrap;align-items:center;margin-top:8px"><label style="margin:0">תשלום ' + sel('prep-pay', d.payFilters, opts.pay) + '</label>' +
         '<label style="margin:0">משקלים ' + sel('prep-w', d.weightFilters, opts.weights) + '</label>' +
         '<label class="row" style="color:inherit;margin:0"><input type="checkbox" id="prep-addr"' + (opts.address ? ' checked' : '') + '> כולל כתובת הלקוח</label></div>' +
-        '<p class="small muted" style="margin:8px 0 0">הדוח נפתח לתצוגה מקדימה. משם: «הדפסה / שמירה כ-PDF» – בחלון ההדפסה בוחרים מדפסת או «שמירה כ-PDF».</p></div>' + warn +
+        '<p class="small muted" style="margin:8px 0 0">הדוח נפתח לתצוגה מקדימה. משם: «הורדת PDF» שומר את הקובץ מיד, ו«הדפסה» שולח למדפסת.</p></div>' + warn +
         '<h2>דוח המפעל – כל התחנות</h2><p class="muted small">' + d.orderCount + ' הזמנות מאושרות' + (d.otherCount ? ' ועוד ' + d.otherCount + ' לא למסירה' : '') + ' ב-' + d.stations.length + ' תחנות. כל תחנה מתחילה בעמוד חדש; בסוף – סיכום לפי מוצר ותחנה.</p>' +
-        (d.orderCount + d.otherCount ? '<p><button class="btn primary" data-a="prepPreview" data-k="factory">תצוגה מקדימה של דוח המפעל</button></p>' : '<p class="muted">אין הזמנות לפי הסינון.</p>') +
+        (d.orderCount + d.otherCount ? '<p class="row"><button class="btn primary" data-a="prepPreview" data-k="factory" data-dl="1">הורדת דוח המפעל – PDF</button><button class="btn" data-a="prepPreview" data-k="factory">תצוגה מקדימה</button></p>' : '<p class="muted">אין הזמנות לפי הסינון.</p>') +
         '<h2>אקסל למפעל</h2><p class="muted small">שני גיליונות, בלי פרטי לקוחות: «לפי סוגי עופות» – סה"כ מכל סוג, ו«לפי תחנות» – כמה קרטונים מכל סוג לכל תחנה. רק הזמנות מאושרות, לפי הסינון שלמעלה.</p>' +
         (d.orderCount ? '<p><button class="btn primary" data-a="factoryXlsx">הורדת אקסל למפעל</button></p>' : '<p class="muted">אין הזמנות מאושרות לפי הסינון.</p>') +
-        '<h2>דוח נציג לכל תחנה</h2><div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>תחנה</th><th>הזמנות</th><th></th></tr></thead><tbody>' +
+        secHead('דוח נציג לכל תחנה', d.stations.length ? '<span class="row"><button class="btn primary" data-a="prepPreview" data-k="stations" data-dl="1">הורדת כל התחנות – PDF אחד</button><button class="btn" data-a="prepPreview" data-k="stations">תצוגה מקדימה</button></span>' : '') + '<div class="card table-wrap lst"><table><thead><tr><th>צורה</th><th>תחנה</th><th>הזמנות</th><th></th></tr></thead><tbody>' +
         d.stations.map(function (s) {
-          return '<tr><td>' + shapeIcon(d.shapes, s.shape, 22) + '</td><td>' + esc(s.name) + '</td><td>' + s.orders.length + (s.orders.some(function (o) { return o.missing; }) ? ' ' + chip('חסר משקל', 'bad') : '') + '</td>' +
-            '<td><button class="btn small" data-a="prepPreview" data-k="station" data-s="' + esc(s.id) + '">תצוגה מקדימה</button></td></tr>';
+          return '<tr><td>' + shapeIcon(d.shapes, s.shape, 22) + '</td><td>' + esc(s.name) + '</td><td>' + s.orders.length + '</td>' +
+            '<td><button class="btn small" data-a="prepPreview" data-k="station" data-dl="1" data-s="' + esc(s.id) + '">הורדת PDF</button> <button class="btn small" data-a="prepPreview" data-k="station" data-s="' + esc(s.id) + '">תצוגה מקדימה</button></td></tr>';
         }).join('') + '</tbody></table></div>');
       Array.prototype.forEach.call(document.querySelectorAll('[data-prep-st]'), function (cb) {
         cb.onchange = function () {
@@ -3551,9 +3551,10 @@
   }
   /** מסמך הדוח (A4, מימין לשמאל). kind: factory | station */
   function prepDoc(d, kind, stationId, withAddr) {
-    var rep = kind === 'station';
-    var sts = rep ? d.stations.filter(function (s) { return s.id === stationId; }) : d.stations;
-    var title = rep ? 'דוח נציג – ' + (sts[0] ? sts[0].name : '') : 'דוח הכנה למפעל – כל התחנות';
+    var rep = kind !== 'factory';
+    var all = kind === 'stations';   // כל דוחות הנציגים בקובץ אחד, כל תחנה בעמוד חדש
+    var sts = rep && !all ? d.stations.filter(function (s) { return s.id === stationId; }) : d.stations;
+    var title = all ? 'דוחות נציגים – כל התחנות' : rep ? 'דוח נציג – ' + (sts[0] ? sts[0].name : '') : 'דוח הכנה למפעל – כל התחנות';
     var cols = '<th class="n">#</th><th>לקוח</th><th>טלפון</th>' + (withAddr ? '<th>כתובת</th>' : '') + '<th>מוצרים</th><th class="ref">הזמנה</th>' + (rep ? '<th class="ok">נמסר</th>' : '');
     var ncol = 5 + (withAddr ? 1 : 0) + (rep ? 1 : 0);
     var head = function (s) {
@@ -3755,11 +3756,109 @@
       order.map(function (k) { return row(k, by[k]); }).join('') + row('סה"כ', by['\u0000'], true) + '</tbody></table></section>';
   }
   /** תצוגה מקדימה במסך מלא; משם הדפסה או «שמירה כ-PDF». */
+  /**
+   * קובץ PDF ישירות מהמסמך, בלי חלון ההדפסה: המסמך מצויר לעמודים (לפי @page שלו) וכל עמוד נשמר כתמונה.
+   * עמוד לא נחתך באמצע שורה, וכותרת טבלה חוזרת בעמוד הבא – כמו בהדפסה.
+   */
+  function pdfBlob(doc) {
+    var MM = 96 / 25.4, page = /@page\s*\{([^@}]*)/.exec(doc.html), css = page ? page[1] : '';
+    var land = /landscape/.test(css), W = (land ? 297 : 210) * MM, H = (land ? 210 : 297) * MM;
+    var m = (/margin:([^;}]*)/.exec(css) || ['', '10mm'])[1].trim().split(/\s+/).map(function (x) { return (parseFloat(x) || 0) * MM; });
+    var mt = m[0], mr = m.length > 1 ? m[1] : mt, mb = m.length > 2 ? m[2] : mt, ml = m.length > 3 ? m[3] : mr;
+    var cw = W - ml - mr, ch = H - mt - mb, numbered = /counter\(page\)/.test(doc.html), scale = 220 / 96;
+    var fr = document.createElement('iframe');
+    fr.style.cssText = 'position:fixed;left:-20000px;top:0;border:0;visibility:hidden;width:' + cw + 'px;height:' + ch + 'px';
+    fr.setAttribute('scrolling', 'no');
+    var ready = new Promise(function (ok) { fr.onload = ok; });
+    fr.srcdoc = doc.html.replace(/@media screen/g, '@media speech').replace(/@media print/g, '@media all');
+    document.body.appendChild(fr);
+    return ready.then(function () { return fr.contentDocument.fonts ? fr.contentDocument.fonts.ready : null; }).then(function () {
+      var D = fr.contentDocument, win = fr.contentWindow, body = D.body, EPS = 0.6;
+      var box = function (e) { var b = e.getBoundingClientRect(); return { t: b.top + win.scrollY, b: b.bottom + win.scrollY }; };
+      var forced = [], atoms = [], heads = [];
+      Array.prototype.forEach.call(body.querySelectorAll('*'), function (e) {
+        var c = win.getComputedStyle(e), b = box(e);
+        if (b.b - b.t < 0.5) return;
+        if (/page|always/.test(c.breakBefore)) forced.push(b.t);
+        if (/page|always/.test(c.breakAfter)) forced.push(b.b);
+        if (e.tagName === 'THEAD') heads.push({ t: b.t, b: b.b, end: box(e.parentNode).b });
+        var solid = e.tagName === 'TR' || /avoid/.test(c.breakInside) || (!e.closest('table') && !e.children.length);
+        if (/^(H[1-4]|THEAD)$/.test(e.tagName)) { b.b += 60; solid = true; }   // כותרת לא נשארת לבד בתחתית העמוד
+        if (solid && b.b - b.t < ch * 0.9) atoms.push(b);
+      });
+      var end = Math.max(box(body).b, body.scrollHeight), pages = [], y = 0;
+      while (y < end - 2 && pages.length < 400) {
+        var head = heads.filter(function (h) { return h.b <= y + EPS && h.end > y + EPS; })[0], hh = head ? head.b - head.t : 0;
+        var cut = Math.min(end, y + ch - hh);
+        var f = forced.filter(function (t) { return t > y + EPS && t <= cut + EPS; }).sort(function (a, b) { return a - b; })[0];
+        if (f != null) cut = f;
+        else if (cut < end) for (var again = true; again;) {
+          again = false;
+          atoms.forEach(function (a) { if (a.t > y + EPS && a.t < cut - EPS && a.b > cut + EPS && !(a.b > end)) { cut = a.t; again = true; } });
+        }
+        pages.push({ y: y, h: cut - y, head: head, hh: hh });
+        y = cut;
+      }
+      Array.prototype.forEach.call(body.querySelectorAll('script'), function (x) { x.remove(); });
+      var styles = Array.prototype.map.call(D.querySelectorAll('style'), function (x) { return x.textContent; }).join('\n');
+      var xml = new XMLSerializer().serializeToString(body);
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + cw + '" height="' + Math.ceil(end) + '"><foreignObject x="0" y="0" width="' + cw + '" height="' + Math.ceil(end) + '">' +
+        '<html xmlns="http://www.w3.org/1999/xhtml" dir="rtl" lang="he"><head><style>' + styles.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</style></head>' + xml + '</html></foreignObject></svg>';
+      var img = new Image();
+      return new Promise(function (ok, no) { img.onload = ok; img.onerror = function () { no(new Error('pdf')); }; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }).then(function () {
+        var jpgs = [], one = function (i) {
+          if (i >= pages.length) return jpgs;
+          var p = pages[i], cv = document.createElement('canvas'), g = cv.getContext('2d');
+          cv.width = Math.round(W * scale); cv.height = Math.round(H * scale);
+          g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+          g.scale(scale, scale);
+          var draw = function (sy, h, dy) { g.save(); g.beginPath(); g.rect(ml - 1, dy, cw + 2, h + 0.5); g.clip(); g.drawImage(img, ml, dy - sy); g.restore(); };
+          if (p.head) draw(p.head.t, p.hh, mt);
+          draw(p.y, p.h, mt + p.hh);
+          if (numbered) { g.fillStyle = '#666'; g.font = '8pt Arial, sans-serif'; g.textAlign = 'center'; g.direction = 'rtl'; g.fillText('עמוד ' + (i + 1) + ' מתוך ' + pages.length, W / 2, H - mb / 2 + 3); }
+          return new Promise(function (ok, no) { cv.toBlob(function (b) { if (b) ok(b); else no(new Error('pdf')); }, 'image/jpeg', 0.9); })
+            .then(function (b) { return b.arrayBuffer(); }).then(function (buf) { jpgs.push({ d: new Uint8Array(buf), w: cv.width, h: cv.height }); return one(i + 1); });
+        };
+        return one(0);
+      });
+    }).then(function (jpgs) {
+      var parts = [], len = 0, at = [], enc = new TextEncoder(), pw = (W * 0.75).toFixed(2), ph = (H * 0.75).toFixed(2);
+      var put = function (x) { if (typeof x === 'string') x = enc.encode(x); parts.push(x); len += x.length; };
+      var obj = function (n, dict, data) { at[n] = len; put(n + ' 0 obj\n' + dict); if (data) { put('\nstream\n'); put(data); put('\nendstream'); } put('\nendobj\n'); };
+      put('%PDF-1.4\n');
+      obj(1, '<</Type/Catalog/Pages 2 0 R>>');
+      obj(2, '<</Type/Pages/Count ' + jpgs.length + '/Kids[' + jpgs.map(function (_, i) { return (3 + i * 3) + ' 0 R'; }).join(' ') + ']>>');
+      jpgs.forEach(function (j, i) {
+        var n = 3 + i * 3, c = 'q ' + pw + ' 0 0 ' + ph + ' 0 0 cm /I Do Q';
+        obj(n, '<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + pw + ' ' + ph + ']/Resources<</XObject<</I ' + (n + 2) + ' 0 R>>>>/Contents ' + (n + 1) + ' 0 R>>');
+        obj(n + 1, '<</Length ' + c.length + '>>', c);
+        obj(n + 2, '<</Type/XObject/Subtype/Image/Width ' + j.w + '/Height ' + j.h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + j.d.length + '>>', j.d);
+      });
+      var start = len, total = at.length;
+      put('xref\n0 ' + total + '\n0000000000 65535 f \n');
+      for (var i = 1; i < total; i++) put(('0000000000' + at[i]).slice(-10) + ' 00000 n \n');
+      put('trailer\n<</Size ' + total + '/Root 1 0 R>>\nstartxref\n' + start + '\n%%EOF');
+      return new Blob(parts, { type: 'application/pdf' });
+    }).finally(function () { fr.remove(); });
+  }
+  function downloadPdf(btn, doc, done) {
+    var label = btn.textContent;
+    btn.textContent = 'מכין את הקובץ…';
+    busy(btn, pdfBlob(doc).catch(function () { throw new Error('לא ניתן להכין PDF בדפדפן הזה. אפשר ללחוץ «הדפסה» בתצוגה המקדימה ולבחור «שמירה כ-PDF».'); }).then(function (blob) {
+      var a = document.createElement('a'), url = URL.createObjectURL(blob);
+      a.href = url; a.download = docFileName(doc) + '.pdf';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      toast('הקובץ ירד');
+      if (done) done();
+    })).catch(function () {}).then(function () { btn.textContent = label; });
+  }
+  function docFileName(doc) { return String(doc.title || document.title).replace(/"/g, '״').replace(/[\\/:*?<>|]/g, ' '); }
   function previewDoc(doc, onPrint) {
     var old = $('pv'); if (old) old.remove();
     var box = document.createElement('div');
     box.className = 'pv'; box.id = 'pv';
-    box.innerHTML = '<div class="pv-bar"><b>' + esc(doc.title) + '</b><button class="btn primary" id="pv-print">הדפסה / שמירה כ-PDF</button><button class="btn" id="pv-close">סגירה</button></div><iframe title="תצוגה מקדימה"></iframe>';
+    box.innerHTML = '<div class="pv-bar"><b>' + esc(doc.title) + '</b><button class="btn primary" id="pv-pdf">הורדת PDF</button><button class="btn" id="pv-print">הדפסה</button><button class="btn" id="pv-close">סגירה</button></div><iframe title="תצוגה מקדימה"></iframe>';
     document.body.appendChild(box);
     var fr = box.querySelector('iframe');
     fr.srcdoc = doc.html;
@@ -3767,18 +3866,20 @@
     // שם קובץ ה-PDF נלקח מכותרת הדף הראשי – בזמן ההדפסה מחליפים אותה בכותרת המסמך (גרשיים " לא חוקיים בשם קובץ → ״)
     $('pv-print').onclick = function () {
       var keep = document.title;
-      document.title = String(doc.title || keep).replace(/"/g, '״').replace(/[\\/:*?<>|]/g, ' ');
+      document.title = docFileName(doc);
       fr.contentWindow.focus(); fr.contentWindow.print();
       setTimeout(function () { document.title = keep; }, 1000);
       if (onPrint) onPrint();
     };
-    $('pv-close').focus();
+    $('pv-pdf').onclick = function () { downloadPdf(this, doc, onPrint); };
+    $('pv-pdf').focus();
   }
   A.prepPreview = function (el) {
     var d = S.ctx.prep, kind = el.getAttribute('data-k'), sid = el.getAttribute('data-s') || '';
     var doc = prepDoc(d, kind, sid, S.ctx.prepOpts.address);
     var st = sid ? (d.stations.filter(function (s) { return s.id === sid; })[0] || {}).name : '';
-    previewDoc(doc, function () { call('admin.prep.logPrint', { saleId: d.sale.id, kind: kind, station: st || '' }).catch(function () {}); });
+    var log = function () { call('admin.prep.logPrint', { saleId: d.sale.id, kind: kind, station: st || '' }).catch(function () {}); };
+    if (el.getAttribute('data-dl')) downloadPdf(el, doc, log); else previewDoc(doc, log);
   };
   SALE_TAB.payments = function () {
     sb('<div class="loading">טוען…</div>');
