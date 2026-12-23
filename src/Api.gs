@@ -70,6 +70,7 @@ var Api = (function () {
   route('shop.payStarted', 'customer', true, function (ctx, p) { return Payments.payStarted(ctx.user, p); });
   route('weights.get', 'customer', false, function (ctx, p) { return Weights.get(ctx.user, p); });
   route('weights.save', 'customer', true, function (ctx, p) { return Weights.save(ctx.user, p); });
+  route('weights.report', 'customer', true, function (ctx, p) { return Weights.report(ctx.user, p); });
   route('weights.finish', 'customer', true, function (ctx, p) { return Weights.finish(ctx.user, p); });
   route('payment.check', 'customer', false, function (ctx, p) { return Payments.checkReturn(ctx.user, p); });
   route('payment.updateInfo', 'customer', false, function (ctx, p) { return Payments.paymentUpdateInfo(ctx.user, p); });
@@ -124,6 +125,7 @@ var Api = (function () {
   route('admin.payments.list', 'admin', false, function (ctx, p) { return Payments.listForSale(p.saleId); });
   route('admin.payments.refund', 'admin', true, function (ctx, p) { return Payments.refund(ctx.actor, p); });
   route('admin.weights.save', 'admin', true, function (ctx, p) { return Weights.adminSave(ctx.actor, p); });
+  route('admin.weights.fix', 'admin', true, function (ctx, p) { return Weights.adminFix(ctx.actor, p); });
   route('admin.weights.report', 'admin', false, function (ctx, p) { return Weights.adminReport(p.saleId); });
   route('admin.weights.remindPreview', 'admin', false, function (ctx, p) { return Weights.remindPreview(p.saleId); });
   route('admin.weights.remindSend', 'admin', true, function (ctx, p) { return Weights.remindSend(ctx.actor, p); });

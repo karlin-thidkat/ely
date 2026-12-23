@@ -73,9 +73,9 @@ var Todo = (function () {
     var weightsDone = false;
     if (ph === 'closed') add('weights', 'משקלים', 'wait', s.weightsOpenAt ? 'ייפתחו ללקוחות ' + Time.fmtLong(s.weightsOpenAt) : '');
     else {
-      weightsDone = !counts.missingWeights && !counts.weightsOpen;
-      add('weights', 'משקלים', weightsDone ? 'done' : 'open', counts.missingWeights ? 'חסר משקל ב-' + counts.missingWeights + ' הזמנות' : counts.weightsOpen ? counts.weightsOpen + ' הזמנות שהלקוח עוד לא אישר בהן' : 'כל המשקלים הוזנו',
-        { tab: 'orders', filter: counts.missingWeights ? 'MISSING_WEIGHTS' : 'OPEN' });
+      weightsDone = !counts.missingWeights && !counts.weightsOpen && !counts.disputes;
+      add('weights', 'משקלים', weightsDone ? 'done' : 'open', counts.disputes ? counts.disputes + ' לקוחות דיווחו שהמשקל לא תואם' : counts.missingWeights ? 'חסר משקל ב-' + counts.missingWeights + ' הזמנות' : counts.weightsOpen ? counts.weightsOpen + ' הזמנות שהלקוח עוד לא אישר בהן' : 'כל המשקלים הוזנו',
+        { tab: 'orders', filter: counts.disputes ? 'DISPUTES' : counts.missingWeights ? 'MISSING_WEIGHTS' : 'OPEN' });
     }
     var owing = counts.awaitingPayment + counts.paymentCheck + counts.chargeFailed;
     if (!owing && !weightsDone && !Payments.prepayMode()) add('payments', 'תשלומים', 'wait', 'אחרי המשקלים');

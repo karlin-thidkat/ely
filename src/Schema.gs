@@ -46,6 +46,7 @@ var SCHEMA = {
   OrderCartons: ['id', 'orderId', 'saleId', 'customerId', 'saleProductId', 'productName', 'cartonTypeName', 'seq:n',
     'maxWeightKg:n', 'status', 'weightKg:n', 'weightEnteredAt:n', 'finalWeightKg:n', 'weightSource', 'pricePerKg:n',
     'finalAmount:n', 'lockedAt:n', 'createdAt:n', 'updatedAt:n', 'unit:b', 'unitPrice:n', 'weightBy',
+    'disputeKg:n', 'disputeNote', 'disputeState', 'disputeAt:n',   // הלקוח דיווח שהמשקל לא תואם: OPEN / FIXED / REJECTED
     'addedAfterLock:b'],   // נוסף ע"י המנהל אחרי שהמשקלים אושרו
   WeightUpdates: ['id', 'cartonId', 'orderId', 'customerId', 'weightKg:n', 'kind', 'actorId', 'ts:n'],
 

@@ -305,6 +305,16 @@ var Templates = (function () {
           button(link('home', {}), 'לטבלת המשקלים'))
       };
     },
+    weightsReady: function (c, sale, order, cartons, deadline) {
+      return {
+        subject: 'המשקלים שלך נרשמו, נא לבדוק – ' + sale.name,
+        html: layout('נא לבדוק את המשקלים', '<p>שלום ' + e(c.name) + ',</p><p>רשמנו עבורך את המשקלים שנמדדו:</p><ul>' +
+          cartons.filter(function (x) { return !x.unit; }).map(function (x) { return '<li>' + e(x.productName) + ' (קרטון ' + x.seq + '): <b>' + x.weightKg + ' ק"ג</b></li>'; }).join('') + '</ul>' +
+          '<p><b>תואם למה שקיבלת?</b> יש להיכנס לטבלת המשקלים ולאשר.<br><b>לא תואם?</b> יש ללחוץ שם «לא תואם» ליד הקרטון ולרשום את המשקל שקיבלת, ונבדוק.</p>' +
+          (deadline ? '<p>אם לא נקבל תשובה עד ' + e(Time.fmtLong(deadline)) + ', ההזמנה תיסגר לפי המשקלים האלה.</p>' : '') +
+          button(link('weights', { order: order.id }), 'לבדיקת המשקלים'))
+      };
+    },
     chargeReceipt: function (c, sale, order, cartons) {
       var rows = cartonRows(cartons);
       return {
@@ -495,6 +505,10 @@ var Notify = (function () {
     weightsReminder: function (order, sale) {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue('WEIGHTS_REMINDER', c.email, Templates.weightsReminder(c, sale, Weights.defaultChargeAt(sale)), { dedupeKey: 'wrem:' + order.id });
+    },
+    weightsReady: function (order, sale) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('WEIGHTS_READY', c.email, Templates.weightsReady(c, sale, order, Weights.cartons(order.id), Weights.defaultChargeAt(sale)), { dedupeKey: 'wready:' + order.id });
     },
     chargeReceipt: function (order, sale, cartons) {
       var c = customer(order.customerId); if (!c) return;

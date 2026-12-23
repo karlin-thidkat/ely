@@ -1079,11 +1079,14 @@
   function renderWeights() {
     var w = S.ctx.w, o = w.order;
     var focusId = document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-id');
-    var html = '<div class="row space"><h1>טבלת משקלים – ' + esc(w.sale.name) + '</h1>' + chip(o.weightsStatusLabel, w.open ? 'warn' : 'ok') + '</div>';
+    var allSet = w.total > 0 && w.cartons.every(function (c) { return c.unit || c.byAdmin; });   // המנהל הזין הכל – ללקוח נשאר לבדוק
+    var html = '<div class="row space"><h1>טבלת משקלים – ' + esc(w.sale.name) + '</h1>' + chip(w.open && allSet ? 'ממתין לאישור שלך' : o.weightsStatusLabel, w.open ? 'warn' : 'ok') + '</div>';
     if (w.open && w.paused) html += '<div class="note bad" role="status"><b>' + esc(w.paused) + '</b></div>';
     if (w.fixOpen) html += '<div class="note warn" role="status"><b>עדכון חשוב:</b> לאחר בדיקה גילינו שמשקל ברירת המחדל לחיוב של חלק מהקרטונים נקבע נמוך מדי, ועדכנו את המשקל המרבי. ' +
       'אפשר להזין את המשקל בפועל של הקרטונים המסומנים עד <b>' + esc(w.fixUntilText) + '</b>. הסכום מחושב מחדש בכל שמירה. קרטון שלא יוזן לו משקל יחויב לפי המשקל המרבי המעודכן.</div>';
-    if (w.open) {
+    if (w.open && allSet) {
+      html += '<div class="note"><b>המשקלים כבר נרשמו עבורך. תואם למה שקיבלת?</b><br>אם כן, יש ללחוץ «המשקלים תואמים – אישור». אם לא, יש ללחוץ «לא תואם» ליד הקרטון ולרשום את המשקל שקיבלת.<br>בלי תשובה עד <b>' + esc(w.sale.defaultChargeAtText) + '</b>, ההזמנה תיסגר לפי המשקלים האלה.</div>';
+    } else if (w.open) {
       html += '<div class="note">יש להזין את המשקל בפועל (בק"ג) של כל קרטון. אפשר להזין בהדרגה – ההזנה נשמרת ואינה מחייבת. ' +
         'בסיום יש ללחוץ «אישור, סיימתי להזין את כל המשקלים».<br>אם לא יאושרו המשקלים עד <b>' + esc(w.sale.defaultChargeAtText) +
         '</b>: קרטון שהוזן לו משקל יחויב לפי המשקל שהוזן, וקרטון ללא משקל – לפי המשקל המרבי.</div>';
@@ -1103,7 +1106,7 @@
           ? '<input class="num" type="number" inputmode="decimal" step="0.001" min="0" value="' + (c.weightKg == null ? '' : c.weightKg) + '" data-ch="wsave" data-id="' + c.id + '" aria-label="משקל בפועל לקרטון ' + c.seq + '"' + (w.paused ? ' disabled' : '') + '>' +
             '<div class="small muted">' + esc(c.weightSourceLabel) + '</div>'
           : c.locked
-          ? kg(c.finalWeightKg) + '<div class="small muted">' + esc(c.weightSourceLabel) + '</div>'
+          ? kg(c.finalWeightKg) + '<div class="small muted">' + esc(c.weightSourceLabel) + '</div>' + reportCell(c)
           : (w.open ? '<input class="num" type="number" inputmode="decimal" step="0.001" min="0" value="' + (c.weightKg == null ? '' : c.weightKg) + '" data-ch="wsave" data-id="' + c.id + '" aria-label="משקל בפועל לקרטון ' + c.seq + '"' + (w.paused ? ' disabled' : '') + '>' : kg(c.weightKg));
         return '<tr class="' + (miss ? 'hl' : '') + '"><td>' + c.seq + '</td><td>' + esc(c.productName) + '<div class="small muted">' + esc(c.cartonTypeName) + '</div></td>' +
           '<td>' + kg(c.maxWeightKg) + '</td><td>' + cellW + (c.overMax ? '<div class="small" style="color:var(--warn,#b45309)">מעל המשקל המרבי</div>' : '') + '</td>' +
@@ -1123,7 +1126,7 @@
     if (Object.keys(S.ctx.missing).length) {
       html += '<div class="note bad">חסרים משקלים לקרטונים: ' + w.cartons.filter(function (c) { return S.ctx.missing[c.id]; }).map(function (c) { return esc(c.productName) + ' #' + c.seq; }).join(', ') + '</div>';
     }
-    if (w.open) html += '<p><button class="btn primary" data-a="finishWeights"' + (w.paused ? ' disabled' : '') + '>אישור, סיימתי להזין את כל המשקלים</button></p>';
+    if (w.open) html += '<p><button class="btn primary" data-a="finishWeights"' + (w.paused ? ' disabled' : '') + '>' + (allSet ? 'המשקלים תואמים – אישור' : 'אישור, סיימתי להזין את כל המשקלים') + '</button></p>';
     else {
       html += '<p>' + chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) + '</p>' + paidNote(o);
       if (o.payPending) watchPayment(o, function () { return call('weights.get', { orderId: o.id }).then(function (x) { return x.order; }); });
@@ -1135,6 +1138,20 @@
     setMain(html);
     if (focusId) { var el = document.querySelector('[data-id="' + focusId + '"]'); if (el) el.focus(); }
   }
+  function reportCell(c) {
+    if (c.disputeState === 'OPEN') return '<div class="small"><b>דיווחת: ' + c.disputeKg + ' ק"ג</b> · בבדיקה <button type="button" class="todo-m" data-a="reportCancel" data-id="' + esc(c.id) + '">ביטול הדיווח</button></div>';
+    return (c.disputeState === 'FIXED' ? '<div class="small">המשקל תוקן לאחר בדיקה</div>' : c.disputeState === 'REJECTED' ? '<div class="small">הדיווח נבדק, והמשקל נשאר</div>' : '') +
+      (c.canReport ? '<button type="button" class="todo-m" data-a="reportWeight" data-id="' + esc(c.id) + '">לא תואם?</button>' : '');
+  }
+  A.reportWeight = function (el) {
+    var id = el.getAttribute('data-id'), c = S.ctx.w.cartons.filter(function (x) { return x.id === id; })[0];
+    formModal({ title: 'המשקל לא תואם?', submit: 'שליחה לבדיקה', note: 'רשום אצלנו: <b>' + c.finalWeightKg + ' ק"ג</b>. המשקל והסכום לא ישתנו עד שנבדוק את הדיווח.', fields: [
+      { name: 'weightKg', label: c.productName + ' – המשקל שקיבלתי (ק"ג)', type: 'number', step: '0.001', min: 0, required: true },
+      { name: 'note', label: 'הערה (רשות)' }] }, function (d) {
+      return call('weights.report', { cartonId: id, weightKg: d.weightKg, note: d.note }).then(function (w) { S.ctx.w = w; renderWeights(); toast('הדיווח נשלח לבדיקה'); });
+    });
+  };
+  A.reportCancel = function (el) { busy(el, call('weights.report', { cartonId: el.getAttribute('data-id'), weightKg: null })).then(function (w) { S.ctx.w = w; renderWeights(); toast('הדיווח בוטל'); }).catch(function () {}); };
   /** מה ששולם מראש (כולל זיכוי שנוצל) – בגבייה מראש לפי משקל מרבי. */
   function paidAhead(o) { return r2((o.chargedAmount || 0) + (o.creditApplied || 0)); }
   /** בזמן הזנת המשקלים: שולם מראש מול הסכום לפי המשקלים – תוספת לתשלום או זיכוי. */
@@ -1324,6 +1341,7 @@
       tile(c.awaitingPayment, 'ממתינות לתשלום', 'AWAITING_PAYMENT', c.awaitingPayment ? 'warn' : 'ok') +
       (w ? tile(c.weightsDone + '<i> / ' + w + '</i>', 'משקלים הושלמו', 'OPEN', c.weightsOpen ? '' : 'ok', '<em class="pbar"><i style="width:' + Math.round(c.weightsDone * 100 / w) + '%"></i></em>')
         : tile(c.drafts, 'טיוטות שלא אושרו', 'DRAFT')) +
+      (c.disputes ? tile(c.disputes, 'דיווחו שהמשקל לא תואם', 'DISPUTES', 'bad') : '') +
       (c.missingWeights ? tile(c.missingWeights, 'הזמנות שחסר בהן משקל', 'MISSING_WEIGHTS', 'bad') : '') +
       (c.paymentCheck ? tile(c.paymentCheck, 'לבדיקת תשלום מראש', 'PAYMENT_CHECK', 'bad') : '') +
       (c.chargeFailed ? tile(c.chargeFailed, 'חיובים נכשלו', 'CHARGE_FAILED', 'bad') : '') + '</div>';
@@ -2939,7 +2957,7 @@
       if (!S.ctx.v || S.ctx.v.sale.id !== saleId || S.ctx.tab !== 'wsheet') return;
       var old = {}, vals = {}; try { old = JSON.parse(localStorage.getItem(wsKey()) || '{}') || {}; } catch (e) { /* ignore */ }
       d.rows.forEach(function (r) { if (r.weightKg == null && old[r.cartonId]) vals[r.cartonId] = old[r.cartonId]; });
-      S.ctx.ws = { d: d, vals: vals, checked: {}, finish: true, prod: '', st: '', q: '' };
+      S.ctx.ws = { d: d, vals: vals, checked: {}, finish: false, prod: '', st: '', q: '' };
       wsRender();
     }).catch(fail);
   };
@@ -3040,6 +3058,7 @@
   function wsMoney(o) {
     if (o.action === 'NONE') return '<span class="muted">לא יישמר</span>';
     if (o.action === 'SAVE') return '<span class="muted">רק שמירה' + (o.missing ? ' · חסרים עוד ' + o.missing : '') + '</span>';
+    if (o.action === 'WAIT') return '<small>צפוי, אחרי אישור הלקוח:</small>' + wsMoney(Object.assign({}, o, { action: o.expect }));
     var s = '<small>סופי ' + money(o.finalAmount) + ' · שולם ' + money(o.paid) + '</small>';
     if (o.action === 'PAY_CHECK') return '<span class="chip warn">לבדוק תשלום</span>' + s;
     if (o.action === 'PAY') return '<span class="chip bad">לתשלום ' + money(o.due) + '</span>' + (o.credit < 0 ? '<small>וגם יבוטל זיכוי קודם של ' + money(-o.credit) + '</small>' : '') + s;
@@ -3053,7 +3072,8 @@
     var list = d.orders.map(function (o, i) { return { o: o, i: i }; }).sort(function (a, b) { return rank(a.o) - rank(b.o) || a.i - b.i; });
     sb('<div class="card"><h2>בדיקה לפני שמירה</h2><p><b>' + t.save + '</b> משקלים ב-<b>' + t.orders + '</b> הזמנות · זיכוי: <b>' + t.credit + '</b> (' + money(t.creditSum) + ') · לתשלום: <b>' + t.pay + '</b> (' + money(t.paySum) + ')' +
       (t.payCheck ? ' · לבדוק תשלום: <b>' + t.payCheck + '</b>' : '') + '</p>' +
-      '<label class="row"><input type="checkbox" id="ws-fin"' + (w.finish ? ' checked' : '') + '> כשכל המשקלים של הלקוח מולאו, לאשר את ההזמנה ולחשב זיכוי או תשלום</label></div>' +
+      '<fieldset class="ws-r"><legend>מה קורה אחרי השמירה?</legend><label><input type="radio" name="ws-fin" value=""' + (w.finish ? '' : ' checked') + '><span><b>הלקוח בודק קודם</b><small>הלקוח מקבל מייל עם המשקלים, ומאשר באתר או מדווח שלא תואם. הזיכוי או התשלום יחושבו אחרי האישור' + (w.d.deadlineText ? ', או לבד ב' + esc(w.d.deadlineText) : '') + '.</small></span></label>' +
+      '<label><input type="radio" name="ws-fin" value="1"' + (w.finish ? ' checked' : '') + '><span><b>לסגור מיד</b><small>הזיכוי או התשלום מחושבים עכשיו. הלקוח עדיין יכול לדווח אחר כך שלא תואם.</small></span></label></fieldset></div>' +
       (t.check ? '<div class="note bad"><b>משקלים חריגים: ' + t.check + '.</b> הם יישמרו רק אחרי בדיקה מול הדף וסימון «נכון».</div>' : '') +
       (t.diff + t.blocked ? '<div class="note bad"><b>משקלים שלא יישמרו: ' + (t.diff + t.blocked) + '.</b> הסיבה כתובה ליד כל אחד.</div>' : '') +
       '<div class="card table-wrap ws"><table><thead><tr><th>לקוח</th><th>קרטונים</th><th>תוצאה</th></tr></thead><tbody>' + list.map(function (x) {
@@ -3064,9 +3084,9 @@
             (r.state === 'CHECK' || checked ? ' <label><input type="checkbox" data-wsok="' + esc(r.cartonId) + '"' + (checked ? ' checked' : '') + '> נכון</label>' : '') + '</div>';
         }).join('') + '</td><td class="ws-m">' + wsMoney(o) + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
-      '<div class="note"><b>המשקלים שיישמרו הם סופיים</b> ואי אפשר לשנות אותם אחר כך. מי שמגיע לו זיכוי או שצריך להשלים תשלום יקבל מייל, כרגיל.</div>' +
+      '<div class="note">טעות שמתגלה אחרי השמירה אפשר לתקן בדף ההזמנה, ב«תיקון משקל». הזמנה שכבר ננעלה מחושבת מיד, והלקוח מקבל מייל על זיכוי או תשלום, כרגיל.</div>' +
       '<div class="ws-bar"><button class="btn" type="button" data-a="wsBack">חזרה לתיקון</button><button class="btn primary" type="button" data-a="wsApply"' + (t.save ? '' : ' disabled') + '>שמירת ' + t.save + ' משקלים</button></div>');
-    $('ws-fin').onchange = function () { w.finish = this.checked; A.wsCheck(this); };
+    Array.prototype.forEach.call(document.getElementsByName('ws-fin'), function (x) { x.onchange = function () { w.finish = !!x.value; A.wsCheck(x); }; });
     Array.prototype.forEach.call(document.querySelectorAll('[data-wsok]'), function (c) {
       c.onchange = function () { var id = c.getAttribute('data-wsok'); if (c.checked) w.checked[id] = 1; else delete w.checked[id]; A.wsCheck(c); };
     });
@@ -3086,7 +3106,7 @@
         return step();
       });
     };
-    document.querySelectorAll('.ws-bar button, .ws input, #ws-fin').forEach(function (x) { x.disabled = true; });
+    document.querySelectorAll('.ws-bar button, .ws input, .ws-r input').forEach(function (x) { x.disabled = true; });
     step().then(function () {
       toast('נשמרו ' + n + ' משקלים' + (stale.length ? '. ' + stale.length + ' הזמנות השתנו בינתיים ולא נשמרו: ' + stale.map(function (x) { return x.name; }).join(', ') : ''), stale.length > 0);
     }, function (e) { toast('נשמרו ' + n + ' משקלים, ואז אירעה תקלה: ' + ((e && e.message) || 'שגיאה') + '. השאר נשארו מוקלדים.', true); }).then(function () {
@@ -3408,7 +3428,7 @@
   /** תשלום ומשקלים נספרים רק בהזמנות מאושרות – כמו באריחים שבראש המכירה. */
   function orderMatch(o, f) {
     if (!f || o.status === f) return true;
-    return o.status === 'CONFIRMED' && (f === 'MISSING_WEIGHTS' ? o.missingWeights > 0 : (o.paymentStatus === f || o.weightsStatus === f));
+    return o.status === 'CONFIRMED' && (f === 'MISSING_WEIGHTS' ? o.missingWeights > 0 : f === 'DISPUTES' ? o.disputes > 0 : (o.paymentStatus === f || o.weightsStatus === f));
   }
   function renderOrdersList(filter) {
     var list = S.ctx.orders.filter(function (o) { return orderMatch(o, filter); });
@@ -3419,7 +3439,7 @@
       return ra - rb || String(a.customerName).localeCompare(String(b.customerName), 'he');
     });
     var all = S.ctx.orders, count = function (f) { return all.filter(function (o) { return orderMatch(o, f); }).length; };
-    var tabsHtml = [['', 'הכל'], ['CONFIRMED', 'מאושרות'], ['DRAFT', 'טיוטות'], ['OPEN', 'ממתינות למשקלים'], ['AWAITING_PAYMENT', 'ממתינות לתשלום'], ['PAYMENT_CHECK', 'בדיקת תשלום מראש'], ['MISSING_WEIGHTS', 'חסר משקל'], ['CHARGE_FAILED', 'חיוב נכשל'], ['CANCELLED', 'בוטלו']].map(function (f) {
+    var tabsHtml = [['', 'הכל'], ['CONFIRMED', 'מאושרות'], ['DRAFT', 'טיוטות'], ['OPEN', 'ממתינות למשקלים'], ['AWAITING_PAYMENT', 'ממתינות לתשלום'], ['PAYMENT_CHECK', 'בדיקת תשלום מראש'], ['MISSING_WEIGHTS', 'חסר משקל'], ['DISPUTES', 'משקל לא תואם'], ['CHARGE_FAILED', 'חיוב נכשל'], ['CANCELLED', 'בוטלו']].map(function (f) {
       var n = count(f[0]);
       return n || !f[0] || f[0] === filter ? '<button type="button" class="' + (f[0] === filter ? 'on' : '') + '" data-a="orderFilter" data-f="' + f[0] + '" aria-pressed="' + (f[0] === filter) + '">' + f[1] + ' <b>' + n + '</b></button>' : '';
     }).join('');
@@ -3430,7 +3450,7 @@
       var st = (o.status !== 'CONFIRMED' ? chip(o.statusLabel, o.status === 'DRAFT' ? 'warn' : '') : '') + (o.hasDraft && o.status === 'CONFIRMED' ? chip('שינויים לא מאושרים', 'warn') : '');
       return '<tr><td data-s="' + esc(o.customerName) + '"><div class="who">' + avatar(o.customerName) + '<div><a href="#" ' + navAttr('adminOrder', { orderId: o.id }) + '>' + esc(o.customerName) + '</a>' + (st ? ' <div class="chips">' + st + '</div>' : '') + '</div></div></td><td class="ltr">' + esc(o.customerPhone || '') + '</td><td>' + esc(o.stationName) + '</td>' +
         '<td data-s="' + o.cartons + '"><b>' + o.cartons + '</b>' + (o.units ? ' <span class="small muted">+ ' + o.units + ' יח׳</span>' : '') + '</td>' +
-        '<td class="small">' + (o.missingWeights ? chip('חסר ל-' + o.missingWeights + ' קרטונים', 'bad') : esc(o.weightsStatusLabel)) + '</td>' +
+        '<td class="small">' + (o.disputes ? chip('הלקוח דיווח: לא תואם', 'bad') + ' ' : '') + (o.missingWeights ? chip('חסר ל-' + o.missingWeights + ' קרטונים', 'bad') : esc(o.weightsStatusLabel)) + '</td>' +
         '<td' + (isEst ? ' class="est" title="לפי המשקל המרבי"' : '') + ' data-s="' + (amount || 0) + '">' + (amount || o.finalAmount != null ? money(amount) : '—') + '</td>' +
         '<td data-s="' + (o.chargedAmount || 0) + '">' + (o.chargedAmount ? money(o.chargedAmount) : '—') + '</td>' +
         '<td>' + (o.paymentStatus ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</td></tr>';
@@ -4292,12 +4312,14 @@
         (o.missingWeights ? '<div class="note bad"><p><b>חסר משקל בפועל ל-' + o.missingWeights + ' קרטונים.</b> ' +
           (o.weightsStatus === 'OPEN' ? 'הלקוח עוד לא הזין להם משקל.' : 'ההזמנה ננעלה לפי המשקל המרבי לקרטונים האלה.') + ' אפשר להזין את המשקל בפועל במקום הלקוח.</p>' +
           (canAdminW ? '<button class="btn primary" data-a="adminWeights">הזנת משקלים חסרים…</button>' : '<p class="small muted">עדכון אחרי נעילה אפשרי רק בתשלום בקישור.</p>') + '</div>' : '') +
+        (o.cartons.some(function (c) { return c.disputeState === 'OPEN'; }) ? '<div class="note bad"><b>הלקוח דיווח שמשקל לא תואם.</b> המשקל והסכום לא ישתנו עד שתאשרו את התיקון.</div>' : '') +
         '<div class="card table-wrap"><table><thead><tr><th>#</th><th>מוצר</th><th>מרבי</th><th>הוזן</th><th>סופי</th><th>מקור</th><th>סכום</th><th></th></tr></thead><tbody>' +
         o.cartons.map(function (c) {
           return '<tr' + (c.missing ? ' class="hl"' : '') + '><td>' + c.seq + '</td><td>' + esc(c.productName) + '</td><td>' + kg(c.maxWeightKg) + '</td><td>' + (c.missing ? chip('חסר משקל', 'bad') : kg(c.weightKg)) + '</td><td>' + kg(c.finalWeightKg) + '</td>' +
             '<td class="small">' + esc(c.weightSourceLabel || '') + (c.weightByName ? '<div class="muted">' + esc(c.weightByName) + ' · ' + esc(c.weightEnteredAtText || '') + '</div>' : '') +
-            (c.addedAfterLock ? '<div>' + chip('נוסף אחרי הסגירה', 'warn') + '</div>' : '') + '</td><td>' + money(c.finalAmount) + '</td>' +
-            '<td>' + (c.addedAfterLock && o.canAddLocked ? '<button class="btn small danger" data-a="adminRemoveAdded" data-id="' + esc(c.id) + '">הסרה</button>' : '') + '</td></tr>';
+            (c.addedAfterLock ? '<div>' + chip('נוסף אחרי הסגירה', 'warn') + '</div>' : '') +
+            (c.disputeState === 'OPEN' ? '<div>' + chip('לפי הלקוח: ' + c.disputeKg + ' ק"ג', 'bad') + (c.disputeNote ? '<div>' + esc(c.disputeNote) + '</div>' : '') + '</div>' : c.disputeState === 'REJECTED' ? '<div class="muted">דיווח של הלקוח נדחה (' + c.disputeKg + ' ק"ג)</div>' : '') + '</td><td>' + money(c.finalAmount) + '</td>' +
+            '<td>' + (c.canFix ? '<button class="btn small' + (c.disputeState === 'OPEN' ? ' primary' : '') + '" data-a="weightFixOne" data-id="' + esc(c.id) + '">' + (c.disputeState === 'OPEN' ? 'בדיקת הדיווח…' : 'תיקון משקל…') + '</button> ' : '') + (c.addedAfterLock && o.canAddLocked ? '<button class="btn small danger" data-a="adminRemoveAdded" data-id="' + esc(c.id) + '">הסרה</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
     var prepaying = prepay() && o.status === 'CONFIRMED' && o.finalAmount == null && o.due > 0;
@@ -4321,12 +4343,30 @@
     html += '<h2>תשלומים</h2>' + paymentsTable(o.payments, false) + '<h2>היסטוריית פעולות</h2>' + auditTable(o.audit);
     setMain(html);
   }
+  /** תיקון משקל שמור, או טיפול בדיווח של הלקוח. ההפרש בכסף מוצג לפני האישור. */
+  A.weightFixOne = function (el) {
+    var o = S.ctx.o, id = el.getAttribute('data-id'), c = o.cartons.filter(function (x) { return x.id === id; })[0];
+    var now = c.finalWeightKg != null ? c.finalWeightKg : c.weightKg, price = (o.finalAmount != null ? c.pricePerKg : c.priceNow) || 0, dis = c.disputeState === 'OPEN';
+    openModal('<h2>' + (dis ? 'הלקוח דיווח שהמשקל לא תואם' : 'תיקון משקל') + '</h2><p>' + esc(o.customer.name) + ' · ' + esc(c.productName) + ' · קרטון ' + c.seq + '</p>' +
+      '<p>רשום עכשיו: <b>' + now + ' ק"ג</b>' + (dis ? '<br>לפי הלקוח: <b>' + c.disputeKg + ' ק"ג</b>' + (c.disputeNote ? '<br>הערה: ' + esc(c.disputeNote) : '') : '') + '</p>' +
+      '<label for="wx-v">המשקל הנכון (ק"ג)</label><input id="wx-v" type="number" inputmode="decimal" step="0.001" min="0" value="' + (dis ? c.disputeKg : now) + '"><p id="wx-d" class="small" aria-live="polite"></p>' +
+      '<div class="row" style="margin-top:14px"><button class="btn primary" type="button" id="wx-ok">תיקון המשקל</button>' + (dis ? '<button class="btn" type="button" id="wx-no">להשאיר ' + now + ' ק"ג</button>' : '') + '<button class="btn" type="button" id="wx-x">חזרה</button></div>');
+    var calc = function () {
+      var v = Number($('wx-v').value), d = r2(r2(v * price) - r2(now * price)), good = v > 0 && v !== now;
+      $('wx-ok').disabled = !good;
+      $('wx-d').innerHTML = !good ? '' : (d < 0 ? 'ההזמנה תקטן ב-<b>' + money(-d) + '</b>.' : 'ההזמנה תגדל ב-<b>' + money(d) + '</b>.') + (o.finalAmount != null ? ' הזיכוי או התשלום יתעדכנו מיד.' : ' הסכום הסופי יחושב כשההזמנה תאושר.') + (v > c.maxWeightKg ? ' <b>שימו לב: מעל המשקל המרבי (' + c.maxWeightKg + ').</b>' : '');
+    };
+    var send = function (b, p, msg) { busy(b, call('admin.weights.fix', p)).then(function (v) { closeModal(); S.ctx.o = v; renderAdminOrder(); toast(msg); }).catch(function () {}); };
+    $('wx-v').oninput = calc; $('wx-x').onclick = closeModal; calc();
+    $('wx-ok').onclick = function () { send(this, { cartonId: id, weightKg: $('wx-v').value, expected: now }, 'המשקל תוקן'); };
+    if (dis) $('wx-no').onclick = function () { send(this, { cartonId: id, reject: true }, 'המשקל נשאר ' + now + ' ק"ג'); };
+  };
   /** המנהל מזין משקל בפועל לקרטונים שחסר בהם משקל. משקל שכבר נשמר לא מוצג לעריכה (והשרת גם חוסם). */
   A.adminWeights = function () {
     var o = S.ctx.o, open = o.weightsStatus === 'OPEN';
     var miss = o.cartons.filter(function (c) { return c.missing; });
     formModal({ title: 'הזנת משקל בפועל – ' + (o.customer ? o.customer.name : ''), submit: 'שמירת המשקלים',
-      note: '<b>המשקל שיישמר הוא סופי:</b> לא ניתן יהיה לשנות אותו אחר כך, גם לא על ידי הלקוח. אפשר למלא רק חלק מהקרטונים. ההזנה מתועדת ביומן (מי ומתי).' +
+      note: 'הלקוח לא יוכל לשנות את המשקל שיישמר, אבל יוכל לדווח שהוא לא תואם. טעות אפשר לתקן אחר כך ב«תיקון משקל». אפשר למלא רק חלק מהקרטונים. ההזנה מתועדת ביומן (מי ומתי).' +
         (open ? '' : '<br>ההזמנה כבר ננעלה לפי המשקל המרבי: הסכום הסופי יחושב מחדש, וללקוח תישלח בקשת תשלום להפרש או יירשם לו זיכוי.'),
       fields: miss.map(function (c) {
         return { name: 'w_' + c.id, label: c.productName + ' – קרטון ' + c.seq + ' (מרבי ' + c.maxWeightKg + ' ק"ג)', type: 'number', step: '0.001', min: 0 };

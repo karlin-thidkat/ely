@@ -636,7 +636,7 @@ var Orders = (function () {
     var sale = Sales.getOrThrow(saleId);
     var stations = {};
     Sales.stations(saleId).forEach(function (s) { stations[s.id] = s.name; });
-    var missing = Weights.missingBySale(saleId);
+    var missing = Weights.missingBySale(saleId), disputes = Weights.disputesBySale(saleId);
     var cat = catalog(saleId);
     return Db.where('Orders', function (o) { return o.saleId === saleId; }).map(function (o) {
       // מוצר שנמכר ביחידות (כבד וכו') נספר בנפרד – הוא לא קרטון
@@ -648,7 +648,7 @@ var Orders = (function () {
         holdTotal: o.holdTotal, weightsStatus: o.weightsStatus || '', weightsStatusLabel: WEIGHTS_STATUS_LABELS[o.weightsStatus || ''],
         finalAmount: o.finalAmount, chargedAmount: o.chargedAmount, paymentStatus: o.paymentStatus || '',
         paymentStatusLabel: PAYMENT_STATUS_LABELS[o.paymentStatus || ''], hasDraft: o.draftItems != null && (o.draftItems || []).length > 0,
-        confirmedAtText: Time.fmt(o.confirmedAt), missingWeights: missing[o.id] || 0
+        confirmedAtText: Time.fmt(o.confirmedAt), missingWeights: missing[o.id] || 0, disputes: disputes[o.id] || 0
       };
     }).sort(function (a, b) { return String(a.customerName).localeCompare(String(b.customerName), 'he'); });
   }
@@ -673,6 +673,8 @@ var Orders = (function () {
     v.cartons = Weights.cartons(o.id).map(function (x) {
       var r = Object.assign({}, x);
       r.weightSourceLabel = x.unit ? 'מחיר קבוע' : (WEIGHT_SOURCE_LABELS[x.weightSource] || (x.weightKg != null ? 'הוזן ע"י הלקוח' : ''));
+      r.canFix = !x.unit && o.status === 'CONFIRMED' && !!o.weightsStatus && (x.finalWeightKg != null || x.weightKg != null) && (o.weightsStatus === 'OPEN' || Payments.linkMode());
+      if (o.weightsStatus === 'OPEN') r.priceNow = (cat.prods[x.saleProductId] || {}).pricePerKg;
       r.missing = !!o.weightsStatus && o.status === 'CONFIRMED' && Weights.isMissing(x);
       if (x.weightSource === 'ADMIN') {
         if (!(x.weightBy in admins)) { var a = Db.get('Customers', x.weightBy); admins[x.weightBy] = a ? a.name : ''; }

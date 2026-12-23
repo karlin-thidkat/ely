@@ -4,7 +4,8 @@
  * - match: מתאים שורות של רשימה (מספר הזמנה / טלפון / שם, מוצר, קרטון, משקל) לקרטונים. לא מנחש: כל ספק חוזר עם סיבה.
  * - preview: מה יישמר ומה יקרה בכסף לכל הזמנה. לא משנה דבר.
  * - apply: שומר רק הזמנות שלא השתנו מאז התצוגה המקדימה (hash לכל הזמנה), דרך Weights.adminSave.
- * משקל שכבר נשמר (של הלקוח או של המנהל) לא משתנה כאן לעולם; הפרש רק מוצג.
+ * משקל שכבר נשמר (של הלקוח או של המנהל) לא משתנה כאן לעולם; הפרש רק מוצג (התיקון – Weights.adminFix).
+ * finish=false (ברירת המחדל במסך): ההזמנה נשארת פתוחה, הלקוח מקבל מייל, בודק ומאשר או מדווח «לא תואם».
  */
 var WeightSheet = (function () {
   function norm(v) { return String(v == null ? '' : v).toLowerCase().replace(/["'׳״\-–.,()]/g, '').replace(/\s+/g, ' ').trim(); }
@@ -20,7 +21,7 @@ var WeightSheet = (function () {
         productId: l.productId, productName: l.productName, n: l.n, of: l.of, maxWeightKg: c.maxWeightKg, weightKg: c.weightKg == null ? null : c.weightKg,
         byAdmin: c.weightSource === 'ADMIN', ready: !!o.weightsStatus };
     });
-    return { sale: { id: sale.id, name: sale.name }, rows: rows, open: rows.some(function (r) { return r.ready; }), linkMode: Payments.linkMode() };
+    return { sale: { id: sale.id, name: sale.name }, rows: rows, open: rows.some(function (r) { return r.ready; }), deadlineText: sale.defaultChargeAt ? Time.fmtLong(Weights.defaultChargeAt(sale)) : '', linkMode: Payments.linkMode() };
   }
 
   /** «1», «1/2», «1 מתוך 2», «קרטון 1 מתוך 2» → { n, of } */
@@ -81,7 +82,7 @@ var WeightSheet = (function () {
     out.forEach(function (r) {
       if (!r.cartonId) return;
       var c = Db.get('OrderCartons', r.cartonId);
-      if (c.weightKg != null) { r.saved = c.weightKg; if (Math.abs(c.weightKg - r.weightKg) > 0.0005) r.problem = 'כבר שמור משקל אחר: ' + c.weightKg + ' ק"ג (לא ישתנה)'; }
+      if (c.weightKg != null) { r.saved = c.weightKg; if (Math.abs(c.weightKg - r.weightKg) > 0.0005) r.problem = 'כבר שמור משקל אחר: ' + c.weightKg + ' ק"ג (לתיקון: בדף ההזמנה)'; }
     });
     return { rows: out, matched: out.filter(function (r) { return r.cartonId && !r.problem; }).length, problems: out.filter(function (r) { return r.problem; }).length };
   }
@@ -106,7 +107,7 @@ var WeightSheet = (function () {
       else if (c.weightKg != null) {
         x.saved = c.weightKg;
         if (Math.abs(c.weightKg - w) <= 0.0005) set('SAME', 'כבר שמור אותו משקל');
-        else set('DIFF', 'שמור משקל אחר: ' + c.weightKg + ' ק"ג (לא ישתנה)');
+        else set('DIFF', 'שמור משקל אחר: ' + c.weightKg + ' ק"ג (לתיקון: בדף ההזמנה)');
       } else if (!open && c.weightSource !== 'MAX_DEFAULT') set('BLOCKED', 'הקרטון נעול');
       else if (w > Math.max(c.maxWeightKg * 3, 100)) set('BLOCKED', 'משקל לא הגיוני – אולי חסרה נקודה');
       else if (r.checked !== true && w > c.maxWeightKg) set('CHECK', 'מעל המשקל המרבי (' + c.maxWeightKg + ' ק"ג)');
@@ -117,9 +118,10 @@ var WeightSheet = (function () {
     });
     plan.missing = cs.filter(function (c) { return Weights.isMissing(c) && put[c.id] === undefined; }).length;
     if (plan.save) {
-      plan.finish = open && !!finish && !plan.missing && !held;
+      var full = open && !plan.missing && !held;
+      plan.finish = full && !!finish;
       plan.action = 'SAVE';
-      if (!open || plan.finish) {
+      if (!open || full) {
         var sum = Util.sum(cs, function (c) {
           var p = prods[c.saleProductId];
           if (!open) return put[c.id] !== undefined ? Util.money(put[c.id] * (c.pricePerKg || 0)) : (Number(c.finalAmount) || 0);
@@ -136,6 +138,7 @@ var WeightSheet = (function () {
         // כמו Payments.needsPaymentCheck: לא רשום תשלום מראש → ההזמנה תיעצר לבדיקה, ולא תישלח בקשה ללקוח
         var noPay = Payments.prepayMode() && !(charged > 0) && !(applied > 0) && before !== 'PAY_LATER' && (open || o.paymentStatus !== 'AWAITING_PAYMENT');
         plan.action = o.paymentStatus === 'PAYMENT_CHECK' || (plan.due > 0 && noPay) ? 'PAY_CHECK' : plan.due > 0 ? 'PAY' : plan.credit > 0 ? 'CREDIT' : 'EVEN';
+        if (full && !finish) { plan.expect = plan.action; plan.action = 'WAIT'; }   // הסכום רק צפוי – הלקוח בודק קודם
       }
     }
     plan.hash = Util.sha256Hex(JSON.stringify([o.id, o.status, o.weightsStatus || '', o.paymentStatus || '', plan.save, plan.finish, plan.action,
@@ -161,7 +164,7 @@ var WeightSheet = (function () {
     Util.assert(Payments.linkMode(), 'STATE', 'הזנה מרוכזת אפשרית רק בתשלום בקישור (נדרים פלוס)');
     var plans = groupRows(sale.id, p.rows).map(function (g) { return planOrder(g.orderId, g.rows, p.finish === true); });
     var cnt = function (st) { return Util.sum(plans, function (x) { return x.rows.filter(function (r) { return r.state === st; }).length; }); };
-    var act = function (a) { return plans.filter(function (x) { return x.action === a; }); };
+    var act = function (a) { return plans.filter(function (x) { return (x.expect || x.action) === a; }); };
     return { orders: plans, totals: {
       save: Util.sum(plans, function (x) { return x.save; }), orders: plans.filter(function (x) { return x.save; }).length,
       check: cnt('CHECK'), diff: cnt('DIFF'), blocked: cnt('BLOCKED'), same: cnt('SAME'),
@@ -184,6 +187,7 @@ var WeightSheet = (function () {
       if (!plan.save || plan.hash !== Util.str(x.hash, 64)) { res.stale.push({ orderId: plan.orderId, name: plan.name }); return; }
       var rows = plan.rows.filter(function (r) { return r.state === 'OK'; }).map(function (r) { return { cartonId: r.cartonId, weightKg: r.weightKg }; });
       Weights.adminSave(actor, { orderId: plan.orderId, weights: rows, finish: plan.finish });
+      if (plan.action === 'WAIT') Notify.weightsReady(Db.get('Orders', plan.orderId), sale);
       res.orders++; res.cartons += rows.length;
       rows.forEach(function (r) { res.saved.push(r.cartonId); });
     });
