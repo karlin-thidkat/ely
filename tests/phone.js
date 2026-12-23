@@ -134,6 +134,18 @@ test('existing customer with a full name only: first and last name are split for
   assert.strictEqual(u.profileComplete, true);
 });
 
+test('whatsappNumber: validated, public in boot, link in emails, empty = none', () => {
+  const html = () => J(g.Templates.debtReminder({ name: 'לקוח' }, [], 0)).html;
+  assert.ok(!/wa\.me/.test(html()));
+  const adm = admin;
+  fails('admin.settings.save', { settings: { whatsappNumber: '123' } }, adm, 'VALIDATION');
+  ok('admin.settings.save', { settings: { whatsappNumber: '+972 50-000-0000' } }, adm);
+  assert.strictEqual(ok('app.boot').whatsappNumber, '0500000000');
+  assert.ok(html().indexOf('https://wa.me/972500000000') > 0);
+  ok('admin.settings.save', { settings: { whatsappNumber: '' } }, adm);
+  assert.ok(!/wa\.me/.test(html()));
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

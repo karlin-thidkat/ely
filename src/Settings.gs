@@ -36,6 +36,7 @@ var Settings = (function () {
     businessName: 'מכירת עופות',
     subtitle: '',
     contactEmail: '',
+    whatsappNumber: '',            // וואטסאפ עסקי: כפתור «כתבו לנו בוואטסאפ» באתר ובמיילים. ריק = ללא כפתור
     footerText: '',
     termsUrl: '',
     accessibilityUrl: '',
@@ -126,6 +127,11 @@ var Settings = (function () {
       return Time.toInput(Time.fromInput(String(v).trim()));
     }
     if (key === 'contactEmail' && v) Util.assert(Util.isEmail(String(v).trim()), 'VALIDATION', 'כתובת מייל ליצירת קשר לא תקינה');
+    if (key === 'whatsappNumber') {
+      v = String(v || '').replace(/[^\d]/g, '').replace(/^972/, '0');
+      if (v) Util.assert(/^0\d{8,9}$/.test(v), 'VALIDATION', 'מספר הוואטסאפ לא תקין. כותבים מספר ישראלי מלא, למשל 05X-XXXXXXX');
+      return v;
+    }
     if (key === 'replyTo' && v) Util.assert(Util.isEmail(v), 'VALIDATION', 'כתובת Reply-To לא תקינה');
     if (key === 'adminAlertEmails' && v) {
       String(v).split(',').forEach(function (e) { Util.assert(Util.isEmail(e.trim()), 'VALIDATION', 'כתובת מנהל לא תקינה: ' + e); });

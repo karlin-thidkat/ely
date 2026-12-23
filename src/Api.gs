@@ -23,6 +23,7 @@ var Api = (function () {
       subtitle: Settings.get('subtitle'),
       footerText: Settings.get('footerText'),
       contactEmail: Settings.get('contactEmail'),
+      whatsappNumber: Settings.get('whatsappNumber'),
       termsUrl: Settings.get('termsUrl'),
       accessibilityUrl: Settings.get('accessibilityUrl'),
       googleEnabled: Auth.googleEnabled(),

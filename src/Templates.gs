@@ -9,9 +9,14 @@ var Templates = (function () {
     return '<div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#1f2933;max-width:620px;margin:auto">' +
       '<div style="background:#7a2e0e;color:#fff;padding:14px 18px;border-radius:8px 8px 0 0;font-size:18px;font-weight:bold">' + e(biz) + '</div>' +
       '<div style="border:1px solid #e5e7eb;border-top:none;padding:18px;border-radius:0 0 8px 8px">' +
-      '<h2 style="margin:0 0 12px;font-size:18px">' + e(title) + '</h2>' + body +
+      '<h2 style="margin:0 0 12px;font-size:18px">' + e(title) + '</h2>' + body + waLine() +
       '<p style="color:#6b7280;font-size:12px;margin-top:24px">הודעה זו נשלחה אוטומטית ממערכת ההזמנות.</p>' +
       '</div></div>';
+  }
+  /** «שאלות? כתבו לנו בוואטסאפ» בתחתית כל מייל, אם הוגדר מספר. */
+  function waLine() {
+    var n = Settings.get('whatsappNumber');
+    return n ? '<p style="margin-top:20px">שאלות? <a href="https://wa.me/972' + e(String(n).slice(1)) + '">כתבו לנו בוואטסאפ</a></p>' : '';
   }
   function button(href, text) {
     return '<p><a href="' + e(href) + '" style="display:inline-block;background:#b45309;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">' + e(text) + '</a></p>';
