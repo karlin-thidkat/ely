@@ -4,7 +4,9 @@
  */
 var Notices = (function () {
   var MAX = 300;
-  var SIZES = { normal: 1, large: 1, xlarge: 1 };
+  var SIZES = { normal: 18, large: 22, xlarge: 28 }; // שמות ישנים → גודל בנקודות, כמו ב-Word
+  function size(v) { var n = SIZES[v] || Math.round(Number(v)) || 18; return Math.min(48, Math.max(10, n)); }
+  function plain(s) { return s.replace(/^\{[rclj]\}/, '').replace(/\{\d{2,3}:([^{}]*)\}/g, '$1').replace(/\*\*|__/g, ''); }
 
   function clean(b) {
     b = b || {};
@@ -12,8 +14,8 @@ var Notices = (function () {
     var text = String(b.text == null ? '' : b.text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f]/g, '');
     Util.assert(text.length <= 12000, 'VALIDATION', 'הטקסט ארוך מדי');
     return {
-      date: Util.str(b.date, 80), title: Util.str(b.title, 120), text: text, sign: String(b.sign == null ? '' : b.sign).replace(/\r\n?/g, '\n').slice(0, 300),
-      bh: b.bh !== false, shabbat: b.shabbat !== false, size: SIZES[b.size] ? b.size : 'normal', align: b.align === 'justify' ? 'justify' : 'center'
+      date: Util.str(b.date, 80), title: Util.str(b.title, 400), text: text, sign: String(b.sign == null ? '' : b.sign).replace(/\r\n?/g, '\n').slice(0, 2000),
+      bh: b.bh !== false, shabbat: b.shabbat !== false, size: size(b.size), align: b.align === 'justify' ? 'justify' : 'center'
     };
   }
   function view(n) { return { id: n.id, name: n.name, body: clean(n.body), updatedAt: n.updatedAt, updatedAtText: Time.fmt(n.updatedAt) }; }
@@ -22,7 +24,7 @@ var Notices = (function () {
     return Db.all('Notices').sort(function (a, b) { return b.updatedAt - a.updatedAt; }).map(view);
   }
   function save(actor, p) {
-    var id = Util.str(p.id, 64), body = clean(p.body), name = Util.str(p.name, 80) || body.title;
+    var id = Util.str(p.id, 64), body = clean(p.body), name = Util.str(p.name, 80) || Util.str(plain(body.title), 80);
     Util.assert(name, 'VALIDATION', 'צריך לתת למודעה שם או כותרת');
     Util.assert(body.title || body.text.trim(), 'VALIDATION', 'המודעה ריקה');
     var row = { name: name, body: body, updatedAt: Time.now(), updatedBy: actor.id }, out;

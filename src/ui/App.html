@@ -2171,13 +2171,13 @@
   // ---------------- מודעות על הבלאנק ----------------
   // הטקסט מעוצב כ-HTML בגודל A4 (794×1123), ואותו HTML בדיוק מוצג בתצוגה ומצויר לקובץ. המידות והצבעים – לפי המודעות הקיימות.
   // הגופן נלקח מהמחשב (לא מופץ באתר); בלי הגופן מוצגת אזהרה.
-  var NT = { blank: 'assets/notice-blank.jpg', font: 'FbShefa Pro', W: 794, H: 1123, top: 284, bottom: 1072, sizes: { normal: 24, large: 30, xlarge: 38 }, min: 13 };
+  var NT = { blank: 'assets/notice-blank.jpg', font: 'FbShefa Pro', W: 794, H: 1123, top: 284, bottom: 1072, sizes: { normal: 18, large: 22, xlarge: 28 }, minPt: 10, maxPt: 48 };
   NT.css = '.nt{position:relative;width:794px;height:1123px;overflow:hidden;direction:rtl;text-align:center;color:#80350d;font:400 24px/1.6 "FbShefa Pro","SR_Shefa","FrankRuehl","David",serif;letter-spacing:normal;word-spacing:normal}' +
     '.nt div,.nt b,.nt u{box-sizing:border-box;margin:0;padding:0;color:inherit;font-family:inherit}.nt b{font-weight:700}' +
     '.nt .bh{position:absolute;top:224px;right:26px;font-size:17px}.nt .dt{position:absolute;top:250px;left:246px;font-size:17px}' +
     '.nt .bx{position:absolute;left:246px;right:26px;top:284px}.nt.sh .bx{right:52px}' +
     '.nt .ti{font-size:1.8em;font-weight:700;color:#632423;line-height:1.25;margin-bottom:.35em}.nt .su{font-size:1.15em;font-weight:700}.nt .ga{height:.7em}' +
-    '.nt .bx>div{text-wrap:balance}.nt .bx>.ju,.nt .li{text-wrap:wrap}.nt .ju{text-align:justify}.nt .li{display:flex;text-align:justify}.nt .li>div:first-child{flex:none;width:1.5em;text-align:right}.nt .li>div:last-child{flex:1}' +
+    '.nt .bx>div{text-wrap:balance}.nt .bx>.ju,.nt .bx>.ax,.nt .li{text-wrap:wrap}.nt .ju{text-align:justify}.nt .li{display:flex;text-align:justify}.nt .li>div:first-child{flex:none;width:1.5em;text-align:right}.nt .li>div:last-child{flex:1}' +
     '.nt .pr{display:flex;font-weight:700;text-align:right;margin:.2em 0}.nt .pr>div{flex:1;padding-right:.4em}.nt .sg{margin-top:1.2em}' +
     '.nt .sb{position:absolute;left:588px;top:722px;width:360px;height:40px;line-height:40px;font-size:30px;font-weight:700;white-space:nowrap;transform:rotate(-90deg);text-shadow:1px 2px 2px rgba(128,53,13,.35)}';
   var NT_TPL = [
@@ -2187,64 +2187,110 @@
     ['dist', 'יום החלוקה', { title: 'חלוקת העופות', text: '**למזמינים במכירת חודש [חודש]**\n\nהחלוקה תתקיים אי"ה **ביום [יום]**\nבשעות [שעות]\n\nלכל אחד מוכן קרטון עם שמו.\nיש לקחת רק את הקרטון שעליו השם שלכם.', sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' }],
     ['pay', 'תזכורת לתשלום', { title: 'תזכורת', text: '**למזמינים במכירת חודש [חודש]**\n\nמי שעדיין לא השלים את התשלום\nמתבקש להסדיר אותו באתר\n**עד יום [יום] בשעה [שעה]**', sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' }]
   ];
-  function ntInline(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/__(.+?)__/g, '<u>$1</u>'); }
-  /** טקסט → בלוקים: «# » כותרת משנה, «1. » סעיף, «* » שורת מחיר (שני טורים), שורה ריקה = רווח. */
-  function ntBlocks(text, align) {
+  // הטקסט נשמר בשורות עם סימנים פנימיים (המשתמש לא רואה אותם): {r}/{c}/{l}/{j} יישור, «# » כותרת משנה, «* » שורת מחיר, «---» דף חדש,
+  // **מודגש**, __קו תחתון__, {130:טקסט} = 130% מגודל האות. בזיכרון: שורה = {t,al,pb,ch:[{c,b,u,p}]}.
+  var NT_AL = { r: 'right', c: 'center', l: 'left', j: 'justify' };
+  function ntParse(l) {
+    if (/^\s*-{3,}\s*$/.test(l)) return { pb: true, t: '', al: '', ch: [] };
+    var m = /^\s*(?:\{([rclj])\})?\s*(?:(#)\s*|(\*)\s+)?/.exec(l), o = { t: m[2] ? 'h' : m[3] ? 'p' : '', al: m[1] || '', ch: [] }, b = false, u = false, p = 100, k;
+    for (var i = m[0].length; i < l.length; i++) {
+      var two = l.substr(i, 2);
+      if (two === '**') { b = !b; i++; } else if (two === '__') { u = !u; i++; }
+      else if ((k = /^\{(\d{2,3}):/.exec(l.substr(i, 5)))) { p = Math.min(400, Math.max(40, Number(k[1]))); i += k[0].length - 1; }
+      else if (l.charAt(i) === '}' && p !== 100) p = 100;
+      else if (l.charAt(i) !== '\u2060') o.ch.push({ c: l.charAt(i), b: b, u: u, p: p });
+    }
+    return o;
+  }
+  function ntRuns(ch, key, fn) {
+    var out = '';
+    for (var i = 0, j; i < ch.length; i = j) { for (j = i + 1; j < ch.length && ch[j][key] === ch[i][key]; j++); out += fn(ch[i][key], ch.slice(i, j)); }
+    return out;
+  }
+  function ntStr(ch) { return ch.map(function (x) { return x.c; }).join(''); }
+  function ntLine(o) {
+    if (o.pb) return '---';
+    return (o.al ? '{' + o.al + '}' : '') + (o.t === 'h' ? '# ' : o.t === 'p' ? '* ' : '') + ntRuns(o.ch, 'p', function (p, a) {
+      var s = ntRuns(a, 'b', function (b, x) {
+        var w = ntRuns(x, 'u', function (u, y) { var q = ntStr(y).replace(/([*_])(?=\1)/g, '$1\u2060'); return u ? '__' + q + '__' : q; });
+        return b ? '**' + w + '**' : w;
+      });
+      return p === 100 ? s : '{' + p + ':' + s.replace(/\{/g, '(').replace(/\}/g, ')') + '}';
+    });
+  }
+  function ntHtml(ch) {
+    return ntRuns(ch, 'p', function (p, a) {
+      var s = ntRuns(a, 'b', function (b, x) { var w = ntRuns(x, 'u', function (u, y) { return u ? '<u>' + esc(ntStr(y)) + '</u>' : esc(ntStr(y)); }); return b ? '<b>' + w + '</b>' : w; });
+      return p === 100 ? s : '<span style="font-size:' + p / 100 + 'em">' + s + '</span>';
+    });
+  }
+  function ntPlain(s) { return ntStr(ntParse(s).ch); }
+  function ntPt(v) { return Math.min(NT.maxPt, Math.max(NT.minPt, NT.sizes[v] || Math.round(Number(v)) || 18)); }
+  function ntDiv(o, cls) {
+    var c = [cls, o.al === 'j' ? 'ju' : o.al && o.al !== 'c' ? 'ax' : ''].filter(Boolean).join(' ');
+    return '<div' + (c ? ' class="' + c + '"' : '') + (o.al ? ' style="text-align:' + NT_AL[o.al] + '"' : '') + '>' + (ntHtml(o.ch) || '&#160;') + '</div>';
+  }
+  function ntBlocks(lines) {
     var out = [], pr = [];
     var flush = function () {
       if (!pr.length) return;
-      var half = Math.ceil(pr.length / 2), col = function (l) { return '<div>' + l.map(function (x) { return '<div>' + ntInline(x) + '</div>'; }).join('') + '</div>'; };
+      var half = Math.ceil(pr.length / 2), col = function (l) { return '<div>' + l.map(function (x) { return '<div>' + ntHtml(x.ch) + '</div>'; }).join('') + '</div>'; };
       out.push('<div class="pr">' + col(pr.slice(0, half)) + col(pr.slice(half)) + '</div>'); pr = [];
     };
-    text.replace(/^\n+|\s+$/g, '').split('\n').forEach(function (l) {
-      var m; l = l.trim();
-      if ((m = /^\*\s+(.+)$/.exec(l))) { pr.push(m[1]); return; }
+    lines.forEach(function (o) {
+      var s = ntStr(o.ch), m;
+      if (o.t === 'p' && s.trim()) { pr.push(o); return; }
       flush();
-      if (!l) out.push('<div class="ga"></div>');
-      else if ((m = /^#\s*(.+)$/.exec(l))) out.push('<div class="su">' + ntInline(m[1]) + '</div>');
-      else if ((m = /^(\d{1,2})[.)]\s+(.+)$/.exec(l))) out.push('<div class="li"><div>' + m[1] + '.</div><div>' + ntInline(m[2]) + '</div></div>');
-      else out.push('<div' + (align === 'justify' ? ' class="ju"' : '') + '>' + ntInline(l) + '</div>');
+      if (!s.trim()) out.push('<div class="ga"></div>');
+      else if (o.t === 'h') out.push(ntDiv(o, 'su'));
+      else if (o.al !== 'c' && (m = /^\s*(\d{1,2})[.)]\s+(?=\S)/.exec(s))) out.push('<div class="li"' + (o.al ? ' style="text-align:' + NT_AL[o.al] + '"' : '') + '><div>' + m[1] + '.</div><div>' + ntHtml(o.ch.slice(m[0].length)) + '</div></div>');
+      else out.push(ntDiv(o));
     });
     flush();
     return out.join('');
   }
   function ntPages(b) {
-    var parts = b.text.split(/^[ \t]*-{3,}[ \t]*$/m), last = parts.length - 1;
+    var parts = [[]], blank = function (o) { return !ntStr(o.ch).trim(); };
+    b.text.split('\n').map(ntParse).forEach(function (o) { if (o.pb) parts.push([]); else parts[parts.length - 1].push(o); });
+    var last = parts.length - 1;
     return parts.map(function (t, i) {
+      while (t.length && blank(t[0])) t.shift();
+      while (t.length && blank(t[t.length - 1])) t.pop();
       // כותרת משנה בראש עמוד המשך = כותרת העמוד
-      var h = i && /^\s*#\s*(.+)/.exec(t), ti = i ? (h ? h[1] : '') : b.title;
-      if (h) t = t.slice(h[0].length);
+      var ti = i ? (t.length && t[0].t === 'h' ? t.shift() : null) : ntParse(b.title);
       return '<div class="nt' + (b.shabbat ? ' sh' : '') + '">' + (b.bh ? '<div class="bh">ב"ה</div>' : '') + (b.date && !i ? '<div class="dt">' + esc(b.date) + '</div>' : '') +
-        '<div class="bx">' + (ti ? '<div class="ti">' + ntInline(ti) + '</div>' : '') + ntBlocks(t, b.align) +
-        (i === last && b.sign.trim() ? '<div class="sg">' + b.sign.trim().split('\n').map(function (l) { return '<div>' + (ntInline(l) || '&#160;') + '</div>'; }).join('') + '</div>' : '') + '</div>' +
+        '<div class="bx">' + (ti && !blank(ti) ? ntDiv(ti, 'ti') : '') + ntBlocks(t) +
+        (i === last && b.sign.trim() ? '<div class="sg">' + b.sign.trim().split('\n').map(function (l) { return ntDiv(ntParse(l)); }).join('') + '</div>' : '') + '</div>' +
         (b.shabbat ? '<div class="sb">אין לקרוא בשבת</div>' : '') + '</div>';
     });
   }
-  /** מקטין את האות עד שהטקסט נכנס בעמוד. מחזיר false אם גם בגודל המזערי לא נכנס. */
+  /** מקטין את האות עד שהטקסט נכנס בעמוד. מחזיר את הגודל בפועל (נקודות), או 0 אם גם בגודל המזערי לא נכנס. */
   function ntFit(pg, size) {
-    var bx = pg.querySelector('.bx'), room = NT.bottom - NT.top, s = NT.sizes[size] || NT.sizes.normal;
+    var bx = pg.querySelector('.bx'), room = NT.bottom - NT.top, s = ntPt(size), px = function () { return s * 4 / 3 + 'px'; };
     var over = function () { return bx.scrollHeight > room || bx.scrollWidth > bx.clientWidth + 1; };
-    for (bx.style.fontSize = s + 'px'; over() && s > NT.min; bx.style.fontSize = s + 'px') s -= 0.5;
+    for (bx.style.fontSize = px(); over() && s > NT.minPt; bx.style.fontSize = px()) s = Math.max(NT.minPt, s - 0.5);
     var ok = !over(), free = room - bx.scrollHeight;
     bx.style.top = NT.top + (ok ? Math.min(90, Math.max(0, Math.round(free / 4))) : 0) + 'px';
-    return ok;
+    return ok ? s : 0;
   }
   function ntHasFont() {
     var g = document.createElement('canvas').getContext('2d'), w = function (f) { g.font = '60px ' + f; return g.measureText('השחיטה המיוחדת אבגד 123').width; };
     return ['monospace', 'serif', 'sans-serif'].some(function (f) { return Math.abs(w('"' + NT.font + '",' + f) - w(f)) > 0.5; });
   }
   function ntRead() {
-    return { date: $('nt-date').value.trim(), title: $('nt-title').value.trim(), text: $('nt-text').value, sign: $('nt-sign').value, bh: $('nt-bh').checked, shabbat: $('nt-sh').checked, size: $('nt-size').value, align: $('nt-align').value };
+    return { date: $('nt-date').value.trim(), title: ntGet('nt-title').trim(), text: ntGet('nt-text'), sign: ntGet('nt-sign'), bh: $('nt-bh').checked, shabbat: $('nt-sh').checked, size: ntPt($('nt-size').value), align: 'center' };
   }
   function ntDraw() {
     var box = $('nt-pages'); if (!box) return;
-    var b = ntRead(), bad = [], w = box.clientWidth || 400, k = w / NT.W;
+    var b = ntRead(), real = b.size, bad = [], w = box.clientWidth || 400, k = w / NT.W;
     box.innerHTML = '<style>' + NT.css + '</style>' + ntPages(b).map(function (h) {
       return '<div class="nt-fit" style="height:' + Math.round(NT.H * k) + 'px"><div style="width:794px;height:1123px;transform:scale(' + k + ');background:#fff url(' + NT.blank + ') 0 0/794px 1123px no-repeat">' + h + '</div></div>';
     }).join('');
-    Array.prototype.forEach.call(box.querySelectorAll('.nt'), function (p, i) { if (!ntFit(p, b.size)) bad.push(i + 1); });
-    var holes = (b.title + b.date + b.text + b.sign).match(/\[[^\]\n]{1,20}\]/g) || [], msg = [];
+    Array.prototype.forEach.call(box.querySelectorAll('.nt'), function (p, i) { var s = ntFit(p, b.size); if (!s) bad.push(i + 1); real = Math.min(real, s || NT.minPt); });
+    S.ctx.ntReal = real; $('nt-size-v').textContent = b.size;
+    var holes = [b.title, b.date].concat(b.text.split('\n'), b.sign.split('\n')).map(ntPlain).join('\n').match(/\[[^\]\n]{1,20}\]/g) || [], msg = [];
     if (bad.length) msg.push('<div class="note bad">הטקסט לא נכנס בעמוד ' + bad.join(', ') + '. אפשר לקצר, או ללחוץ «דף חדש» במקום שבו רוצים להמשיך לעמוד הבא.</div>');
+    if (!bad.length && real < b.size) msg.push('<div class="note">בחרתם גודל ' + b.size + ', אבל כדי שהכול ייכנס בעמוד האות הוקטנה ל-' + real + '. להגדלה אפשר לקצר את הטקסט או להוסיף «דף חדש».</div>');
     if (holes.length) msg.push('<div class="note">נשארו מקומות למילוי: ' + esc(holes.filter(function (x, i) { return holes.indexOf(x) === i; }).join(' ')) + '</div>');
     if (!NT.fontOk) msg.push('<div class="note">הגופן «' + NT.font + '» לא מותקן במכשיר הזה, ולכן המודעה מוצגת ותרד בגופן אחר. כדאי להוציא מודעות מהמחשב שבו הגופן מותקן.</div>');
     $('nt-msg').innerHTML = msg.join('');
@@ -2258,22 +2304,30 @@
   }
   function ntDropDraft() { try { localStorage.removeItem('notice-draft'); } catch (e) { /* ignore */ } }
   function ntEditor(n) {
-    var b = n.body, sel = function (id, label, cur, opts) { return '<div><label for="' + id + '">' + label + '</label><select id="' + id + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>'; };
+    var b = n.body;
     var inp = function (id, label, v, ph) { return '<label for="' + id + '">' + label + '</label><input id="' + id + '" value="' + esc(v || '') + '" placeholder="' + esc(ph || '') + '">'; };
-    var tb = function (k, label) { return '<button class="btn small" type="button" data-a="ntIns" data-k="' + k + '">' + label + '</button>'; };
+    var tb = function (k, label, tip, v) { return '<button class="btn small" type="button" data-a="ntIns" data-k="' + k + '"' + (v ? ' data-v="' + v + '"' : '') + (tip ? ' title="' + tip + '" aria-label="' + tip + '"' : '') + '>' + label + '</button>'; };
+    // סמל יישור: ארבע שורות, ארוכה וקצרה לסירוגין
+    var al = function (v, tip) { var x = { r: 7, c: 4.5, l: 2, j: 2 }[v], w = v === 'j' ? 14 : 9; return tb('al', '<svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">' + [3, 7, 11, 15].map(function (y, i) { return '<path d="M' + (i % 2 ? x : 2) + ' ' + y + 'h' + (i % 2 ? w : 14) + '"/>'; }).join('') + '</svg>', tip, v); };
+    var rt = function (id, label, cls) { return '<div class="nt-rt ' + (cls || '') + '" id="' + id + '" contenteditable="true" role="textbox" aria-label="' + label + '"' + (id === 'nt-title' ? '' : ' aria-multiline="true"') + ' spellcheck="false"></div>'; };
     S.ctx.ntId = n.id || ''; S.ctx.ntDirty = false; NT.fontOk = ntHasFont();
     $('admin-body').innerHTML = '<div class="row" style="margin-bottom:14px"><button class="btn" type="button" data-a="ntBack">חזרה לרשימה</button><button class="btn primary" type="button" data-a="ntSave">שמירה</button>' +
       '<button class="btn" type="button" data-a="ntPdf">הורדת PDF</button><button class="btn" type="button" data-a="ntImg">הורדת תמונה</button></div>' +
-      '<div class="nt-ed"><div class="card">' + inp('nt-name', 'שם לרשימה (לא מודפס)', n.name, 'למשל: פתיחת מכירת שבט') + inp('nt-date', 'תאריך או פרשה', b.date, 'פרשת ויגש תשפ"ז') + inp('nt-title', 'כותרת', b.title) +
-      '<label for="nt-text">תוכן המודעה</label><div class="nt-tb">' + tb('b', '<b>מודגש</b>') + tb('u', '<u>קו תחתון</u>') + tb('h', 'כותרת משנה') + tb('n', 'סעיף ממוספר') + tb('p', 'שורת מחיר') + tb('all', 'מחירון מהקטלוג') + tb('pg', 'דף חדש') + '</div>' +
-      '<textarea id="nt-text">' + esc(b.text) + '</textarea><p class="small muted">מסמנים מילים ולוחצים «מודגש» או «קו תחתון». הסימנים שמופיעים בטקסט לא יופיעו במודעה.</p>' +
-      '<label for="nt-sign">חתימה</label><textarea id="nt-sign" rows="2">' + esc(b.sign || '') + '</textarea><div class="grid2">' +
-      sel('nt-size', 'גודל האות', b.size || 'normal', [['normal', 'רגיל'], ['large', 'גדול'], ['xlarge', 'גדול מאוד']]) + sel('nt-align', 'יישור', b.align || 'center', [['center', 'למרכז'], ['justify', 'לשני הצדדים']]) + '</div>' +
+      '<div class="nt-ed"><div class="card">' + inp('nt-name', 'שם לרשימה (לא מודפס)', n.name, 'למשל: פתיחת מכירת שבט') + inp('nt-date', 'תאריך או פרשה', b.date, 'פרשת ויגש תשפ"ז') +
+      '<div class="nt-tb"><span>' + tb('undo', '↶', 'ביטול הפעולה האחרונה') + tb('redo', '↷', 'ביצוע מחדש') + '</span><span>' + tb('b', '<b>B</b>', 'מודגש') + tb('u', '<u>U</u>', 'קו תחתון') + tb('up', 'א<sup>+</sup>', 'הגדלת המסומן') + tb('dn', 'א<sup>−</sup>', 'הקטנת המסומן') + '</span><span>' +
+      al('r', 'יישור לימין') + al('c', 'יישור למרכז') + al('l', 'יישור לשמאל') + al('j', 'יישור לשני הצדדים') + '</span><span>' + tb('h', 'כותרת משנה') + tb('n', 'סעיף ממוספר') + tb('p', 'שורת מחיר') + '</span><span>' + tb('all', 'מחירון מהקטלוג') + tb('pg', 'דף חדש') + '</span></div>' +
+      '<label>כותרת</label>' + rt('nt-title', 'כותרת', 'one') + '<label>תוכן המודעה</label>' + rt('nt-text', 'תוכן המודעה', 'big') + '<label>חתימה</label>' + rt('nt-sign', 'חתימה') +
+      '<p class="small muted">כמו ב-Word: מסמנים טקסט ולוחצים על כפתור. יישור פועל על השורה שעומדים בה, או על כל השורות המסומנות.</p>' +
+      '<div><label>גודל האות בכל המודעה</label><div class="nt-sz"><button class="btn" type="button" data-a="ntSize" data-d="-1" aria-label="הקטנת האות">−</button><b id="nt-size-v" aria-live="polite"></b><button class="btn" type="button" data-a="ntSize" data-d="1" aria-label="הגדלת האות">+</button><input type="hidden" id="nt-size" value="' + ntPt(b.size) + '"></div></div>' +
       '<div class="nt-chk"><label><input type="checkbox" id="nt-bh"' + (b.bh === false ? '' : ' checked') + '> ב"ה למעלה</label><label><input type="checkbox" id="nt-sh"' + (b.shabbat === false ? '' : ' checked') + '> «אין לקרוא בשבת» בצד</label></div></div>' +
       '<div class="nt-pv"><div id="nt-msg"></div><div id="nt-pages"></div></div></div>';
     var ed = $('admin-body').querySelector('.nt-ed');
-    ed.oninput = ntChanged; ed.onchange = ntChanged;
-    ntDraw();
+    ed.oninput = ntChanged; ed.onchange = ntChanged; NT.last = 'nt-text';
+    ntRich('nt-title', b.title || ''); ntRich('nt-text', b.text || '', b.align === 'justify' ? 'j' : ''); ntRich('nt-sign', b.sign || '');
+    NT.hist = [ntState()]; NT.hi = 0; NT.typing = 0;
+    ed.querySelector('.nt-tb').addEventListener('mousedown', function (e) { e.preventDefault(); }); // הסימון בטקסט נשאר
+    ed.addEventListener('focusin', function (e) { if (/^nt-(text|title|sign)$/.test(e.target.id)) NT.last = e.target.id; });
+    ntDraw(); ntMarks();
   }
   window.addEventListener('resize', function () { if ($('nt-pages')) { clearTimeout(ntTimer); ntTimer = setTimeout(ntDraw, 150); } });
   function ntPrices() {
@@ -2285,38 +2339,187 @@
       return l.join('\n');
     });
   }
-  function ntPut(from, to, s, selA, selB) {
-    var t = $('nt-text'); t.focus(); t.setSelectionRange(from, to);
-    // execCommand שומר על «ביטול» (Ctrl+Z)
-    if (!document.execCommand('insertText', false, s)) t.setRangeText(s, from, to, 'end');
-    if (selA != null) t.setSelectionRange(from + selA, from + selB);
-    ntChanged();
+  A.ntSize = function (el) {
+    var d = Number(el.getAttribute('data-d')), cur = ntPt($('nt-size').value), real = S.ctx.ntReal || cur;
+    if (d > 0 && real < cur) return toast('אין מקום בעמוד לאות גדולה יותר');
+    $('nt-size').value = ntPt(Math.floor(Math.min(cur, real)) + d);
+    ntChanged(); ntDraw();
+  };
+  // ---- תיבת כתיבה בסגנון Word: contenteditable שנקרא לשורות (ntModel), משתנה בזיכרון, ונכתב חזרה (ntSet)
+  function ntRow(o) {
+    if (o.pb) return '<div class="pb" contenteditable="false">דף חדש</div>';
+    return '<div' + (o.t ? ' class="' + o.t + '"' : '') + (o.al ? ' style="text-align:' + NT_AL[o.al] + '"' : '') + '>' + (ntHtml(o.ch) || '<br>') + '</div>';
+  }
+  /** קורא את התיבה לשורות, כולל מקום הסימון: a,z = [שורה, תו]. */
+  function ntModel(el) {
+    var L = [], cur = null, a = null, z = null, sel = window.getSelection(), r = sel.rangeCount && el.contains(sel.anchorNode) && el.contains(sel.focusNode) ? sel.getRangeAt(0) : null;
+    var open = function (k) { cur = { t: k.t, al: k.al, ch: [] }; L.push(cur); };
+    var note = function (n, i, end) {
+      if (!r) return;
+      var at = cur ? [L.length - 1, cur.ch.length] : end && L.length ? [L.length - 1, L[L.length - 1].ch.length] : [L.length, 0];
+      if (r.startContainer === n && r.startOffset === i) a = at;
+      if (r.endContainer === n && r.endOffset === i) z = at.slice();
+    };
+    var walk = function (n, f, k) {
+      var kids = n.childNodes, i;
+      for (i = 0; i < kids.length; i++) {
+        var c = kids[i]; note(n, i);
+        if (c.nodeType === 3) {
+          if (!c.data.length) continue;
+          if (!cur) open(k);
+          for (var j = 0; j <= c.data.length; j++) { note(c, j); if (j < c.data.length) cur.ch.push({ c: /\s/.test(c.data.charAt(j)) ? ' ' : c.data.charAt(j), b: f.b, u: f.u, p: f.p }); }
+        } else if (c.nodeName === 'BR') { if (!cur) open(k); cur = null; }
+        else if (c.nodeType === 1 && /^(DIV|P|LI|UL|OL|H\d)$/.test(c.nodeName)) {
+          cur = null;
+          if (c.classList.contains('pb')) { L.push({ pb: true, t: '', al: '', ch: [] }); continue; }
+          var ta = c.style.textAlign, al = { right: 'r', center: 'c', left: 'l', justify: 'j' }[ta] || k.al, was = L.length;
+          walk(c, f, { t: c.classList.contains('h') ? 'h' : c.classList.contains('p') ? 'p' : k.t, al: al });
+          if (L.length === was) open({ t: k.t, al: al });
+          cur = null;
+        } else if (c.nodeType === 1) {
+          var st = c.style, w = st.fontWeight, em = /^([\d.]+)em$/.exec(st.fontSize), td = st.textDecorationLine || st.textDecoration || '';
+          walk(c, { b: /^(B|STRONG)$/.test(c.nodeName) || (w ? w === 'bold' || Number(w) >= 600 : f.b), u: c.nodeName === 'U' || /underline/.test(td) || f.u, p: em ? Math.round(em[1] * 100) : f.p }, k);
+        }
+      }
+      note(n, i, true);
+    };
+    walk(el, { b: false, u: false, p: 100 }, { t: '', al: '' });
+    if (!L.length) { open({ t: '', al: '' }); }
+    var end = [L.length - 1, L[L.length - 1].ch.length], fix = function (x) { return !x ? end.slice() : x[0] >= L.length ? end.slice() : x; };
+    return { L: L, a: fix(a), z: fix(z || a), has: !!a };
+  }
+  function ntGet(id) { return ntModel($(id)).L.map(ntLine).join('\n'); }
+  function ntSet(el, L, a, z) {
+    el.innerHTML = L.map(ntRow).join('');
+    if (!a) return;
+    var spot = function (x) {
+      var row = el.childNodes[Math.min(x[0], el.childNodes.length - 1)], w = document.createTreeWalker(row, 4), n, left = x[1], lastN = null;
+      while ((n = w.nextNode())) { lastN = n; if (left <= n.data.length) return [n, left]; left -= n.data.length; }
+      return lastN ? [lastN, lastN.data.length] : [row, 0];
+    };
+    el.focus();
+    var s = spot(a), e = spot(z || a);
+    window.getSelection().setBaseAndExtent(s[0], s[1], e[0], e[1]);
+  }
+  function ntField() {
+    var n = window.getSelection().anchorNode, el = n && (n.nodeType === 1 ? n : n.parentNode).closest('.nt-rt');
+    if (el) NT.last = el.id;
+    return $(NT.last) || $('nt-text');
+  }
+  /** מריץ שינוי על השורות המסומנות. fn(שורה, מתו, עד תו, מספר שורה); בלי סימון – כל השורה. */
+  function ntEach(el, fn) {
+    var m = ntModel(el), none = m.a[0] === m.z[0] && m.a[1] === m.z[1];
+    for (var i = m.a[0]; i <= m.z[0]; i++) if (!m.L[i].pb) fn(m.L[i], none || i > m.a[0] ? 0 : m.a[1], none || i < m.z[0] ? m.L[i].ch.length : m.z[1], i, m);
+    ntSet(el, m.L, m.a, m.z); ntOp();
+  }
+  function ntState() { return { t: ntGet('nt-title'), x: ntGet('nt-text'), s: ntGet('nt-sign') }; }
+  /** היסטוריה לביטול: הקלדה רצופה נספרת כשלב אחד, פעולת עיצוב תמיד כשלב נפרד. */
+  function ntPush(op) {
+    var s = ntState(), top = NT.hist[NT.hi], now = Date.now();
+    if (top && top.t === s.t && top.x === s.x && top.s === s.s) { if (op) NT.typing = 0; return; }
+    NT.hist.length = NT.hi + 1;
+    if (!op && NT.typing && now - NT.typing < 900 && NT.hi > 0) NT.hist[NT.hi] = s; else { NT.hist.push(s); NT.hi++; }
+    if (NT.hist.length > 200) { NT.hist.shift(); NT.hi--; }
+    NT.typing = op ? 0 : now;
+  }
+  function ntOp() { ntPush(true); ntChanged(); ntMarks(); }
+  function ntUndo(d) {
+    var s = NT.hist[NT.hi + d]; if (!s) return;
+    var cur = NT.hist[NT.hi], id = s.x !== cur.x ? 'nt-text' : s.t !== cur.t ? 'nt-title' : 'nt-sign'; NT.hi += d; NT.typing = 0;
+    [['nt-title', s.t], ['nt-text', s.x], ['nt-sign', s.s]].forEach(function (f) { if (f[0] !== id) ntSet($(f[0]), f[1].split('\n').map(ntParse)); });
+    var L = (id === 'nt-text' ? s.x : id === 'nt-title' ? s.t : s.s).split('\n').map(ntParse), end = [L.length - 1, L[L.length - 1].ch.length];
+    ntSet($(id), L, end, end); ntChanged(); ntMarks();
+  }
+  /** מדליק בסרגל את מה שפעיל במקום שבו עומד הסמן. */
+  function ntMarks() {
+    var bar = document.querySelector('.nt-tb'); if (!bar) return;
+    var m = ntModel(ntField()), o = m.L[m.a[0]], al = o.al || (/^\s*\d{1,2}[.)]\s/.test(ntStr(o.ch)) ? 'j' : 'c');
+    Array.prototype.forEach.call(bar.querySelectorAll('[data-k]'), function (x) {
+      var k = x.getAttribute('data-k'), on = k === 'b' ? m.has && NT.last !== 'nt-title' && document.queryCommandState('bold') : k === 'u' ? m.has && document.queryCommandState('underline') : k === 'al' ? x.getAttribute('data-v') === al : k === 'h' ? o.t === 'h' : k === 'p' ? o.t === 'p' : false;
+      x.classList.toggle('on', !!on); x.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  document.addEventListener('selectionchange', function () { if ($('nt-text') && ($('admin-body').contains(document.activeElement))) ntMarks(); });
+  function ntKey(e) {
+    var el = e.currentTarget, mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey && /^Key[ZYBU]$/.test(e.code)) {
+      e.preventDefault();
+      if (e.code === 'KeyZ') return ntUndo(e.shiftKey ? 1 : -1);
+      if (e.code === 'KeyY') return ntUndo(1);
+      return A.ntIns(document.querySelector('.nt-tb [data-k=' + (e.code === 'KeyB' ? 'b' : 'u') + ']'));
+    }
+    if (e.key !== 'Enter' || e.isComposing) return;
+    if (el.id === 'nt-title') { e.preventDefault(); return; }
+    var m = ntModel(el), i = m.a[0], o = m.L[i], s = ntStr(o.ch), n = /^\s*(\d{1,2})[.)]\s+/.exec(s + ' ');
+    if (m.a[0] !== m.z[0] || m.a[1] !== m.z[1] || m.a[1] !== o.ch.length || (!n && !o.t)) return; // Enter רגיל של הדפדפן
+    e.preventDefault();
+    var rest = n ? s.slice(n[0].length).trim() : s.trim();
+    if (!rest && o.t !== 'h') { o.ch = []; o.t = ''; ntSet(el, m.L, [i, 0]); }   // Enter בשורה ריקה יוצא מהרשימה, כמו ב-Word
+    else {
+      var num = n ? ntParse(Number(n[1]) + 1 + '. ').ch : [];
+      m.L.splice(i + 1, 0, { t: o.t === 'p' ? 'p' : '', al: o.al, ch: num }); ntSet(el, m.L, [i + 1, num.length]);
+    }
+    ntOp();
+  }
+  function ntRich(id, v, dflt) {
+    var el = $(id), L = v.split('\n').map(ntParse);
+    if (dflt) L.forEach(function (o) { if (!o.al && !o.t) o.al = dflt; });
+    ntSet(el, L);
+    el.addEventListener('keydown', ntKey);
+    el.addEventListener('input', function () { if (!el.firstChild) ntSet(el, [ntParse('')], [0, 0]); ntPush(false); });
+    el.addEventListener('beforeinput', function (e) { if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); ntUndo(e.inputType === 'historyUndo' ? -1 : 1); } });
+    el.addEventListener('drop', function (e) { e.preventDefault(); });
+    el.addEventListener('paste', function (e) { // מודבק טקסט נקי, בלי עיצוב זר
+      e.preventDefault();
+      var s = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/\n$/, ''); if (!s) return;
+      if (id === 'nt-title') s = s.replace(/\n+/g, ' ');
+      var m = ntModel(el), a = m.a, z = m.z, A0 = m.L[a[0]], head = A0.ch.slice(0, a[1]), tail = m.L[z[0]].ch.slice(z[1]), like = head[head.length - 1] || tail[0] || { b: false, u: false, p: 100 };
+      var rows = s.split('\n').map(function (l) { return { t: A0.t, al: A0.al, ch: l.split('').map(function (c) { return { c: c, b: like.b, u: like.u, p: like.p }; }) }; });
+      rows[0].ch = head.concat(rows[0].ch); var lr = rows[rows.length - 1], end = lr.ch.length; lr.ch = lr.ch.concat(tail);
+      Array.prototype.splice.apply(m.L, [a[0], z[0] - a[0] + 1].concat(rows));
+      ntSet(el, m.L, [a[0] + rows.length - 1, end]); ntOp();
+    });
   }
   A.ntIns = function (el) {
-    var k = el.getAttribute('data-k'), t = $('nt-text'), v = t.value, a = t.selectionStart, z = t.selectionEnd;
+    var k = el.getAttribute('data-k'), f = ntField(), v = el.getAttribute('data-v');
+    if (k === 'undo' || k === 'redo') return ntUndo(k === 'undo' ? -1 : 1);
     if (k === 'b' || k === 'u') {
-      var m = k === 'b' ? '**' : '__', raw = v.slice(a, z), s = raw.trim();
-      if (/\n/.test(s)) return ntPut(a, z, raw.split('\n').map(function (l) { return l.trim() ? m + l.trim() + m : l; }).join('\n'));
-      if (!s) return ntPut(a, z, m + 'טקסט' + m, 2, 6);
-      if (v.slice(a - 2, a) === m && v.slice(z, z + 2) === m) return ntPut(a - 2, z + 2, raw);
-      return ntPut(a, z, raw.replace(s, function () { return m + s + m; }));
+      if (!ntModel(f).has) f.focus();
+      document.execCommand('styleWithCSS', false, false);
+      document.execCommand(k === 'b' ? 'bold' : 'underline');
+      return ntOp();
     }
-    var start = v.lastIndexOf('\n', a - 1) + 1, end = v.indexOf('\n', z); if (end < 0) end = v.length;
-    var line = v.slice(start, end), pre = v.slice(0, start);
-    if (k === 'h') return ntPut(start, end, /^#/.test(line) ? line.replace(/^#\s*/, '') : '# ' + line);
-    if (k === 'p') return ntPut(start, end, line.split('\n').map(function (l) { return /^\*\s/.test(l) ? l : '* ' + (l.trim() || 'מוצר - 0 ₪'); }).join('\n'));
+    if (k === 'al') return ntEach(f, function (o) { o.al = v; });
+    if (k === 'up' || k === 'dn') return ntEach(f, function (o, x, y) {
+      for (var i = x; i < y; i++) o.ch[i].p = Math.min(400, Math.max(40, o.ch[i].p + (k === 'up' ? 10 : -10)));
+    });
+    // מכאן – סוגי שורה, רק בתוכן המודעה
+    if (f.id !== 'nt-text') { f = $('nt-text'); f.focus(); }
+    var m = ntModel(f);
+    if (k === 'h' || k === 'p') { var off = m.L[m.a[0]].t === k; return ntEach(f, function (o) { o.t = off ? '' : k; }); }
     if (k === 'n') {
-      var prev = /(?:^|\n)(\d{1,2})[.)][^\n]*\n$/.exec(pre), n = prev ? Number(prev[1]) : 0;
-      return ntPut(start, end, line.split('\n').map(function (l) { return (++n) + '. ' + l.replace(/^\d{1,2}[.)]\s*/, ''); }).join('\n'));
+      var re = /^\s*(\d{1,2})[.)]\s+/, had = re.test(ntStr(m.L[m.a[0]].ch)), prev = m.a[0] && re.exec(ntStr(m.L[m.a[0] - 1].ch)), n = prev ? Number(prev[1]) : 0;
+      for (var i = m.a[0]; i <= m.z[0]; i++) {
+        var o = m.L[i], hit = re.exec(ntStr(o.ch)); if (o.pb) continue;
+        if (hit) o.ch.splice(0, hit[0].length);
+        if (!had) { o.t = ''; if (o.al === 'c') o.al = ''; o.ch = ntParse(++n + '. ').ch.concat(o.ch); }
+      }
+      var last = m.L[m.z[0]].ch.length; ntSet(f, m.L, m.a[0] === m.z[0] ? [m.z[0], last] : [m.a[0], 0], [m.z[0], last]); return ntOp();
     }
-    if (k === 'pg') return ntPut(end, end, (end && v.charAt(end - 1) !== '\n' ? '\n' : '') + '---\n');
-    return busy(el, ntPrices()).then(function (p) { ntPut(end, end, (end && v.charAt(end - 1) !== '\n' ? '\n' : '') + p + '\n'); }).catch(function () {});
+    var put = function (rows) {
+      var q = ntModel(f), at = q.z[0], empty = !q.L[at].pb && !q.L[at].ch.length;
+      Array.prototype.splice.apply(q.L, [empty ? at : at + 1, empty ? 1 : 0].concat(rows)); at = (empty ? at : at + 1) + rows.length;
+      if (at >= q.L.length) q.L.push(ntParse(''));
+      ntSet(f, q.L, [at, 0]); ntOp();
+    };
+    if (k === 'pg') return put([ntParse('---')]);
+    return busy(el, ntPrices()).then(function (p) { put(p.split('\n').map(ntParse)); }).catch(function () {});
   };
   ADMIN.notices = function () {
     return call('admin.notices.list').then(function (rows) {
       S.ctx.notices = rows;
       var d = null; try { d = JSON.parse(localStorage.getItem('notice-draft')); } catch (e) { /* ignore */ }
-      return (d && d.body ? '<div class="note">יש מודעה שלא נשמרה: <b>' + esc(d.name || d.body.title || 'בלי שם') + '</b> <button class="btn small" type="button" data-a="ntDraft">להמשיך</button> <button class="btn small" type="button" data-a="ntDrop">לזרוק</button></div>' : '') +
+      return (d && d.body ? '<div class="note">יש מודעה שלא נשמרה: <b>' + esc(d.name || ntPlain(d.body.title) || 'בלי שם') + '</b> <button class="btn small" type="button" data-a="ntDraft">להמשיך</button> <button class="btn small" type="button" data-a="ntDrop">לזרוק</button></div>' : '') +
         '<div class="card"><h2>מודעה חדשה</h2><p class="small muted">בוחרים נוסח, משנים את הפרטים ומורידים.</p><div class="row">' +
         NT_TPL.map(function (t) { return '<button class="btn" type="button" data-a="ntNew" data-k="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div></div>' +
         (rows.length ? '<div class="card table-wrap lst"><table><thead><tr><th>מודעה</th><th>עודכנה</th><th></th></tr></thead><tbody>' + rows.map(function (n) {
@@ -2379,7 +2582,7 @@
   }
   function ntFile(blob, ext, i) {
     var a = document.createElement('a'), url = URL.createObjectURL(blob);
-    a.href = url; a.download = docFileName({ title: $('nt-name').value.trim() || $('nt-title').value.trim() || 'מודעה' }) + (i ? ' ' + i : '') + ext;
+    a.href = url; a.download = docFileName({ title: $('nt-name').value.trim() || ntPlain(ntGet('nt-title')).trim() || 'מודעה' }) + (i ? ' ' + i : '') + ext;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
   }

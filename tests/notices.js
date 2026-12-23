@@ -31,14 +31,19 @@ test('רק מנהל', () => {
 test('שמירה: שם ריק = הכותרת, ברירות מחדל, שורות נשמרות', () => {
   const n = ok('admin.notices.save', { body }, admin); id = n.id;
   assert.strictEqual(n.name, 'הודעה');
-  assert.deepStrictEqual(n.body, { date: 'פרשת לדוגמה', title: 'הודעה', text: '**שורה**\n* מוצר - 10 ₪\n---\nעמוד שני', sign: 'בברכה\nהחותם', bh: true, shabbat: true, size: 'normal', align: 'center' });
+  assert.deepStrictEqual(n.body, { date: 'פרשת לדוגמה', title: 'הודעה', text: '**שורה**\n* מוצר - 10 ₪\n---\nעמוד שני', sign: 'בברכה\nהחותם', bh: true, shabbat: true, size: 18, align: 'center' });
 });
 test('עדכון לא יוצר מודעה נוספת', () => {
   ok('admin.notices.save', { id, name: 'שם חדש', body: Object.assign({}, body, { shabbat: false, size: 'large', align: 'justify' }) }, admin);
   const l = ok('admin.notices.list', {}, admin);
   assert.strictEqual(l.length, 1);
   assert.strictEqual(l[0].name, 'שם חדש');
-  assert.strictEqual(l[0].body.shabbat, false); assert.strictEqual(l[0].body.size, 'large'); assert.strictEqual(l[0].body.align, 'justify');
+  assert.strictEqual(l[0].body.shabbat, false); assert.strictEqual(l[0].body.size, 22); assert.strictEqual(l[0].body.align, 'justify');
+});
+test('גודל אות: מספר נשמר, חריג נחתך לטווח, סימני גודל לא נכנסים לשם', () => {
+  const s = (size) => ok('admin.notices.save', { id, name: 'שם חדש', body: Object.assign({}, body, { size }) }, admin).body.size;
+  assert.deepStrictEqual([25, 500, 1, 'x'].map(s), [25, 48, 10, 18]);
+  assert.strictEqual(ok('admin.notices.save', { id, body: { title: '{r}{130:**גדול**} רגיל' } }, admin).name, 'גדול רגיל');
 });
 test('ריקה, ארוכה מדי או לא קיימת – נדחית', () => {
   assert.strictEqual(code('admin.notices.save', { name: 'א', body: { text: '  ' } }, admin), 'VALIDATION');
