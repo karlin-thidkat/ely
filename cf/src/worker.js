@@ -56,6 +56,8 @@ export class AppDO extends DurableObject {
     return out;
   }
 
+  async noticeImage(id) { return this.core.noticeImage(id); }
+
   async tick() { await this.core.tick(); await this.kick(); }
   async daily() { await this.core.daily(); await this.kick(); }
 
@@ -78,7 +80,7 @@ const SECURITY_HEADERS = {
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const stub = () => env.APP.get(env.APP.idFromName('main'));
 
@@ -98,6 +100,18 @@ export default {
       }
       const out = await stub().api(params, body, url.origin);
       return new Response(out.body, { headers: Object.assign({ 'Content-Type': out.type }, SECURITY_HEADERS) });
+    }
+
+    // תמונת המודעה שבמייל הפתיחה. הכתובת לא משתנה לעולם (כל תמונה עם מזהה משלה), ולכן נשמרת במטמון
+    const pic = /^\/notice\/(nim_[a-z0-9]+)\.jpg$/.exec(url.pathname);
+    if (pic) {
+      const key = new Request(url.origin + url.pathname), hit = await caches.default.match(key);
+      if (hit) return hit;
+      const data = await stub().noticeImage(pic[1]);
+      if (!data) return new Response('not found', { status: 404 });
+      const res = new Response(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+      ctx.waitUntil(caches.default.put(key, res.clone()));
+      return res;
     }
 
     if (url.pathname === '/mails' && env.SHOW_MAILS === '1') {

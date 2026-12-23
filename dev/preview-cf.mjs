@@ -79,6 +79,8 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': out.type });
       return res.end(out.body);
     }
+    const pic = /^\/notice\/(nim_[a-z0-9]+)\.jpg$/.exec(u.pathname), img = pic && core.noticeImage(pic[1]);
+    if (img) { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(Buffer.from(img, 'base64')); }
     if (u.pathname === '/mails') {
       const list = core.recentMails(50);
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

@@ -27,7 +27,7 @@ var SCHEMA = {
     'closedAt:n', 'closedBy', 'weightsOpenAt:n', 'weightsOpenedAt:n', 'weightsReminderAt:n', 'defaultChargeAt:n',
     'closingReminderDone:b', 'weightsReminderDone:b', 'defaultChargeDone:b',
     'reportFileId', 'reportDirty:b', 'reportBuiltAt:n', 'copiedFromSaleId', 'notes', 'createdAt:n', 'updatedAt:n',
-    'supplier:j', 'expenses:j', 'stationWarnDone:b', 'stationCheckDone:b', 'todoMarks:j'],   // קובץ הספק (משלוחים מהחברה) לסיכום הכספי – ראו Finance.gs
+    'supplier:j', 'expenses:j', 'stationWarnDone:b', 'stationCheckDone:b', 'todoMarks:j', 'openMail:j'],   // קובץ הספק (משלוחים מהחברה) לסיכום הכספי – ראו Finance.gs
   SaleCartonTypes: ['id', 'saleId', 'cartonTypeId', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
   SaleProducts: ['id', 'saleId', 'productId', 'name', 'description', 'category', 'icon', 'saleCartonTypeId', 'pricePerKg:n', 'active:b',
     'sortOrder:n', 'createdAt:n', 'updatedAt:n', 'soldBy', 'unitPrice:n', 'unitLabel', 'maxWeightFixKg:n',
@@ -73,6 +73,7 @@ var SCHEMA = {
 
   // מודעות שהמנהל כותב; body = הטקסט והבחירות (ראו Notices.gs)
   Notices: ['id', 'name', 'body:j', 'createdAt:n', 'updatedAt:n', 'updatedBy'],
+  NoticeImages: ['id', 'saleId', 'data', 'createdAt:n'],   // תמונת המודעה במייל הפתיחה (JPEG, base64) – OpenMail.gs
 
   // סימולטור Cardcom לסביבת פיתוח בלבד (CARDCOM_MODE=mock)
   MockCardcom: ['id', 'kind', 'opKey', 'amount:n', 'status', 'token', 'last4', 'approvalNumber', 'transactionId',
@@ -83,5 +84,5 @@ var ID_PREFIX = {
   Customers: 'cus', Sessions: 'ses', PasswordResets: 'pwr', CartonTypes: 'ctp', Products: 'prd', Stations: 'stn',
   Sales: 'sal', SaleCartonTypes: 'sct', SaleProducts: 'spr', SaleStations: 'sst', Orders: 'ord', OrderCartons: 'crt',
   WeightUpdates: 'wgt', PaymentMethods: 'pmt', Holds: 'hld', Payments: 'pay', EmailQueue: 'eml', AuditLog: 'aud',
-  Alerts: 'alr', MockCardcom: 'mck', Credits: 'crd', PosSales: 'pos', Notices: 'ntc'
+  Alerts: 'alr', MockCardcom: 'mck', Credits: 'crd', PosSales: 'pos', Notices: 'ntc', NoticeImages: 'nim'
 };

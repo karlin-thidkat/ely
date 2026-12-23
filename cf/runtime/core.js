@@ -100,6 +100,12 @@ export class AppCore {
     return { body: out.getContent(), type: out.mime === 'application/json' ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8' };
   }
 
+  /** תמונת מודעה למייל הפתיחה (base64), או null. קריאה ישירה של שורה אחת, בלי לטעון את הטבלה. */
+  noticeImage(id) {
+    const r = this.host.sql.exec('SELECT data FROM "t_NoticeImages" WHERE id = ?', String(id)).toArray()[0];
+    return r ? JSON.parse(r.data).data : null;
+  }
+
   tick() { return this.run((app) => app.Scheduler.run()); }
   daily() { return this.run((app) => app.Scheduler.daily()); }
 

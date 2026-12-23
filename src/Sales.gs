@@ -436,6 +436,7 @@ var Sales = (function () {
       },
       canEditMaxWeight: beforeOpen(s)
     };
+    out.openMail = s.openMail || null;   // המודעה שמצורפת למייל הפתיחה
     out.arrived = Arrived.kinds(saleId);   // «העופות הגיעו» / «הכבד הגיע»
     out.todo = Todo.list(s, out.counts);   // «מה נשאר לעשות»
     return out;

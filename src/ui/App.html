@@ -155,7 +155,7 @@
   function getToken() { try { return localStorage.getItem(TOKEN_KEY) || S.mem || ''; } catch (e) { return S.mem || ''; } }
   // ---------------- מטמון תצוגה בדפדפן ----------------
   // מסך שכבר נטען מוצג מיד, והנתונים העדכניים נטענים ברקע ומחליפים אותו. כל פעולת כתיבה מנקה את המטמון.
-  var READ_ACTIONS = /^(app\.boot|admin\.weightSheet\.(list|match|preview)|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(emails\.list|notices\.list|arrived\.preview|dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
+  var READ_ACTIONS = /^(app\.boot|admin\.weightSheet\.(list|match|preview)|shop\.home|shop\.sale|weights\.get|payment\.updateInfo|mock\.info|admin\.(emails\.list|notices\.list|arrived\.preview|openMail\.preview|dashboard|catalog|sales\.list|sales\.get|orders\.list|orders\.get|payments\.list|settings\.get|audit\.list|alerts\.list|customers\.list|report\.download))$/;
   var VC_KEY = 'poultry_vc';
   var VC = (function () { try { return JSON.parse(sessionStorage.getItem(VC_KEY) || '{}'); } catch (e) { return {}; } })();
   function vcGet(k) { return VC[k]; }
@@ -2616,13 +2616,16 @@
   /** מצייר את העמודים שבתצוגה לתמונות JPEG באיכות הדפסה. */
   function ntJpgs() {
     clearTimeout(ntTimer); ntDraw();
-    if (S.ctx.ntBad) return Promise.reject(new Error('הטקסט לא נכנס בעמוד. צריך לקצר או להוסיף «דף חדש».'));
+    return ntRaster('#nt-pages', S.ctx.ntBad, 220 / 96, 0.93);
+  }
+  function ntRaster(box, bad, k, q) {
+    if (bad) return Promise.reject(new Error('הטקסט לא נכנס בעמוד. צריך לקצר או להוסיף «דף חדש».'));
     var load = function (src) { return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = function () { no(new Error('לא ניתן להכין את הקובץ. נסו לרענן את הדף.')); }; i.src = src; }); };
-    var svgs = Array.prototype.map.call(document.querySelectorAll('#nt-pages .nt'), function (p) {
+    var svgs = Array.prototype.map.call(document.querySelectorAll(box + ' .nt'), function (p) {
       return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="794" height="1123"><foreignObject x="0" y="0" width="794" height="1123"><div xmlns="http://www.w3.org/1999/xhtml"><style>' + NT.css.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</style>' + new XMLSerializer().serializeToString(p) + '</div></foreignObject></svg>');
     });
     // מקום הקישורים בעמוד (יחסית לגודלו), לאזורים הלחיצים ב-PDF
-    var links = Array.prototype.map.call(document.querySelectorAll('#nt-pages .nt'), function (p) {
+    var links = Array.prototype.map.call(document.querySelectorAll(box + ' .nt'), function (p) {
       var r = p.getBoundingClientRect(), out = [];
       Array.prototype.forEach.call(p.querySelectorAll('a[href]'), function (a) { Array.prototype.forEach.call(a.getClientRects(), function (q) { out.push({ url: a.href, x: (q.left - r.left) / r.width, y: (q.top - r.top) / r.height, w: q.width / r.width, h: q.height / r.height }); }); });
       return out;
@@ -2630,12 +2633,12 @@
     return load(NT.blank).then(function (bg) {
       return Promise.all(svgs.map(function (s, pi) {
         return load(s).then(function (im) {
-          var cv = document.createElement('canvas'), g = cv.getContext('2d'), k = 220 / 96;
+          var cv = document.createElement('canvas'), g = cv.getContext('2d');
           cv.width = Math.round(NT.W * k); cv.height = Math.round(NT.H * k);
           g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
           g.imageSmoothingQuality = 'high'; g.drawImage(bg, 0, 0, cv.width, cv.height);
           g.scale(k, k); g.drawImage(im, 0, 0);
-          return new Promise(function (ok, no) { cv.toBlob(function (b) { if (b) ok(b); else no(new Error('לא ניתן להכין את הקובץ בדפדפן הזה.')); }, 'image/jpeg', 0.93); }).then(function (b) { return { blob: b, w: cv.width, h: cv.height, links: links[pi] }; });
+          return new Promise(function (ok, no) { cv.toBlob(function (b) { if (b) ok(b); else no(new Error('לא ניתן להכין את הקובץ בדפדפן הזה.')); }, 'image/jpeg', q); }).then(function (b) { return { blob: b, w: cv.width, h: cv.height, links: links[pi] }; });
         });
       }));
     });
@@ -2709,7 +2712,7 @@
       canFix || acts.some(isMinor) ? '<hr>' : '', canFix ? b('weightFix', 'תיקון משקל מרבי…') : ''].concat(acts.filter(isMinor).map(op)));
     var html = '<p class="back"><a href="#" ' + navAttr('admin', { tab: 'sales' }) + '>→ כל המכירות</a></p>' +
       '<header class="adm-head"><div><div class="row"><h1>' + esc(s.name) + '</h1>' + phaseChip(s) + '</div><p class="muted">' + esc(saleNext(s)) + '</p></div><div class="row">' +
-      acts.filter(isPrimary).map(function (a) { return op([a[0], a[1], 'btn primary']); }).join('') + (canReopen ? b('reopenSale', 'הארכת ההזמנות…', 'btn') : '') +
+      acts.filter(isPrimary).map(function (a) { return op([a[0], a[1], 'btn primary']); }).join('') + (s.status === 'DRAFT' || s.phase === 'upcoming' ? b('openMail', openMailLabel(v.openMail), 'btn') : '') + (canReopen ? b('reopenSale', 'הארכת ההזמנות…', 'btn') : '') +
       (s.status === 'WEIGHTS_OPEN' ? b('remindWeights', 'תזכורת משקלים חוזרת…', 'btn') : '') + (payByLink() ? b('importPayments', 'ייבוא תשלומים מנדרים…', 'btn') : '') + more + '</div></header>' +
       saleTiles(v) + todoHtml(v) +
       (c.noPrepay ? '<div class="note small">' + chip(c.noPrepay + ' הזמנות מאושרות בלי תשלום רשום', 'warn') + ' כדאי להשוות לנדרים פלוס ולסמן «שולם» לפני פתיחת המשקלים.</div>' : '') +
@@ -3872,6 +3875,63 @@
         return '<tr><td>' + shapeIcon(v.shapes, s.shape, 26) + '</td><td>' + esc(s.name) + '</td><td>' + esc(s.address) + '</td><td>' + esc(distRule(s)) + '</td><td>' + stationMinText(s) + '</td><td>' + (s.active ? '✓' : s.minClosedAt ? chip('נסגרה – לא הושלם המינימום', 'bad') : '—') + '</td><td><button class="btn small" data-a="editSaleStation" data-id="' + s.id + '">עריכה</button>' + (s.active && ['closed', 'weights', 'completed'].indexOf(v.sale.phase) >= 0 ? ' ' + arrivedBtns(v, s.id, 'btn small') : '') +
           (s.active && s.missing > 0 && ['OPEN', 'SCHEDULED', 'CLOSED'].indexOf(v.sale.status) >= 0 && ['open', 'closed'].indexOf(v.sale.phase) >= 0 ? ' <button class="btn small danger" data-a="cancelStationMin" data-id="' + s.id + '">ביטול ההזמנות בתחנה…</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>');
+  };
+  /** ציור מודעה שמורה לתמונות קטנות למייל, בלי לפתוח את העורך. */
+  function ntMailJpgs(n) {
+    var box = document.createElement('div'), bad = 0;
+    box.id = 'om-draw'; box.style.cssText = 'position:fixed;top:0;left:-9999px;width:794px';
+    box.innerHTML = '<style>' + NT.css + '</style>' + ntPages(n.body).map(function (h) { return '<div style="position:relative;width:794px;height:1123px">' + h + '</div>'; }).join('');
+    document.body.appendChild(box);
+    Array.prototype.forEach.call(box.querySelectorAll('.nt'), function (p) { if (!ntFit(p, n.body.size)) bad++; });
+    return ntRaster('#om-draw', bad, 1120 / NT.W, 0.82).finally(function () { box.remove(); });
+  }
+  /** מייל הפתיחה: בחירת מודעה מלשונית «מודעות», תצוגה מקדימה, שמירה ושליחה לדוגמה למנהל. */
+  function openMailLabel(m) { return m ? 'מייל הפתיחה · עם מודעה' : 'מייל הפתיחה…'; }
+  A.openMail = function (el) {
+    var saleId = S.ctx.v.sale.id, cur = S.ctx.v.openMail, seq = 0, pics = [], saved = true, notices = [];
+    busy(el, call('admin.notices.list')).then(function (rows) {
+      notices = rows; NT.fontOk = ntHasFont();
+      var had = cur && rows.filter(function (n) { return n.id === cur.noticeId; })[0], stale = had && had.updatedAt !== cur.noticeAt;
+      openModal('<h2>מייל הפתיחה</h2><p class="small muted">נשלח לכל הלקוחות ברגע שהמכירה נפתחת.</p><label for="om-n">המודעה שבתוך המייל</label><select id="om-n"><option value="">בלי מודעה</option>' +
+        rows.map(function (n) { return '<option value="' + n.id + '"' + (had === n ? ' selected' : '') + '>' + esc(n.name) + '</option>'; }).join('') + '</select>' +
+        (rows.length ? '' : '<p class="small muted">עוד אין מודעות שמורות. מכינים ושומרים אותן בלשונית «מודעות».</p>') + '<div id="om-msg"></div>' +
+        '<iframe id="om-f" title="תצוגה מקדימה של המייל" sandbox="allow-same-origin" style="width:100%;height:min(52vh,560px);border:1px solid var(--line);border-radius:12px;margin-top:12px;background:#f8f3ec"></iframe>' +
+        '<div class="row"><button class="btn primary" type="button" id="om-save">שמירה</button><button class="btn" type="button" id="om-test">שליחה אליי לדוגמה</button><button class="btn" type="button" id="om-x">סגירה</button></div>');
+      saved = !stale && !(cur && !had);
+      $('om-x').onclick = closeModal; $('om-n').onchange = function () { saved = false; show(); };
+      $('om-save').onclick = function () { busy(this, save()).then(function () { closeModal(); toast('מייל הפתיחה נשמר'); }).catch(function () {}); };
+      $('om-test').onclick = function () {
+        busy(this, save().then(function () { return call('admin.openMail.test', { saleId: saleId }); })).then(function (r) { toast('נשמר, ודוגמה נשלחה אל ' + r.to); }).catch(function () {});
+      };
+      show(stale ? '<div class="note">המודעה השתנתה מאז שצורפה. לחצו «שמירה» כדי שהגרסה החדשה תיכנס למייל.</div>' : cur && !had ? '<div class="note">המודעה שצורפה נמחקה מהרשימה, אבל היא עדיין במייל. «שמירה» תסיר אותה.</div>' : '');
+    }).catch(function () {});
+    function show(note) {
+      var my = ++seq, n = notices.filter(function (x) { return x.id === $('om-n').value; })[0];
+      $('om-save').disabled = $('om-test').disabled = true; $('om-msg').innerHTML = note || ''; pics = [];
+      (n ? ntMailJpgs(n) : Promise.resolve([])).then(function (l) {
+        if (l.length > 3) throw new Error('אפשר לצרף למייל מודעה של עד 3 עמודים.');
+        return call('admin.openMail.preview', { saleId: saleId, pages: l.length }).then(function (r) {
+          if (my !== seq || !$('om-f')) return;
+          pics = l; var html = r.html;
+          l.forEach(function (x, i) { html = html.replace('src="notice:' + (i + 1) + '"', 'src="' + URL.createObjectURL(x.blob) + '"'); });
+          $('om-f').srcdoc = '<!doctype html><meta charset="utf-8"><body style="margin:0">' + html;
+          $('om-msg').innerHTML = (note || '') + (r.on ? '' : '<div class="note bad">המייל על פתיחת מכירה כבוי בהגדרות, ולכן לא יישלח.</div>') +
+            (n && !NT.fontOk ? '<div class="note">הגופן «' + NT.font + '» לא מותקן במכשיר הזה, ולכן המודעה תצורף בגופן אחר. כדאי לצרף מהמחשב שבו הגופן מותקן.</div>' : '');
+          $('om-save').disabled = $('om-test').disabled = false;
+        });
+      }).catch(function (e) { if (my === seq && $('om-msg')) $('om-msg').innerHTML = '<div class="note bad">' + esc(e.message || 'לא ניתן להכין את המודעה') + '</div>'; });
+    }
+    function save() {
+      if (saved) return Promise.resolve();
+      var nid = $('om-n').value, ids = [];
+      return pics.reduce(function (p, x) {
+        return p.then(function () { return new Promise(function (ok, no) { var f = new FileReader(); f.onload = function () { ok(f.result.split(',')[1]); }; f.onerror = no; f.readAsDataURL(x.blob); }); })
+          .then(function (d) { return call('admin.openMail.upload', { saleId: saleId, data: d }); }).then(function (r) { ids.push(r.id); });
+      }, Promise.resolve()).then(function () { return call('admin.openMail.save', { saleId: saleId, noticeId: nid, images: ids }); }).then(function (r) { 
+        S.ctx.v.openMail = r.openMail; saved = true;
+        var b = document.querySelector('[data-a=openMail]'); if (b) b.textContent = openMailLabel(r.openMail);   // בלי לצייר את המסך מחדש – אולי יש בו שינויים שלא נשמרו
+      });
+    }
   };
   /** «העופות הגיעו»: בחירת תחנה, נוסח, מייל ללקוחות התחנה ונוסח מוכן לוואטסאפ. */
   function arrivedBtns(v, stationId, cls) {

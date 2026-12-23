@@ -146,6 +146,10 @@ var Api = (function () {
   route('admin.settings.get', 'admin', false, function () { return { settings: Settings.all(), toggles: Settings.emailToggles() }; });
   route('admin.settings.save', 'admin', true, function (ctx, p) { return Settings.save(ctx.actor, p.settings, p.toggles); });
   route('admin.payments.setNoPrepay', 'admin', true, function (ctx, p) { return Payments.setNoPrepay(ctx.actor, { orderId: p.orderId, customerId: p.customerId, on: !!p.on }); });
+  route('admin.openMail.preview', 'admin', false, function (ctx, p) { return OpenMail.preview(ctx.actor, p); });
+  route('admin.openMail.upload', 'admin', true, function (ctx, p) { return OpenMail.upload(p); });
+  route('admin.openMail.save', 'admin', true, function (ctx, p) { return OpenMail.save(ctx.actor, p); });
+  route('admin.openMail.test', 'admin', true, function (ctx, p) { return OpenMail.test(ctx.user, p); });
   route('admin.arrived.preview', 'admin', false, function (ctx, p) { return Arrived.preview(p); });
   route('admin.arrived.send', 'admin', true, function (ctx, p) { return Arrived.send(ctx.actor, p); });
   route('admin.orders.unpaid', 'admin', false, function (ctx, p) { return Unpaid.list(Util.str(p.saleId, 64)); });

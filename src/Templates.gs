@@ -13,6 +13,25 @@ var Templates = (function () {
       '<p style="color:#6b7280;font-size:12px;margin-top:24px">הודעה זו נשלחה אוטומטית ממערכת ההזמנות.</p>' +
       '</div></div>';
   }
+  /** עיצוב מייל פתיחת המכירה: כותרת חומה כמו באתר, לוח מועדים וכפתור רחב. טבלאות – בשביל Outlook. */
+  function openLayout(sale, body) {
+    return '<div dir="rtl" style="background:#f8f3ec;padding:18px 8px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#23160e">' +
+      '<table role="presentation" dir="rtl" align="center" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-collapse:collapse">' +
+      '<tr><td align="center" style="background:#3b1d0d;padding:26px 18px 24px;border-bottom:4px solid #b8743c;text-align:center">' +
+      '<div style="color:#e8c189;font-size:15px">' + e(Settings.get('businessName') || APP.NAME) + '</div>' +
+      '<div style="color:#ffffff;font-size:28px;line-height:1.3;font-weight:bold;font-family:Georgia,\'Times New Roman\',serif;margin-top:4px">' + e(sale.name) + '</div>' +
+      '<div style="color:#f2e6d6;font-size:16px;margin-top:4px">פתוחה להזמנות</div></td></tr>' +
+      '<tr><td dir="rtl" style="padding:22px 20px;text-align:right">' + body + waLine() +
+      '<p style="color:#7d6a5b;font-size:12px;margin:20px 0 0">הודעה זו נשלחה אוטומטית ממערכת ההזמנות.</p></td></tr></table></div>';
+  }
+  function openRow(label, value, small, last) {
+    return '<tr><td style="padding:12px 16px;text-align:right' + (last ? '' : ';border-bottom:1px solid #e7d4bb') + '"><div style="color:#7d6a5b;font-size:14px">' + label + '</div>' +
+      '<div style="font-size:18px;font-weight:bold;color:#55290f">' + e(value) + '</div>' + (small ? '<div style="color:#7d6a5b;font-size:13px">' + small + '</div>' : '') + '</td></tr>';
+  }
+  function openButton(href) {
+    return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 0"><tr><td align="center" style="background:#6e3618;border-radius:8px">' +
+      '<a href="' + e(href) + '" style="display:block;padding:14px 18px;color:#ffffff;font-size:18px;font-weight:bold;text-decoration:none">להזמנה באתר</a></td></tr></table>';
+  }
   /** «שאלות? כתבו לנו בוואטסאפ» בתחתית כל מייל, אם הוגדר מספר. */
   function waLine() {
     var n = Settings.get('whatsappNumber');
@@ -203,8 +222,9 @@ var Templates = (function () {
       };
     },
     /** פתיחת מכירה: מועדים, קישור להזמנה, ויתרת הזיכוי או החוב של הלקוח. debts – הזמנות קודמות שנותרה בהן יתרה לתשלום. */
-    saleOpened: function (c, sale, balance, debts, distAt, stationName) {
+    saleOpened: function (c, sale, balance, debts, distAt, stationName, images) {
       distAt = distAt || sale.distributionAt;
+      var href = link('sale', { sale: sale.id });
       var box = function (bg, border, inner) { return '<div style="background:' + bg + ';border:1px solid ' + border + ';border-radius:8px;padding:12px;margin:12px 0">' + inner + '</div>'; };
       var money = '';
       if (balance > 0) {
@@ -219,11 +239,15 @@ var Templates = (function () {
       });
       return {
         subject: 'המכירה נפתחה – ' + sale.name,
-        html: layout('המכירה "' + sale.name + '" נפתחה להזמנות',
-          '<p>שלום ' + e(c.name) + ',</p><p>המכירה <b>"' + e(sale.name) + '"</b> פתוחה להזמנות.</p>' +
-          '<p>אפשר להזמין ולשנות את ההזמנה עד <b>' + e(Time.fmtLong(sale.closeAt)) + '</b>.' +
-          (distAt ? '<br>החלוקה' + (stationName ? ' בתחנה ' + e(stationName) : '') + ': <b>' + e(Time.fmtLong(distAt)) + '</b>.' : '') + '</p>' +
-          money + button(link('sale', { sale: sale.id }), 'להזמנה'))
+        html: openLayout(sale,
+          '<p style="margin:0 0 6px;font-size:17px"><b>שלום ' + e(c.name) + ',</b></p><p style="margin:0 0 18px">המכירה נפתחה, ואפשר להזמין כבר עכשיו.</p>' +
+          '<table role="presentation" dir="rtl" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#fbf7f1;border:1px solid #e7d4bb">' +
+          openRow('הזמנות עד', Time.fmtLong(sale.closeAt), 'עד אז אפשר גם לשנות או לבטל', !distAt) +
+          (distAt ? openRow('החלוקה' + (stationName ? ' בתחנה ' + e(stationName) : ''), Time.fmtLong(distAt), '', true) : '') + '</table>' +
+          openButton(href) + money +
+          (images || []).map(function (src) {
+            return '<a href="' + e(href) + '" style="display:block;margin:18px 0 0"><img src="' + e(src) + '" width="560" alt="' + e('המודעה של ' + sale.name) + '" style="display:block;width:100%;max-width:560px;height:auto;margin:0 auto;border:1px solid #e7d4bb"></a>';
+          }).join('') + (images && images.length ? openButton(href) : ''))
       };
     },
     draftReminder: function (c, sale) {
@@ -498,12 +522,12 @@ var Notify = (function () {
      */
     saleOpened: function (sale) {
       if (!Settings.emailEnabled('SALE_OPENED')) return 0;
-      var prepay = Payments.prepayMode(), n = 0;
+      var prepay = Payments.prepayMode(), n = 0, images = OpenMail.urls(sale);
       Db.where('Customers', function (c) { return c.role !== 'admin' && c.status !== 'BLOCKED' && !!c.email; }).forEach(function (c) {
         var balance = prepay ? Payments.creditBalance(c.id) : 0;
         var debts = prepay ? Payments.openDebts(c.id, sale.id).map(Payments.debtView) : [];
         var ss = Orders.saleStationFor(sale.id, c);
-        if (Email.enqueue('SALE_OPENED', c.email, Templates.saleOpened(c, sale, balance, debts, Sales.stationDistributionAt(sale, ss), ss ? ss.name : ''), { dedupeKey: 'saleopen:' + sale.id + ':' + c.id })) n++;
+        if (Email.enqueue('SALE_OPENED', c.email, Templates.saleOpened(c, sale, balance, debts, Sales.stationDistributionAt(sale, ss), ss ? ss.name : '', images), { dedupeKey: 'saleopen:' + sale.id + ':' + c.id })) n++;
       });
       return n;
     },
