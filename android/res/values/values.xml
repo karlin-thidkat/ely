@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">מכירת עופות</string>
+  <color name="bg">#F8F3EC</color>
+  <color name="icon_bg">#FFFFFF</color>
+  <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/bg</item>
+    <item name="android:statusBarColor">#3B1D0D</item>
+    <item name="android:navigationBarColor">#3B1D0D</item>
+    <item name="android:colorAccent">#6E3618</item>
+  </style>
+</resources>
