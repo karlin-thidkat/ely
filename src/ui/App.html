@@ -4,7 +4,7 @@
   var BOOT = window.BOOT || {};
   var S = { user: null, view: '', params: {}, ctx: {}, mem: '' };
   var VIEWS = {}, A = {}, CH = {};
-  var PUBLIC = { login: 1, register: 1, forgot: 1, linkGoogle: 1, mockpay: 1 };
+  var PUBLIC = { login: 1, register: 1, forgot: 1, linkGoogle: 1, mockpay: 1, pay: 1 };
   var TOKEN_KEY = 'poultry_session';
 
   // ---------------- עזרים ----------------
@@ -338,11 +338,32 @@
       }).join('') +
       '<div class="small" style="margin-top:6px">אפשר לשלם עכשיו בקישור. אם לא – היתרה תתווסף לתשלום באישור ההזמנה במכירה זו.</div></div>';
   }
+  /** ההזמנה נשקלה והלקוח עוד לא אישר: מאשרים קודם, ואז משלמים את המחיר המדויק ולא לפי המשקל המרבי. */
+  function payWaitNote(o) {
+    return '<div class="note"><p><b>המשקלים של ההזמנה עודכנו.</b><br>המחיר לפי המשקל בפועל: <b>' + money(o.payWait.total) + '</b>' +
+      (o.payWait.due > 0 ? (o.payWait.due < o.payWait.total ? ' · נשאר לתשלום: <b>' + money(o.payWait.due) + '</b>' : '') + '<br>יש לאשר את המשקלים, ומיד אחר כך ייפתח התשלום לפי המחיר הזה.' : '<br>לא נשאר מה לשלם. יש רק לאשר את המשקלים.') +
+      '</p><button class="btn primary" type="button" ' + (S.user ? navAttr('weights', { orderId: o.id || o.orderId }) : navAttr('login', { next: { page: 'weights', params: { order: o.orderId } } })) + '>לאישור המשקלים</button></div>';
+  }
+  /** לא רשום אצלנו תשלום מראש: אפשר לשלם, אבל מי שכבר שילם לא ישלם שוב. */
+  function payCheckNote(o) { return o.payCheck ? '<p class="small"><b>כבר שילמתם?</b> אין צורך לשלם שוב. כתבו לנו עם מספר האישור, ונעדכן את ההזמנה.</p>' : ''; }
+  VIEWS.pay = function (p) {
+    return call('pay.page', { orderId: p.orderId, k: p.k || '' }).then(function (d) {
+      setMain('<div class="card form"><h1>תשלום ההזמנה</h1><p class="muted">' + esc(d.saleName) + ' · הזמנה <span class="ltr">' + esc(d.orderRef) + '</span></p>' +
+        (d.state === 'PAY' ? '<p>' + (d.finalAmount != null ? 'הסכום לפי המשקל בפועל' : 'הסכום לפי המשקל המרבי') + '. נשאר לתשלום:</p><p style="font-size:34px;font-weight:800;margin:4px 0 16px">' + money(d.due) + '</p>' +
+            '<div class="row" style="gap:8px">' + installmentSelect({ due: d.due, payUrl: d.payUrl }) + '<a class="btn gold" data-pay="" href="' + esc(d.payUrl) + '" target="_blank" rel="noopener">לתשלום מאובטח</a></div>' +
+            '<p class="small muted">התשלום בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + payCheckNote(d)
+          : d.state === 'WAIT' ? payWaitNote(d)
+          : d.state === 'CANCELLED' ? '<div class="note bad">ההזמנה הזו בוטלה, ואין צורך לשלם עליה.</div>'
+          : '<div class="note">אין כרגע יתרה לתשלום על ההזמנה הזו. תודה!</div>') +
+        '<p style="margin-top:18px"><button class="btn" type="button" ' + navAttr(S.user ? 'home' : 'login') + '>לאזור האישי</button></p></div>');
+    });
+  };
   /** מצב התשלום של הזמנה מאושרת בגבייה מראש (לפני השקילה): כפתור לתשלום או «שולם מראש». */
   function prepayStatus(o) {
     if (!o || o.status !== 'CONFIRMED' || o.finalAmount != null) return '';
     var credit = o.creditApplied > 0 ? '<br>זיכוי מהזמנה קודמת: <b>' + money(o.creditApplied) + '</b>'
       : (o.creditApplied < 0 ? '<br>כולל יתרה לתשלום ממכירה קודמת: <b>' + money(-o.creditApplied) + '</b>' : '');
+    if (o.payWait) return paidNote(o) + payWaitNote(o);
     if (o.payUrl) return paidNote(o) + '<div class="note"><p>' + PREPAY_NOTICE + '</p>' + (o.payDeadlineText ? '<p style="color:#b91c1c"><b>יש לשלם עד ' + esc(o.payDeadlineText) + '.</b> הזמנה שלא תשולם עד מועד זה תבוטל.</p>' : '') + '<p>לתשלום ' + ((o.paid || []).length ? 'ההפרש' : 'עכשיו') + ': <b>' + money(o.due) + '</b>' + credit +
       '<br><span class="small">התשלום בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא.</span></p>' + payButton(o) + '</div>';
     if (o.paymentStatus === 'PREPAID') return paidNote(o) + '<p class="note small">' + (credit ? credit.slice(4) + '<br>' : '') + PREPAY_SHORT + '</p>';
@@ -382,6 +403,7 @@
     var a = e.target.closest && e.target.closest('a[data-pay]');
     if (!a) return;
     var id = a.getAttribute('data-pay');
+    if (!id) return;   // דף התשלום מהמייל – בלי התחברות
     if (S.payRetry) delete S.payRetry[id];
     call('shop.payStarted', { orderId: id }).catch(function () {}).then(function () {
       if (!$('modal').classList.contains('hidden')) closeModal();
@@ -811,7 +833,7 @@
       var actions = [];
       if (s.phase === 'open') actions.push('<button class="btn primary" ' + navAttr('sale', { saleId: s.id }) + '>' + (o && o.status === 'CONFIRMED' ? 'צפייה ועריכה' : 'להזמנה') + '</button>');
       else if (o && o.status !== 'DRAFT' && s.phase !== 'upcoming') actions.push('<button class="btn" ' + navAttr('sale', { saleId: s.id }) + '>צפייה בהזמנה</button>');
-      if (o && o.weightsStatus === 'OPEN') actions.push('<button class="btn primary" ' + navAttr('weights', { orderId: o.id }) + '>הזנת משקלים</button>');
+      if (o && o.weightsStatus === 'OPEN') actions.push('<button class="btn primary" ' + navAttr('weights', { orderId: o.id }) + '>' + (o.payWait ? 'אישור המשקלים' + (o.payWait.due > 0 ? ' ותשלום · ' + money(o.payWait.due) : '') : 'הזנת משקלים') + '</button>');
       if (o && (o.weightsStatus === 'FINISHED' || o.weightsStatus === 'DEFAULTED')) actions.push('<button class="btn" ' + navAttr('weights', { orderId: o.id }) + '>' + (payByLink() ? 'משקלים ותשלום' : 'משקלים וחיוב') + '</button>');
       if (o && o.paymentStatus === 'CHARGE_FAILED') actions.push('<button class="btn danger" ' + navAttr('payupdate', { orderId: o.id }) + '>עדכון אמצעי תשלום</button>');
       if (o && o.payUrl) actions.unshift(payButton(o));
@@ -823,6 +845,7 @@
         if (o.status === 'CONFIRMED') st += '<div class="small">' + countText(o.confirmed) + ' · סכום משוער <b>' + money(o.confirmed.estTotal) + '</b>' +
           (o.finalAmount != null ? ' · סכום סופי <b>' + money(o.finalAmount) + '</b>' : '') + '</div>';
         if ((o.paid || []).length) st += '<div class="small" style="color:var(--ok);margin-top:4px">✓ <b>התשלום התקבל: ' + money(r2(o.paid.reduce(function (t, p) { return t + p.amount; }, 0))) + '</b></div>';
+        if (o.payUrl) st += payCheckNote(o);
         st += orderSteps(s, o);
       }
       return '<div class="card scard"><div class="row space"><h3>' + esc(s.name) + '</h3>' + phaseChip(s) + '</div>' + meta + st +
@@ -1163,8 +1186,8 @@
       html += '<p>' + chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) + '</p>' + paidNote(o);
       if (o.payPending) watchPayment(o, function () { return call('weights.get', { orderId: o.id }).then(function (x) { return x.order; }); });
       if (o.creditEarned > 0) html += '<div class="note"><p>המשקל של ההזמנה עודכן. <b>' + money(o.creditEarned) + ' נשמרו לזכותך</b> וינוכו אוטומטית מההזמנה הבאה.</p></div>';
-      if (o.payUrl) html += '<div class="note"><p>המשקלים אושרו. ' + (paidAhead(o) > 0 ? 'המשקל בפועל גבוה מהמשקל המרבי ששולם מראש (שולם ' + money(paidAhead(o)) + ', לפי המשקל בפועל ' + money(o.finalAmount) + '). נותר לתשלום ההפרש: ' : 'נותר לתשלום: ') + '<b>' + money(o.due) + '</b>.<br>התשלום מתבצע בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא.</p>' + payButton(o) + '</div>';
-      if (o.paymentStatus === 'PAYMENT_CHECK') html += '<div class="note"><p>המשקלים אושרו. <b>אין צורך לשלם כרגע.</b><br>אנחנו בודקים מול נדרים פלוס את התשלום ששילמת מראש. אם יישאר הפרש לתשלום (או זיכוי לזכותך) – נעדכן אותך בדוא"ל.</p></div>';
+      if (o.payUrl) html += '<div class="note"><p>המשקלים אושרו. ' + (paidAhead(o) > 0 ? 'המשקל בפועל גבוה מהמשקל המרבי ששולם מראש (שולם ' + money(paidAhead(o)) + ', לפי המשקל בפועל ' + money(o.finalAmount) + '). נותר לתשלום ההפרש: ' : 'נותר לתשלום: ') + '<b>' + money(o.due) + '</b>.<br>התשלום מתבצע בדף המאובטח של נדרים פלוס (נפתח בלשונית חדשה). הסכום כבר ממולא.</p>' + payButton(o) + payCheckNote(o) + '</div>';
+      if (o.paymentStatus === 'PAYMENT_CHECK' && !o.payUrl) html += '<div class="note"><p>המשקלים אושרו. <b>אין צורך לשלם כרגע.</b><br>אנחנו בודקים מול נדרים פלוס את התשלום ששילמת מראש. אם יישאר הפרש לתשלום (או זיכוי לזכותך) – נעדכן אותך בדוא"ל.</p></div>';
       if (o.paymentStatus === 'CHARGE_FAILED') html += '<p><button class="btn danger" ' + navAttr('payupdate', { orderId: o.id }) + '>עדכון אמצעי תשלום</button></p>';
     }
     setMain(html);
@@ -1218,14 +1241,14 @@
         (paid >= w.runningTotal ? 'כבר שילמת ' + money(paid) + (paid > w.runningTotal ? ' – ההפרש (<b>' + money(r2(paid - w.runningTotal)) + '</b>) יישמר לזכותך למכירה הבאה.' : '.')
           : 'כבר שילמת ' + money(paid) + ' לפי המשקל המרבי. המשקל בפועל גבוה יותר, ולכן נותר לתשלום ההפרש: <b>' + money(r2(w.runningTotal - paid)) + '</b> – יוצג כפתור לתשלום, וקישור יישלח גם לדוא"ל.') + '</p>'
       : payByLink()
-      ? '<p>לאחר האישור לא ניתן יהיה לשנות את המשקלים. הסכום לתשלום: <b>' + money(w.runningTotal) + '</b> – יוצג כפתור לתשלום מאובטח, וקישור יישלח גם לדוא"ל.</p>'
+      ? '<p>לאחר האישור לא ניתן יהיה לשנות את המשקלים. הסכום לתשלום: <b>' + money(w.runningTotal) + '</b> – מיד אחרי האישור יוצג כפתור לתשלום מאובטח.</p>'
       : '<p>לאחר האישור לא ניתן יהיה לשנות את המשקלים, ויבוצע חיוב סופי של <b>' + money(w.runningTotal) +
       '</b>. יתרת המסגרת שלא נוצלה תשוחרר.</p>', payByLink() ? 'אישור המשקלים' : 'אישור וחיוב').then(function (yes) {
       if (!yes) return;
       busy(el, call('weights.finish', { orderId: w.order.id })).then(function (r) {
         S.ctx.w = r; S.ctx.missing = {};
         renderWeights();
-        toast(r.order.creditEarned > 0 ? 'המשקלים אושרו – ההפרש נשמר לזכותך' : r.order.paymentStatus === 'CHARGED' ? 'המשקלים אושרו והחיוב בוצע' : (r.order.paymentStatus === 'AWAITING_PAYMENT' ? 'המשקלים אושרו – אפשר לשלם' : r.order.paymentStatus === 'PAYMENT_CHECK' ? 'המשקלים אושרו – אין צורך לשלם כרגע' : r.order.paymentStatusLabel), r.order.paymentStatus === 'CHARGE_FAILED');
+        toast(r.order.creditEarned > 0 ? 'המשקלים אושרו – ההפרש נשמר לזכותך' : r.order.paymentStatus === 'CHARGED' ? 'המשקלים אושרו והחיוב בוצע' : (r.order.payUrl ? 'המשקלים אושרו – אפשר לשלם' : r.order.paymentStatus === 'PAYMENT_CHECK' ? 'המשקלים אושרו – אין צורך לשלם כרגע' : r.order.paymentStatusLabel), r.order.paymentStatus === 'CHARGE_FAILED');
       }, function (e) {
         if (e.code === 'MISSING_WEIGHTS' && e.data) { S.ctx.missing = {}; e.data.missing.forEach(function (m) { S.ctx.missing[m.id] = 1; }); renderWeights(); }
       });
@@ -5096,7 +5119,7 @@
     }
     var prepaying = prepay() && o.status === 'CONFIRMED' && o.finalAmount == null && o.due > 0;
     if ((o.finalAmount != null && o.paymentStatus !== 'CHARGED' && (o.paymentStatus === 'AWAITING_PAYMENT' || payByLink())) || prepaying) {
-      html += '<div class="card"><h2>' + (prepaying ? 'תשלום מראש בנדרים פלוס (לפי משקל מרבי)' : 'תשלום בנדרים פלוס') + '</h2><p>יתרה לתשלום: <b>' + money(o.due) + '</b>' +
+      html += '<div class="card"><h2>' + (prepaying ? 'תשלום מראש בנדרים פלוס (לפי משקל מרבי)' : 'תשלום בנדרים פלוס') + '</h2>' + (o.payWait ? '<div class="note"><b>המשקלים כבר הוזנו: ' + money(o.payWait.total) + ', נשאר לתשלום ' + money(o.payWait.due) + '.</b> הלקוח צריך לאשר אותם באזור האישי, ומיד אחר כך ייפתח לו תשלום לפי הסכום הזה.</div>' : '') + '<p>יתרה לתשלום: <b>' + money(o.due) + '</b>' +
         (o.creditApplied > 0 ? ' · זיכוי שנוצל: <b>' + money(o.creditApplied) + '</b>' : '') +
         (o.creditApplied < 0 ? ' · חוב ממכירה קודמת שנוסף: <b>' + money(-o.creditApplied) + '</b>' : '') + ' · מספר הזמנה בשדה «עבור»: <b class="ltr">' + esc(o.orderRef) + '</b></p>' +
         (o.payUrl ? '<p class="small"><a href="' + esc(o.payUrl) + '" target="_blank" rel="noopener">קישור התשלום של הלקוח</a> – ניתן להעתיק ולשלוח ללקוח.</p>' : '') +
@@ -5107,7 +5130,7 @@
             '<button class="btn small" type="button" data-a="copyPayLink">העתקת הקישור</button></p>';
         })() : '') +
         '<p class="small muted">לאחר שהתשלום מופיע בממשק נדרים פלוס – סמנו כאן «שולם». בתשלום מלא יישלח ללקוח אישור.</p>' +
-        (o.paymentStatus === 'PAYMENT_CHECK' ? '<div class="note bad"><p><b>לא נשלחה ללקוח בקשת תשלום.</b> המשקלים אושרו, אבל במערכת לא רשום שום תשלום מראש על ההזמנה. בדקו בנדרים פלוס (מספר הזמנה ' + esc(o.orderRef) + ' או שם הלקוח):</p>' +
+        (o.paymentStatus === 'PAYMENT_CHECK' ? '<div class="note bad"><p><b>לא נשלחה ללקוח בקשת תשלום במייל.</b> באזור האישי הוא יכול לשלם, ומתבקש לא לשלם שוב אם כבר שילם. המשקלים אושרו, אבל במערכת לא רשום שום תשלום מראש על ההזמנה. בדקו בנדרים פלוס (מספר הזמנה ' + esc(o.orderRef) + ' או שם הלקוח):</p>' +
           '<p>• <b>שולם</b> – «סימון כשולם» בסכום ששולם. הלקוח יקבל אישור או זיכוי, או בקשה להפרש בלבד.<br>• <b>לא שולם</b> – «שליחת בקשת תשלום ללקוח» על כל הסכום.</p></div>' : '') +
         '<button class="btn primary" data-a="markPaid">סימון כשולם…</button>' +
         (o.paymentStatus === 'PAYMENT_CHECK' ? ' <button class="btn" data-a="requestPayment">שליחת בקשת תשלום ללקוח…</button>' : '') + '</div>';
@@ -5261,7 +5284,7 @@
   /** באתר חיצוני אין BOOT מהשרת – בונים אותו מכתובת הדף. */
   function bootFromUrl() {
     var q = new URLSearchParams(location.search), params = {};
-    ['op', 'order', 'sale', 'f', 'lp'].forEach(function (k) {
+    ['op', 'order', 'sale', 'f', 'lp', 'k'].forEach(function (k) {
       var v = q.get(k);
       if (v) params[k] = v.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 64);
     });
@@ -5281,6 +5304,7 @@
     }, function () {}).then(function () {
       if (BOOT.flash) toast(BOOT.flash, true);
       if (BOOT.googleLink) return go('linkGoogle');
+      if (BOOT.page === 'pay' && BOOT.params.order) return go('pay', { orderId: BOOT.params.order, k: BOOT.params.k });
       if (!S.user) return go('login', { next: BOOT.page ? { page: BOOT.page, params: BOOT.params } : null });
       routeFromPage(BOOT.page, BOOT.params);
     });

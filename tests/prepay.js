@@ -139,7 +139,7 @@ test('an order that was not paid in advance waits for an admin check, then asks 
   ok('weights.save', { cartonId: w.cartons[0].id, weightKg: 9 }, c2);
   const held = ok('weights.finish', { orderId: o2 }, c2).order;
   assert.strictEqual(held.paymentStatus, 'PAYMENT_CHECK');   // לא נשלחת בקשה על כל הסכום לפני בדיקת המנהל
-  assert.strictEqual(held.payUrl, '');
+  assert.ok(amountOf(held.payUrl) === '375' && held.payCheck, 'on the site: the weighed price, with a do-not-pay-twice note');
   const done = ok('admin.payments.requestPayment', { orderId: o2 }, admin);
   assert.strictEqual(done.paymentStatus, 'AWAITING_PAYMENT');
   assert.strictEqual(done.due, 375);

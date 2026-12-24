@@ -76,7 +76,7 @@ test('no recorded prepayment: no full-amount request; the admin gets an alert', 
   const o = weigh('unpaid', 9);
   assert.strictEqual(o.finalAmount, 735);
   assert.strictEqual(o.paymentStatus, 'PAYMENT_CHECK');
-  assert.strictEqual(o.payUrl, '');
+  assert.ok(o.payUrl.includes('Amount=735') && o.payCheck, 'no email, but the customer can pay the weighed price on the site');
   assert.strictEqual(payReqs(ord.unpaid.id).length, 0);
   const a = rows('Alerts').filter((x) => x.kind === 'PAYMENT_CHECK');
   assert.strictEqual(a.length, 1);

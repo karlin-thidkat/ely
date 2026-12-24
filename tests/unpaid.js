@@ -80,7 +80,7 @@ test('reminder 6h before the deadline, once', () => {
   setNow(at(2026, 12, 7, 3, 30)); tick();
   const r = queued('PAY_DEADLINE_REMINDER');
   assert.strictEqual(r.length, 2);
-  assert.ok(r[0].html.includes('יש לשלם עד') && r[0].html.includes('Amount=400'), 'pay button with the amount');
+  assert.ok(r[0].html.includes('יש לשלם עד') && r[0].html.includes('page=pay&amp;order='), 'pay button: a link that always shows the current amount');
   setNow(at(2026, 12, 7, 5, 0)); tick();
   assert.strictEqual(queued('PAY_DEADLINE_REMINDER').length, 2, 'only once per order');
 });
@@ -162,7 +162,7 @@ test('admin keeps unpaid orders: one mail, no deadline, never auto-cancelled; a 
   assert.strictEqual(K().sent, 0, 'not twice');
   const m = queued('ORDER_KEPT_UNPAID');
   assert.strictEqual(m.length, 1);
-  assert.ok(m[0].html.includes('נקלטה ולא תבוטל') && m[0].html.includes('חד־פעמי') && m[0].html.includes('Amount=400') && m[0].html.includes('להשיב למייל הזה'));
+  assert.ok(m[0].html.includes('נקלטה ולא תבוטל') && m[0].html.includes('חד־פעמי') && m[0].html.includes('page=pay&amp;order=') && m[0].html.includes('להשיב למייל הזה'));
   assert.strictEqual(ok('shop.sale', { saleId: sale }, tok[C[0]]).order.payDeadlineText, '', 'no deadline on the customer page');
   const before = queued('PAY_DEADLINE_REMINDER').length;
   ok('admin.settings.save', { settings: { autoCancelUnpaid: true } }, admin);

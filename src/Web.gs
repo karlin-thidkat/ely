@@ -27,7 +27,7 @@ var Web = (function () {
     try {
       if (p.page) {
         boot.page = String(p.page).replace(/[^a-z]/g, '').slice(0, 20);
-        ['op', 'order', 'sale', 'f', 'lp'].forEach(function (k) {
+        ['op', 'order', 'sale', 'f', 'lp', 'k'].forEach(function (k) {
           if (p[k]) boot.params[k] = String(p[k]).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 64);
         });
       }

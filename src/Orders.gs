@@ -174,6 +174,7 @@ var Orders = (function () {
     var working = order.draftItems != null ? order.draftItems : (isConfirmed ? order.items : []);
     var stationId = order.draftStationId || order.stationId || '';
     var st = order.stationId ? Db.get('SaleStations', order.stationId) : null;
+    var pay = Payments.customerPay(order);
     return {
       id: order.id, saleId: order.saleId, status: order.status, statusLabel: ORDER_STATUS_LABELS[order.status] || order.status,
       items: working || [], stationId: stationId, confirmedItems: order.items || [], confirmedStationId: order.stationId || '',
@@ -188,7 +189,7 @@ var Orders = (function () {
       finalAmount: order.finalAmount, chargedAmount: order.chargedAmount || 0,
       paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''] || order.paymentStatus,
       due: (order.finalAmount != null || (isConfirmed && Payments.prepayMode())) ? Payments.dueOf(order) : null,
-      payUrl: order.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(order) : '',
+      payUrl: pay.payUrl, payWait: pay.payWait, payCheck: pay.payCheck,
       payDeadlineText: Unpaid.hasDeadline(order) && Unpaid.isUnpaid(order) ? Time.fmtLong(Unpaid.deadlineOf(order, sale)) : '',
       creditApplied: order.creditApplied || 0, creditEarned: order.creditEarned || 0,
       payPending: Payments.payPending(order), paidLock: paidLock(order), paid: paymentsSummary(order),

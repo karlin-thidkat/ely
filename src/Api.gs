@@ -13,6 +13,7 @@ var Api = (function () {
   function route(name, role, lock, fn) { R[name] = { role: role, lock: lock, fn: fn }; }
 
   // ---------- ציבורי ----------
+  route('pay.page', 'public', false, function (ctx, p) { return Payments.payPage(p); });
   route('app.boot', 'public', false, function (ctx, p) {
     // withHome: נתוני מסך הבית באותה קריאה – חוסך סבב שלם לשרת בטעינה הראשונה
     var home = (p.withHome && ctx.user) ? Orders.customerHome(ctx.user) : undefined;

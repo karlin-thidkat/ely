@@ -303,11 +303,11 @@ var Payments = (function () {
   /** הלקוח לחץ על «לתשלום»: עד 30 דקות (או עד שהתשלום נקלט) מוצגת הודעה במקום הכפתור, כדי שלא ישלם פעמיים. */
   function payStarted(user, p) {
     var order = Orders.getOwned(user, Util.str(p.orderId, 64));
-    if (order.paymentStatus === 'AWAITING_PAYMENT') Db.update('Orders', order.id, { payStartedAt: Time.now(), payStartedDue: dueOf(order) });
+    if (order.paymentStatus === 'AWAITING_PAYMENT' || order.paymentStatus === 'PAYMENT_CHECK') Db.update('Orders', order.id, { payStartedAt: Time.now(), payStartedDue: dueOf(order) });
     return { ok: true };
   }
   function payPending(order) {
-    return order.paymentStatus === 'AWAITING_PAYMENT' && order.payStartedAt > Time.now() - 30 * 60000 &&
+    return (order.paymentStatus === 'AWAITING_PAYMENT' || order.paymentStatus === 'PAYMENT_CHECK') && order.payStartedAt > Time.now() - 30 * 60000 &&
       Math.abs((order.payStartedDue || 0) - dueOf(order)) < 0.01;
   }
 
@@ -365,6 +365,38 @@ var Payments = (function () {
     ].filter(function (kv) { return kv[1] !== ''; })
       .map(function (kv) { return kv[0] + '=' + encodeURIComponent(kv[1]); }).join('&');
     return base + (base.indexOf('?') >= 0 ? '&' : '?') + q;
+  }
+  /**
+   * המשקלים כבר הוזנו, אבל הלקוח עוד לא אישר אותם: הסכום לפי המשקל בפועל ומה שנשאר לשלם. אחרת null.
+   * במצב הזה לא מציעים לשלם לפי המשקל המרבי – קודם מאשרים, ואז משלמים את המחיר המדויק.
+   */
+  function awaitingApproval(order) {
+    if (order.status !== 'CONFIRMED' || order.finalAmount != null || order.weightsStatus !== 'OPEN' || order.paymentStatus !== 'AWAITING_PAYMENT') return null;
+    if (Settings.weightsPause()) return null;   // אי אפשר לאשר עכשיו – לא חוסמים את התשלום
+    var list = Weights.cartons(order.id).filter(function (c) { return c.status !== 'REMOVED' && !c.unit; });
+    var sale = Sales.get(order.saleId);
+    if (!sale || sale.status !== 'WEIGHTS_OPEN' || !list.length || Weights.missingCount(order, list)) return null;
+    var total = Weights.view(order, sale).runningTotal;
+    return { total: total, due: Util.money(Math.max(0, total - chargedTotal(order.id) - (order.creditApplied || 0))) };
+  }
+  /** מה שהלקוח רואה: קישור לסכום המעודכן, או בקשה לאשר קודם את המשקלים. payCheck – לא רשום אצלנו תשלום מראש. */
+  function customerPay(order) {
+    var wait = awaitingApproval(order), check = order.paymentStatus === 'PAYMENT_CHECK';
+    return { payUrl: !wait && (check || order.paymentStatus === 'AWAITING_PAYMENT') ? payUrl(order) : '', payWait: wait, payCheck: check };
+  }
+  function liveKey(id) { return Util.hmacHex('pay:' + id, Config.require('PASSWORD_PEPPER')).slice(0, 32); }
+  /** קישור למיילים: דף באתר שמציג תמיד את הסכום הנוכחי (קישור ישיר לנדרים ננעל על הסכום שהיה ביום השליחה). */
+  function liveUrl(order) { return payUrl(order) ? Config.appLink('pay', { order: order.id, k: liveKey(order.id) }) : ''; }
+  /** דף התשלום מהמייל, בלי התחברות. מחזיר רק את מה שדרוש לתשלום, ורק עם מפתח תקין. */
+  function payPage(p) {
+    var id = Util.str(p.orderId, 64);
+    var order = id && Util.safeEqual(Util.str(p.k, 64), liveKey(id)) ? Db.get('Orders', id) : null;
+    Util.assert(order, 'NOT_FOUND', 'הקישור לא תקין. אפשר לשלם מהאזור האישי.');
+    var x = customerPay(order), due = dueOf(order), active = order.status === 'CONFIRMED';
+    return {
+      orderId: order.id, orderRef: orderRef(order), saleName: (Sales.get(order.saleId) || {}).name || '', due: due, finalAmount: order.finalAmount,
+      state: !active ? 'CANCELLED' : x.payWait ? 'WAIT' : x.payUrl ? 'PAY' : 'NONE', payUrl: active ? x.payUrl : '', payWait: x.payWait, payCheck: x.payCheck
+    };
   }
   function maxInstallments() {
     var n = Math.floor(Number(Settings.get('maxInstallments')));
@@ -1331,7 +1363,7 @@ var Payments = (function () {
     releaseHold: releaseHold, releaseHolds: releaseHolds, chargeFinal: chargeFinal, retryAfterUpdate: retryAfterUpdate,
     resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
     listForOrder: listForOrder, setMethod: setMethod, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
-    linkMode: linkMode, targetOf: targetOf, confKey: confKey, isOutside: isOutside, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, maxInstallments: maxInstallments, installmentLinks: installmentLinks, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
+    linkMode: linkMode, targetOf: targetOf, confKey: confKey, isOutside: isOutside, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, awaitingApproval: awaitingApproval, customerPay: customerPay, liveUrl: liveUrl, payPage: payPage, maxInstallments: maxInstallments, installmentLinks: installmentLinks, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
     prepayMode: prepayMode, noPrepay: noPrepay, setNoPrepay: setNoPrepay, creditBalance: creditBalance, openDebts: openDebts, debtView: debtView, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
     creditBackOrder: creditBackOrder, afterFinalChange: afterFinalChange, paymentByConfirmation: paymentByConfirmation, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending
   };

@@ -69,7 +69,7 @@ var Weights = (function () {
         paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''],
         finalAmount: order.finalAmount, chargedAmount: order.chargedAmount || 0, holdTotal: order.holdTotal || 0, orderFee: fee,
         due: order.finalAmount != null ? Payments.dueOf(order) : null, orderRef: Payments.orderRef(order),
-        payUrl: order.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(order) : '',
+        payUrl: order.paymentStatus === 'AWAITING_PAYMENT' || order.paymentStatus === 'PAYMENT_CHECK' ? Payments.payUrl(order) : '', payCheck: order.paymentStatus === 'PAYMENT_CHECK',
         creditApplied: order.creditApplied || 0, creditEarned: order.creditEarned || 0, payPending: Payments.payPending(order), paid: Orders.paymentsSummary(order)
       },
       sale: { id: sale.id, name: sale.name, defaultChargeAtText: Time.fmtLong(defaultChargeAt(sale)), weightsReminderAtText: Time.fmtLong(sale.weightsReminderAt) },

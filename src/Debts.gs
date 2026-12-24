@@ -31,7 +31,7 @@ var Debts = (function () {
         finalAmount: o.finalAmount, paid: Payments.chargedTotal(o.id),
         since: since, sinceText: since ? Time.fmtDate(since) : '', days: since ? Math.floor((now - since) / 86400000) : null,
         remindedAt: o.debtRemindedAt || 0, remindedAtText: o.debtRemindedAt ? Time.fmt(o.debtRemindedAt) : '',
-        payUrl: Payments.payUrl(o), canRemind: st !== 'CHECK' && !!(c && c.email)
+        payUrl: Payments.liveUrl(o), canRemind: st !== 'CHECK' && !!(c && c.email)
       };
     }).sort(function (a, b) { return b.due - a.due; });
     // חוב בחשבון (יתרה שלילית) – למשל אחרי ביטול הזמנה שהחוב נוסף אליה; ייכנס לתשלום בהזמנה הבאה
@@ -78,8 +78,10 @@ var Debts = (function () {
       if (!c || !Util.isEmail(c.email)) { by[cid].forEach(function (o) { skipped.push({ orderId: o.id, reason: 'ללקוח אין כתובת מייל' }); }); return; }
       var items = by[cid].map(function (o) {
         var s = Sales.get(o.saleId) || {};
-        return { saleName: s.name || '', orderRef: Payments.orderRef(o), due: Payments.dueOf(o), payUrl: Payments.payUrl(o), beforeWeighing: o.finalAmount == null };
-      });
+        var w = Payments.awaitingApproval(o);
+        return { saleName: s.name || '', orderRef: Payments.orderRef(o), due: w ? w.due : Payments.dueOf(o), payUrl: Payments.liveUrl(o), beforeWeighing: o.finalAmount == null, weighed: !!w };
+      }).filter(function (x) { return x.due > 0; });
+      if (!items.length) { by[cid].forEach(function (o) { skipped.push({ orderId: o.id, reason: 'לפי המשקל בפועל אין יתרה לתשלום' }); }); return; }
       var row = Email.enqueue('DEBT_REMINDER', c.email, Templates.debtReminder(c, items, Payments.creditBalance(cid)), { dedupeKey: 'debtrem:' + cid + ':' + day });
       if (!row) { by[cid].forEach(function (o) { skipped.push({ orderId: o.id, reason: 'המייל לא נשלח' }); }); return; }
       sent++;
