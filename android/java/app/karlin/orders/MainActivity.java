@@ -12,8 +12,12 @@ import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.Gravity;
+import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
@@ -25,22 +29,31 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 
-/** עטיפה לאתר ההזמנות: פותחת אך ורק את כתובת האתר. כל כתובת אחרת חסומה. */
+/** עטיפה לאתר ההזמנות: פותחת את האתר, ודרכו את דף התשלום של נדרים פלוס במסך נפרד. כל כתובת אחרת חסומה (Links). */
 public class MainActivity extends Activity {
-  static final String HOST = "orders.karlin-ofot.workers.dev";
-  static final String HOME = "https://" + HOST + "/";
+  static final String HOME = "https://" + Links.SITE + "/";
   static final int FILE = 1;
-  WebView web;
+  WebView web, pay;
+  LinearLayout payBox;
+  FrameLayout root;
   ValueCallback<Uri[]> chooser;
 
   /** דפדפן בתוך אפליקציה לא יודע להוריד קבצים שנוצרו בדף ולא להדפיס – מעבירים אותם לאפליקציה. */
-  static final String HOOK = "(function(){if(window.__app)return;window.__app=1;"
+  static final String HOOK = "(function(){if(!document.documentElement)return;"
+      // Google לא מאפשרת כניסה מתוך אפליקציה כזו: במקום הכפתור – הסבר איך לקבוע סיסמה
+      + "if(!document.getElementById('app-css')){var y=document.createElement('style');y.id='app-css';y.textContent='.or,#gbtn>*{display:none!important}"
+      + "#gbtn{display:block;margin-top:16px;text-align:center;font-size:15px;line-height:1.5}"
+      + "#gbtn::after{content:\"נרשמתם בעבר עם Google? לחצו «שכחתי סיסמה», וקבעו סיסמה בעזרת הקוד שיגיע במייל.\"}';document.documentElement.appendChild(y)}"
+      + "if(window.__app)return;window.__app=1;"
       + "var send=function(a){var n=a.download||'file';fetch(a.href).then(function(r){return r.blob()}).then(function(b){var f=new FileReader();"
       + "f.onload=function(){AndroidApp.save(n,b.type||'application/octet-stream',String(f.result).split(',')[1]||'')};f.readAsDataURL(b)}).catch(function(){AndroidApp.failed()})};"
       + "var is=function(a){return a&&a.hasAttribute&&a.hasAttribute('download')&&/^(blob|data):/.test(a.href)};"
@@ -59,7 +72,9 @@ public class MainActivity extends Activity {
     super.onCreate(state);
     web = new WebView(this);
     web.setBackgroundColor(0xFFF8F3EC);
-    setContentView(web);
+    root = new FrameLayout(this);
+    root.addView(web);
+    setContentView(root);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
@@ -77,13 +92,102 @@ public class MainActivity extends Activity {
 
   @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
   @Override protected void onPause() { super.onPause(); CookieManager.getInstance().flush(); }
-  @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
+  @Override protected void onDestroy() { closePay(null); web.destroy(); super.onDestroy(); }
 
   @Override public void onBackPressed() {
+    if (pay != null) { leavePay(); return; }
     web.evaluateJavascript(BACK, r -> { if (r == null || !r.contains("stay")) moveTaskToBack(true); });
   }
 
-  static boolean isSite(Uri u) { return "https".equals(u.getScheme()) && HOST.equalsIgnoreCase(u.getHost()) && (u.getPort() == -1 || u.getPort() == 443); }
+  static boolean isSite(Uri u) { return Links.site(u.getScheme(), u.getHost(), u.getPort()); }
+  static boolean isPay(Uri u) { return Links.payPage(u.getScheme(), u.getHost(), u.getPort(), u.getPath()); }
+  static WebResourceResponse blocked() { return new WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0])); }
+
+  /** מסך התשלום: דפדפן נפרד, בלי גישה לאפליקציה (שמירת קבצים) ובלי לשמור ממנו דבר. */
+  void openPay(Uri u) {
+    closePay(null);
+    float d = getResources().getDisplayMetrics().density;
+    pay = new WebView(this);
+    WebSettings s = pay.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setAllowFileAccess(false);
+    s.setAllowContentAccess(false);
+    s.setSupportMultipleWindows(false);
+    s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+    pay.setWebViewClient(new PayClient());
+    pay.setWebChromeClient(new WebChromeClient());
+    TextView back = new TextView(this);
+    back.setText("→  חזרה להזמנה");
+    back.setTextColor(0xFFFFFFFF);
+    back.setTextSize(17);
+    back.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+    back.setPadding((int) (18 * d), 0, (int) (18 * d), 0);
+    back.setBackgroundColor(0xFF55290F);
+    back.setOnClickListener(v -> leavePay());
+    payBox = new LinearLayout(this);
+    payBox.setOrientation(LinearLayout.VERTICAL);
+    payBox.setBackgroundColor(0xFFFFFFFF);
+    payBox.setClickable(true);
+    payBox.addView(back, new LinearLayout.LayoutParams(-1, (int) (52 * d)));
+    payBox.addView(pay, new LinearLayout.LayoutParams(-1, 0, 1));
+    root.addView(payBox, new FrameLayout.LayoutParams(-1, -1));
+    pay.requestFocus();
+    pay.loadUrl(u.toString());
+  }
+
+  void leavePay() {
+    new AlertDialog.Builder(this).setTitle("לצאת מדף התשלום?").setMessage("אם התשלום כבר הסתיים, הוא יופיע בהזמנה בעוד כמה דקות. אין צורך לשלם שוב.")
+        .setPositiveButton("יציאה", (d, w) -> closePay(null)).setNegativeButton("להישאר", null).show();
+  }
+
+  /** next – דף באתר שנדרים מחזירים אליו אחרי התשלום. */
+  void closePay(String next) {
+    if (pay != null) {
+      final WebView p = pay;
+      root.removeView(payBox);
+      pay = null; payBox = null;
+      p.stopLoading();
+      // לא p.post: תור של תצוגה שהוסרה מהמסך לא רץ, והדף היה ממשיך לפעול ברקע
+      new Handler(Looper.getMainLooper()).post(() -> { ((ViewGroup) p.getParent()).removeView(p); p.destroy(); });
+    }
+    if (next != null) web.loadUrl(next);
+  }
+
+  void bit(Uri u) {
+    try { startActivity(new Intent(Intent.ACTION_VIEW, u).setPackage("com.bnhp.payments.paymentsapp")); }
+    catch (ActivityNotFoundException e) { toast("אפליקציית ביט לא מותקנת. אפשר להיכנס מהקישור שנשלח ב-SMS, או לשלם בכרטיס."); }
+  }
+
+  class PayClient extends WebViewClient {
+    @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest q) {
+      Uri u = q.getUrl();
+      if (!q.isForMainFrame()) return !"about".equals(u.getScheme()) && !Links.payFile(u.getScheme(), u.getHost(), u.getPort(), u.getPath());
+      if (isPay(u)) return false;
+      if (v != pay) return true;
+      if (isSite(u)) closePay(u.toString());
+      else if (Links.bit(u.getScheme(), u.getHost())) bit(u);
+      else toast("הקישור הזה לא נפתח מתוך האפליקציה");
+      return true;
+    }
+
+    @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest q) {
+      Uri u = q.getUrl();
+      String scheme = String.valueOf(u.getScheme());
+      return scheme.equals("data") || scheme.equals("blob") || scheme.equals("about") || Links.payFile(scheme, u.getHost(), u.getPort(), u.getPath()) ? null : blocked();
+    }
+
+    @Override public void onReceivedError(WebView v, WebResourceRequest q, WebResourceError e) { if (q.isForMainFrame()) failed(v); }
+    @Override public void onReceivedSslError(WebView v, SslErrorHandler h, SslError e) { h.cancel(); if (isPay(Uri.parse(e.getUrl()))) failed(v); }
+
+    /** לא מנסים שוב לבד: אם הבקשה כבר יצאה, ניסיון נוסף עלול לחייב פעמיים. */
+    void failed(WebView v) {
+      if (v != pay) return;
+      closePay(null);
+      new AlertDialog.Builder(MainActivity.this).setTitle("דף התשלום לא נפתח").setMessage("בדקו את החיבור לאינטרנט. אם יש בטלפון סינון, ייתכן שצריך לבקש מחברת הסינון לאשר את האתר של נדרים פלוס.")
+          .setPositiveButton("סגירה", null).show();
+    }
+  }
 
   void toast(String t) { Toast.makeText(this, t, Toast.LENGTH_LONG).show(); }
 
@@ -99,6 +203,7 @@ public class MainActivity extends Activity {
       Uri u = q.getUrl();
       String scheme = String.valueOf(u.getScheme());
       if (isSite(u)) return false;
+      if (q.isForMainFrame() && isPay(u)) { openPay(u); return true; }
       if (!q.isForMainFrame()) return !"about".equals(scheme);
       if (scheme.equals("tel") || scheme.equals("mailto")) {
         try { startActivity(new Intent(scheme.equals("tel") ? Intent.ACTION_DIAL : Intent.ACTION_SENDTO, u)); } catch (ActivityNotFoundException e) { toast("אין בטלפון אפליקציה מתאימה"); }
@@ -110,10 +215,9 @@ public class MainActivity extends Activity {
     /** גם תמונות, גופנים וקריאות רקע: רק מהאתר עצמו ומהגופנים שלו. */
     @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest q) {
       Uri u = q.getUrl();
-      String scheme = String.valueOf(u.getScheme()), host = String.valueOf(u.getHost());
+      String scheme = String.valueOf(u.getScheme());
       if (isSite(u) || scheme.equals("data") || scheme.equals("blob") || scheme.equals("about")) return null;
-      if (scheme.equals("https") && (host.equals("fonts.googleapis.com") || host.equals("fonts.gstatic.com"))) return null;
-      return new WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0]));
+      return Links.font(scheme, u.getHost()) ? null : blocked();
     }
 
     @Override public void onPageStarted(WebView v, String url, Bitmap icon) { v.evaluateJavascript(HOOK, null); }
