@@ -2286,7 +2286,7 @@
     '.nt div,.nt b,.nt u{box-sizing:border-box;margin:0;padding:0;color:inherit;font-family:inherit}.nt b{font-weight:700}.nt a{color:inherit;text-decoration:underline}' +
     '.nt .bh{position:absolute;top:224px;right:26px;font-size:17px}.nt .dt{position:absolute;top:250px;left:246px;font-size:17px}' +
     '.nt .bx{position:absolute;left:246px;right:26px;top:284px}.nt.sh .bx{right:52px}' +
-    '.nt .ti{font-size:1.8em;font-weight:700;color:#632423;line-height:1.25;margin-bottom:.35em}.nt .su{font-size:1.15em;font-weight:700}.nt .ga{height:.7em}' +
+    '.nt .ti{font-size:1.8em;font-weight:700;color:#632423;line-height:1.25;margin-bottom:.05em}.nt .su{font-size:1.15em;font-weight:700}.nt .ga{height:.7em}' +
     '.nt .bx>div{text-wrap:balance}.nt .bx>.ju,.nt .bx>.ax,.nt .li{text-wrap:wrap}.nt .ju{text-align:justify}.nt .li{display:flex;text-align:justify}.nt .li>div:first-child{flex:none;width:1.5em;text-align:right}.nt .li>div:last-child{flex:1}' +
     '.nt .pr{display:flex;font-weight:700;text-align:right;margin:.2em 0}.nt .pr>div{flex:1;padding-right:.4em}.nt .sg{margin-top:1.2em}' +
     '.nt .sb{position:absolute;left:588px;top:722px;width:360px;height:40px;line-height:40px;font-size:30px;font-weight:700;white-space:nowrap;transform:rotate(-90deg);text-shadow:1px 2px 2px rgba(128,53,13,.35)}';
@@ -2345,9 +2345,13 @@
   }
   function ntPlain(s) { return ntStr(ntParse(s).ch); }
   function ntPt(v) { return Math.min(NT.maxPt, Math.max(NT.minPt, NT.sizes[v] || Math.round(Number(v)) || 18)); }
+  /** גובה השורה לפי האות הגדולה שבה, כמו ב-Word: שורה שכולה באות קטנה גם נמוכה יותר. */
   function ntDiv(o, cls) {
+    var top = cls ? 100 : o.ch.reduce(function (m, x) { return /\s/.test(x.c) ? m : Math.max(m, x.p); }, 0) || 100;
+    var ch = top === 100 ? o.ch : o.ch.map(function (x) { return { c: x.c, b: x.b, u: x.u, a: x.a, p: Math.round(Math.min(x.p, top) / top * 1000) / 10 }; });
+    var st = (o.al ? 'text-align:' + NT_AL[o.al] + ';' : '') + (top === 100 ? '' : 'font-size:' + top / 100 + 'em');
     var c = [cls, o.al === 'j' ? 'ju' : o.al && o.al !== 'c' ? 'ax' : ''].filter(Boolean).join(' ');
-    return '<div' + (c ? ' class="' + c + '"' : '') + (o.al ? ' style="text-align:' + NT_AL[o.al] + '"' : '') + '>' + (ntHtml(o.ch) || '&#160;') + '</div>';
+    return '<div' + (c ? ' class="' + c + '"' : '') + (st ? ' style="' + st + '"' : '') + '>' + (ntHtml(ch) || '&#160;') + '</div>';
   }
   function ntBlocks(lines) {
     var out = [], pr = [];
