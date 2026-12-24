@@ -490,13 +490,17 @@
     n.innerHTML = items.map(function (i) {
       var on = S.view === i[0] || (i[0] === 'admin' && /^admin/.test(S.view));
       return '<button data-a="nav" data-v="' + i[0] + '" class="' + (on ? 'on' : '') + '">' + i[1] + '</button>';
-    }).join('') + '<button data-a="logout">יציאה</button>';
+    }).join('') + '<button data-a="logout">יציאה</button>' + (S.user.role === 'admin' ? '<button class="m-find" data-a="mFind" aria-label="חיפוש לקוח">' + icon('find') + '</button>' : '');
+    mBar();
   }
-  function go(view, params) {
+  function go(view, params, back) {
+    if ($('modal-box').querySelector('[data-mx]')) closeModal();
+    if ($('wk')) $('wk').remove();
     S.view = view; S.params = params || {}; S.ctx = {}; S.navId = (S.navId || 0) + 1;
     if (!S.user && !PUBLIC[view]) { S.view = 'login'; }
     document.body.classList.toggle('is-auth', !!AUTH_VIEWS[S.view]);
     document.body.classList.toggle('is-admin', inAdmin());
+    if (!back) navPush();
     renderNav();
     loading();
     window.scrollTo(0, 0);
@@ -505,6 +509,27 @@
       setMain('<div class="note bad">' + esc((e && e.message) || 'שגיאה') + '</div><p><button class="btn" data-a="nav" data-v="home">חזרה</button></p>');
     });
   }
+  /** כפתור «חזרה» של הטלפון, למנהל: סוגר חלון פתוח, ואם אין – חוזר למסך הקודם באתר במקום לצאת ממנו. */
+  function navPush() {
+    if (!S.user || S.user.role !== 'admin') return;
+    var st = { v: S.view, p: S.params }, cur = null;
+    try {
+      cur = history.state;
+      // רשומת בסיס מתחת למסך הראשון: בלעדיה «חזרה» כשחלון פתוח הייתה יוצאת מהאתר
+      if (!cur || !(cur.v || cur.root)) { history.replaceState({ root: 1 }, ''); history.pushState(st, ''); }
+      else if (cur.root || JSON.stringify(cur) !== JSON.stringify(st)) history.pushState(st, '');
+    } catch (e) { /* בתוך מסגרת בלי גישה להיסטוריה – בלי שינוי */ }
+  }
+  window.addEventListener('popstate', function (e) {
+    if (!e.state || !(e.state.v || e.state.root) || !S.user || S.user.role !== 'admin') return;
+    var modal = !$('modal').classList.contains('hidden');
+    if (modal || $('wk')) {
+      if ($('wk')) wkClose(); else closeModal();
+      try { history.pushState({ v: S.view, p: S.params }, ''); } catch (x) { /* ignore */ }
+      return;
+    }
+    if (e.state.v) go(e.state.v, e.state.p, true); else if (S.view !== 'admin' || (S.params.tab || 'dashboard') !== 'dashboard') go('admin', {}); else history.back();
+  });
   function routeFromPage(page, p) {
     p = p || {};
     if (page === 'payreturn' && p.op) return go('payreturn', { op: p.op, failed: p.f === '1' });
@@ -512,7 +537,8 @@
     if (page === 'weights' && p.order) return go('weights', { orderId: p.order });
     if (page === 'sale' && p.sale) return go('sale', { saleId: p.sale });
     if (page === 'admin' && S.user && S.user.role === 'admin') return go('admin', {});
-    go('home');
+    // מנהל בטלפון נכנס ישר לניהול, כמו אחרי התחברות
+    go(!page && S.user && S.user.role === 'admin' && window.innerWidth <= 700 ? 'admin' : 'home');
   }
   function afterAuth(r) {
     setToken(r.token);
@@ -1263,6 +1289,8 @@
     gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',
     list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.500 6h.01M4.500 12h.01M4.500 18h.01" stroke-width="2.600"/>', card: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
     doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>', label: '<rect x="4" y="5" width="16" height="14" rx="1.500"/><path d="M8 5v14M11 10h6M11 14h4"/>',
+    find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.200"/>',
+    scale: '<path d="M5 20h14l1.500-11h-17z"/><path d="M12 9V5M7 5h10"/><path d="M12 16l2-3"/>', phone: '<path d="M6 3h4l1.500 5-2.500 1.500a12 12 0 0 0 5.500 5.500L16 12.500 21 14v4a3 3 0 0 1-3 3C10.500 21 3 13.500 3 6a3 3 0 0 1 3-3z"/>',
     cart: '<path d="M3 4h2.500l2.300 11h10l2.200-8H6.300"/><circle cx="9" cy="19" r="1.400"/><circle cx="16.500" cy="19" r="1.400"/>', chart: '<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>'
   };
   function icon(k) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[k] || '') + '</svg>'; }
@@ -1273,6 +1301,78 @@
       }).join('');
     }).join('') + '</aside>';
   }
+  // ---------------- ניהול מהטלפון ----------------
+  /** סרגל תחתון למנהל. מוצג רק במסך צר (CSS); במחשב נשאר התפריט הצדדי. */
+  var MBAR = [['dashboard', 'בית', 'home'], ['orders', 'הזמנות', 'list'], ['wsheet', 'משקלים', 'scale'], ['debts', 'חובות', 'wallet'], ['more', 'עוד', 'more']];
+  function mBar() {
+    var el = $('mbar');
+    if (!inAdmin()) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'mbar'; el.setAttribute('role', 'navigation'); el.setAttribute('aria-label', 'תפריט מהיר');
+      el.innerHTML = MBAR.map(function (t) { return '<button type="button" data-a="mGo" data-t="' + t[0] + '">' + icon(t[2]) + '<span>' + t[1] + '</span></button>'; }).join('');
+      document.body.appendChild(el);
+    }
+    mMark();
+  }
+  function mMark() {
+    var el = $('mbar'); if (!el) return;
+    var cur = S.view === 'admin' ? (S.params.tab || 'dashboard') : S.view === 'adminOrder' ? 'orders' : S.view === 'adminSale' ? (S.ctx.tab || S.params.tab) : '';
+    if (cur !== 'dashboard' && !MBAR.some(function (t) { return t[0] === cur; })) cur = 'more';
+    Array.prototype.forEach.call(el.children, function (b) {
+      var on = b.getAttribute('data-t') === cur;
+      b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+  }
+  function mSale() { return call('admin.sales.list').then(function (l) { return currentSale(l) || l[0] || null; }); }
+  A.mGo = function (el) {
+    var t = el.getAttribute('data-t');
+    if (t === 'more') return mMore();
+    if (t === 'dashboard' || t === 'debts') return go('admin', { tab: t });
+    busy(el, mSale()).then(function (s) { if (s) go('adminSale', { saleId: s.id, tab: t, focus: 1 }); else toast('עוד אין מכירות'); }).catch(function () {});
+  };
+  function mMore() {
+    var b = function (attrs, ic, text) { return '<button type="button" ' + attrs + '>' + icon(ic) + '<span>' + esc(text) + '</span></button>'; };
+    openModal('<h2>עוד</h2><div class="m-more" data-mx>' + b('data-a="mFind"', 'find', 'חיפוש לקוח') +
+      ADMIN_TABS.map(function (g) { return g[1].filter(function (t) { return t[0] !== 'dashboard' && t[0] !== 'debts'; }).map(function (t) { return b('data-a="adminTab" data-t="' + t[0] + '"', t[2], t[1]); }).join(''); }).join('') +
+      b(navAttr('home'), 'box', 'ההזמנות שלי') + b(navAttr('profile'), 'users', 'הפרופיל שלי') + '</div>' +
+      '<div class="row" style="margin-top:14px"><button class="btn" type="button" id="mm-x">סגירה</button><button class="btn" type="button" data-a="mOut">יציאה מהחשבון</button></div>');
+    $('mm-x').onclick = closeModal;
+  }
+  A.mOut = function () { closeModal(); A.logout(); };
+  function telBtn(phone, label) { return phone ? '<a class="btn small" href="tel:' + esc(String(phone).replace(/[^\d+]/g, '')) + '">' + icon('phone') + esc(label) + '</a>' : ''; }
+  /** חיפוש לקוח לפי שם, טלפון או מייל, עם ההזמנה שלו במכירה הנוכחית. קריאה בלבד – הפעולות עצמן במסכים הרגילים. */
+  A.mFind = function () {
+    openModal('<h2>חיפוש לקוח</h2><div data-mx><input id="mf-q" type="search" autocomplete="off" placeholder="שם, טלפון או מייל" aria-label="שם, טלפון או מייל"><div id="mf-out" aria-live="polite"><p class="muted">טוען את רשימת הלקוחות…</p></div></div>' +
+      '<div class="row" style="margin-top:14px"><button class="btn" type="button" id="mf-x">סגירה</button></div>');
+    $('mf-x').onclick = closeModal;
+    var all = null, orders = {}, sale = null;
+    var draw = function () {
+      if (!$('mf-q') || !all) return;
+      var q = $('mf-q').value.trim().toLowerCase(), dig = q.replace(/\D/g, '');
+      if (q.length < 2) { $('mf-out').innerHTML = '<p class="muted small">כותבים לפחות שתי אותיות או ספרות.' + (sale ? ' ההזמנות מוצגות מ«' + esc(sale.name) + '».' : '') + '</p>'; return; }
+      var words = q.split(/\s+/);
+      var hits = all.filter(function (c) {
+        var t = [c.displayName, c.name, c.wifeName, c.email].join(' ').toLowerCase();
+        return words.every(function (w) { return t.indexOf(w) >= 0; }) || (dig.length > 2 && ((c.phone || '') + ' ' + (c.phone2 || '')).replace(/[^\d ]/g, '').indexOf(dig) >= 0);
+      });
+      $('mf-out').innerHTML = hits.slice(0, 12).map(function (c) {
+        var o = orders[c.id], owes = o && o.status === 'CONFIRMED' && (o.paymentStatus === 'AWAITING_PAYMENT' || o.paymentStatus === 'PAYMENT_CHECK');
+        return '<div class="mf"><div class="who">' + avatar(c.displayName || c.name) + '<div><b>' + esc(c.displayName || c.name) + '</b><div class="small muted"><span class="ltr">' + esc(c.phone || '') + '</span>' + (c.stationName ? ' · ' + esc(c.stationName) : '') + '</div></div></div>' +
+          '<p class="small">' + (o ? chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : 'warn') + ' ' + o.cartons + ' קרטונים' + (o.units ? ' + ' + o.units + ' יח׳' : '') + (o.status === 'CONFIRMED' && o.paymentStatus ? ' · ' + chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') : '<span class="muted">' + (sale ? 'אין הזמנה במכירה הזו' : '') + '</span>') + '</p>' +
+          '<div class="row">' + (o ? '<button type="button" class="btn small primary" ' + navAttr('adminOrder', { orderId: o.id }) + '>להזמנה</button>' : '') +
+          (owes ? '<button type="button" class="btn small" data-a="mPay" data-id="' + esc(o.id) + '">סימון כשולם…</button>' : '') +
+          telBtn(c.phone, 'חיוג') + telBtn(c.phone2, 'לאישה') + (waPhone(c.phone) ? waBtn(c.phone, 'שלום ' + (c.firstName || c.displayName || '') + ', ', 'וואטסאפ') : '') + '</div></div>';
+      }).join('') + (!hits.length ? '<p class="muted">לא נמצא לקוח.</p>' : hits.length > 12 ? '<p class="small muted">יש עוד ' + (hits.length - 12) + ' תוצאות. כדאי לכתוב שם מלא יותר.</p>' : '');
+    };
+    $('mf-q').oninput = draw;
+    Promise.all([call('admin.customers.list'), mSale().then(function (s) { sale = s; return s ? call('admin.orders.list', { saleId: s.id }) : []; })]).then(function (r) {
+      r[1].forEach(function (o) { if (!orders[o.customerId] || o.status === 'CONFIRMED') orders[o.customerId] = o; });
+      all = r[0].filter(function (c) { return c.role !== 'admin' || orders[c.id]; });
+      draw();
+    }).catch(function (e) { if ($('mf-out')) $('mf-out').innerHTML = '<p class="bad">' + esc((e && e.message) || 'שגיאה') + '</p>'; });
+  };
+  A.mPay = function (el) { S.wantPay = el.getAttribute('data-id'); go('adminOrder', { orderId: S.wantPay }); };
+
   function admHead(title, sub, right) {
     return '<header class="adm-head"><div><h1>' + esc(title) + '</h1>' + (sub ? '<p class="muted">' + esc(sub) + '</p>' : '') + '</div>' + (right ? '<div class="row">' + right + '</div>' : '') + '</header>';
   }
@@ -1371,6 +1471,9 @@
         : d.cardcomMode === 'off' ? '<div class="note">לא הוגדר קישור לדף התשלום – לקוחות לא יוכלו לשלם. יש להגדיר אותו ב«הגדרות».</div>'
         : d.cardcomMode === 'mock' ? '<div class="note">תשלומים מדומים – אין חיוב אמיתי.</div>'
         : /^שגיאה/.test(String(d.cardcomMode)) ? '<div class="note">' + esc(d.cardcomMode) + '</div>' : '';
+      html += '<div class="m-only m-acts"><button type="button" class="m-search" data-a="mFind">' + icon('find') + 'חיפוש לקוח: שם או טלפון</button>' +
+        (v && ['CLOSED', 'WEIGHTS_OPEN'].indexOf(v.sale.status) >= 0 ? arrivedBtns(v, '', 'btn') : '') + '</div>';
+      S.ctx.v = v;
       if (v) {
         var quick = [['orders', 'הזמנות', 'list'], ['payments', 'תשלומים', 'card'], ['reports', 'דוחות הכנה', 'doc'], ['labels', 'מדבקות', 'label'], ['pos', 'קופה', 'cart'], ['finance', 'סיכום כספי', 'chart']];
         html += '<section class="dash-sale"><div class="row space"><div><span class="hero-kicker">' + esc(v.sale.phaseLabel) + '</span><h2>' + esc(v.sale.name) + '</h2><p>' + esc(saleNext(v.sale)) + '</p></div>' +
@@ -2721,14 +2824,18 @@
       (s.status === 'CLOSED' ? '<dt>פתיחת משקלים</dt><dd>אוטומטית ב-' + esc(s.weightsOpenAtText) + '</dd>' : '') +
       (s.weightsOpenedAtText ? '<dt>משקלים נפתחו</dt><dd>' + esc(s.weightsOpenedAtText) + '</dd><dt>תזכורת (יום 3)</dt><dd>' + esc(s.weightsReminderAtText) + '</dd><dt>חיוב ברירת מחדל (יום 4)</dt><dd>' + esc(s.defaultChargeAtText) + '</dd>' : '') +
       '<dt>הזמנות</dt><dd>' + c.confirmed + ' מאושרות · ' + c.drafts + ' טיוטות · ' + c.cancelled + ' בוטלו</dd><dt>דוח המכירה</dt><dd>עודכן ' + esc(s.reportBuiltAtText || '—') + '</dd>') + '</details>' +
-      saleTabs(S.ctx.tab) + '<div id="sale-body"></div>';
+      saleTabs(S.ctx.tab) + '<div id="sale-body"' + (S.params.focus ? ' class="m-tall"' : '') + '></div>';
     setMain(html);
+    mMark();
+    // הגעה מהסרגל התחתון: ישר לרשימה, מתחת לסיכומים
+    if (S.params.focus && !S.ctx.focused && window.innerWidth <= 700) { S.ctx.focused = 1; lqFit(); document.querySelector('.gtabs').scrollIntoView(); }
     bindTodo();
     SALE_TAB[S.ctx.tab]();
   }
   A.saleTab = function (el) {
     S.ctx.tab = el.getAttribute('data-t');
     Array.prototype.forEach.call(document.querySelectorAll('.gtabs button'), function (b) { b.classList.toggle('on', b === el); });
+    mMark();
     SALE_TAB[S.ctx.tab]();
   };
   /** «מה נשאר לעשות»: רשימת השלבים מהשרת (Todo.gs). dash – בלוח הבקרה, בלי כפתורי פעולה. */
@@ -3461,6 +3568,7 @@
     var uniq = function (k) { var o = {}; d.rows.forEach(function (r) { o[r[k] || '—'] = 1; }); return Object.keys(o); };
     var opt = function (l, cur, all) { return '<option value="">' + all + '</option>' + l.map(function (x) { return '<option' + (x === cur ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); };
     sb('<div class="card"><div class="row ws-top"><h2>משקלים מהדף</h2><button class="btn" type="button" data-a="wsPaste">הדבקת רשימה…</button></div>' +
+      '<button class="btn primary m-only m-wide" type="button" data-a="wkOpen">הקלדה קרטון אחר קרטון</button>' +
       '<p class="small muted">הקרטונים מופיעים בסדר של המדבקות. מקלידים משקל בק"ג ולוחצים Enter כדי לעבור לבא. שום דבר לא נשמר לפני מסך הבדיקה.</p>' +
       '<div class="ws-f"><select id="ws-p" aria-label="מוצר">' + opt(uniq('productName'), w.prod, 'כל המוצרים') + '</select><select id="ws-s" aria-label="תחנה">' + opt(uniq('stationName'), w.st, 'כל התחנות') + '</select>' +
       '<input id="ws-q" type="search" placeholder="שם, טלפון או מספר הזמנה" aria-label="חיפוש" value="' + esc(w.q) + '"></div></div>' +
@@ -3485,11 +3593,59 @@
     };
     wsRows();
   }
-  function wsRows() {
-    var w = S.ctx.ws, q = w.q.toLowerCase().replace(/[-\s]/g, ''), last = '';
-    $('ws-b').innerHTML = w.d.rows.filter(function (r) {
+  function wsShown() {
+    var w = S.ctx.ws, q = w.q.toLowerCase().replace(/[-\s]/g, '');
+    return w.d.rows.filter(function (r) {
       return (!w.prod || r.productName === w.prod) && (!w.st || (r.stationName || '—') === w.st) && (!q || (r.name + r.phone + r.orderRef).toLowerCase().replace(/[-\s]/g, '').indexOf(q) >= 0);
-    }).map(function (r) {
+    });
+  }
+  /** מסך הקלדה לטלפון: קרטון אחד בכל פעם ומקשים גדולים. אותם ערכים כמו בטבלה, ושום דבר לא נשמר לפני מסך הבדיקה. */
+  A.wkOpen = function () {
+    var w = S.ctx.ws, rows = wsShown().filter(function (r) { return r.weightKg == null; });
+    if (!rows.length) return toast('אין כאן קרטונים שחסר להם משקל');
+    var i = 0; while (i < rows.length - 1 && w.vals[rows[i].cartonId]) i++;
+    var el = document.createElement('div'); el.id = 'wk'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'הקלדת משקלים');
+    document.body.appendChild(el);
+    var warned = false;
+    var draw = function () {
+      var left = rows.filter(function (r) { return !w.vals[r.cartonId]; }).length;
+      var top = '<div class="wk-top"><button type="button" data-k="x" class="btn small">סגירה</button><span>' + (i < rows.length ? 'קרטון <b>' + (i + 1) + '</b> מתוך ' + rows.length + ' · ' : '') + 'נשארו <b>' + left + '</b></span></div><em class="pbar"><i style="width:' + Math.round((rows.length - left) * 100 / rows.length) + '%"></i></em>';
+      if (i >= rows.length) {
+        el.innerHTML = top + '<div class="wk-end"><h2>' + (left ? 'הגעת לסוף הרשימה' : 'כל המשקלים הוקלדו') + '</h2><p>' + (left ? 'ל-' + left + ' קרטונים עוד לא הוקלד משקל.' : '') + ' עדיין לא נשמר כלום.</p>' +
+          (left ? '<button type="button" class="btn" data-k="miss">לקרטונים שחסרים</button>' : '') + '<button type="button" class="btn primary" data-k="chk">בדיקה לפני שמירה</button><button type="button" class="btn" data-k="p">חזרה לקרטון האחרון</button></div>';
+        return;
+      }
+      var r = rows[i], v = w.vals[r.cartonId] || '';
+      el.innerHTML = top + '<div class="wk-who"><span>' + esc(r.productName) + ' · ' + esc(r.stationName || '—') + '</span><b>' + esc(r.name) + '</b><span>קרטון ' + r.n + ' מתוך ' + r.of + '</span></div>' +
+        '<div class="wk-v' + (warned ? ' odd' : '') + '" aria-live="polite"><b class="ltr">' + (esc(v) || '–') + '</b> ק"ג</div><p class="wk-w">' + (warned ? (wsNum(v) > r.maxWeightKg ? 'גבוה מהמשקל המרבי (' + r.maxWeightKg + ' ק"ג).' : 'המשקל נראה חריג.') + ' נכון? לוחצים שוב.' : '') + '</p>' +
+        '<div class="wk-k" dir="ltr">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map(function (k) { return '<button type="button" data-k="' + k + '"' + (k === 'del' ? ' aria-label="מחיקה"' : k === '.' ? ' aria-label="נקודה"' : '') + '>' + (k === 'del' ? '⌫' : k) + '</button>'; }).join('') + '</div>' +
+        '<div class="wk-n"><button type="button" class="btn" data-k="p"' + (i ? '' : ' disabled') + '>הקודם</button><button type="button" class="btn primary" data-k="n">' + (warned ? 'נכון, הבא' : v ? 'הבא' : 'דילוג') + '</button></div>';
+    };
+    var press = function (k) {
+      if (k === 'x') return wkClose();
+      if (k === 'chk') { wkClose(); return A.wsCheck(document.querySelector('.ws-bar .primary')); }
+      if (k === 'miss') { i = 0; while (i < rows.length - 1 && w.vals[rows[i].cartonId]) i++; warned = false; return draw(); }
+      if (k === 'p') { i = Math.max(0, i - 1); warned = false; return draw(); }
+      if (i >= rows.length) return;
+      var r = rows[i], id = r.cartonId, v = w.vals[id] || '';
+      if (k === 'n') {
+        if (v && !warned && wsOdd(v, r.maxWeightKg)) { warned = true; return draw(); }
+        i++; warned = false; return draw();
+      }
+      if (k === 'del') v = v.slice(0, -1);
+      else if (k === '.') { if (v.indexOf('.') < 0) v = (v || '0') + '.'; }
+      else if (v.length < 6 && !/\.\d{3}$/.test(v)) v += k;
+      if (v) w.vals[id] = v; else delete w.vals[id];
+      delete w.checked[id]; warned = false;
+      wsStore(); draw();
+    };
+    el.onclick = function (e) { var b = e.target.closest('[data-k]'); if (b && !b.disabled) press(b.getAttribute('data-k')); };
+    draw();
+  };
+  function wkClose() { var el = $('wk'); if (el) el.remove(); if (S.ctx.ws && $('ws-b')) wsRows(); }
+  function wsRows() {
+    var w = S.ctx.ws, last = '';
+    $('ws-b').innerHTML = wsShown().map(function (r) {
       var g = r.productName + ' · ' + (r.stationNumber ? r.stationNumber + ' ' : '') + (r.stationName || '—'), v = w.vals[r.cartonId] || '';
       var h = g !== last ? '<tr class="ws-g"><td colspan="4">' + esc(g) + '</td></tr>' : ''; last = g;
       return h + '<tr><td><b>' + esc(r.name) + '</b><small><span class="ltr">' + esc(r.phone) + '</span> · <span class="ltr">' + esc(r.orderRef) + '</span></small></td><td>' + esc(r.productName) + '</td><td>' + r.n + ' מתוך ' + r.of + '</td><td>' +
@@ -4845,7 +5001,11 @@
 
   // ---------------- ניהול הזמנה ----------------
   VIEWS.adminOrder = function (p) {
-    return call('admin.orders.get', { orderId: p.orderId }).then(function (o) { S.ctx.o = o; renderAdminOrder(); });
+    return call('admin.orders.get', { orderId: p.orderId }).then(function (o) {
+      S.ctx.o = o; renderAdminOrder();
+      var pay = S.wantPay === p.orderId; S.wantPay = '';
+      if (pay) { if (document.querySelector('#adm-main [data-a=markPaid]')) A.markPaid(); else toast('אין בהזמנה הזו יתרה לתשלום'); }
+    });
   };
   /** פטור מתשלום מראש: להזמנה (מדף ההזמנה) או ללקוח קבוע (מרשימת הלקוחות). */
   A.noPrepay = function (el) {
@@ -4876,7 +5036,8 @@
         ? chip('הלקוח פטור (לקוח קבוע)', 'ok') + ' <span class="small muted">משנים ברשימת הלקוחות</span>'
         : (o.noPrepay ? chip('ההזמנה פטורה – תשלום אחרי השקילה', 'ok') + ' <button class="btn small" data-a="noPrepay" data-on="0">ביטול הפטור</button>'
           : '<button class="btn small" data-a="noPrepay" data-on="1">אישור בלי תשלום מראש…</button>')) + '</dd>' : '') +
-      (o.hasPendingChanges ? '<dt>שינויי לקוח</dt><dd>' + chip('ממתינים לאישור הלקוח', 'warn') + '</dd>' : '')) + '</div>';
+      (o.hasPendingChanges ? '<dt>שינויי לקוח</dt><dd>' + chip('ממתינים לאישור הלקוח', 'warn') + '</dd>' : '')) +
+      '<div class="row m-only m-call">' + telBtn(o.customer.phone, 'חיוג') + telBtn(o.customer.phone2, 'חיוג לאישה') + (waPhone(o.customer.phone) ? waBtn(o.customer.phone, 'שלום ' + (o.customer.firstName || o.customer.name || '') + ', ', 'וואטסאפ') : '') + '</div></div>';
     if (o.editable) {
       html += '<form data-submit="adminSaveOrder" class="card"><h2>עריכת הזמנה (מנהל)</h2><p class="small muted">הגדלה תתפוס מסגרת נוספת באמצעות האסימון השמור; הקטנה תשחרר את המסגרת המתאימה. כל שינוי מתועד ביומן.</p>' +
         '<div class="table-wrap"><table><thead><tr><th>מוצר</th><th>קרטון / יחידה</th><th>מחיר</th><th>כמות</th></tr></thead><tbody>' +

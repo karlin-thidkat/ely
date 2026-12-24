@@ -559,4 +559,31 @@
     .adm-main .lst td:empty { display: none; } .adm-main .lst tfoot { display: block; } .adm-main .lst tfoot tr { background: var(--sand); }
     .lst.none tbody, .lst.none tfoot { display: none !important; }
   }
+
+  /* ============ ניהול מהטלפון: סרגל תחתון, חיפוש והקלדת משקלים ============ */
+  #mbar, .m-find, .m-only { display: none; }
+  .m-more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .m-more button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 84px; padding: 10px 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); color: var(--brand-800); font: 500 14px/1.2 var(--font); cursor: pointer; }
+  .mf { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-top: 10px; } .mf p { margin: 8px 0; } .mf .row { gap: 6px; }
+  a.btn .ic { width: 16px; height: 16px; vertical-align: -3px; margin-inline-end: 5px; }
+  @media (max-width: 700px) {
+    #mbar { position: fixed; inset: auto 0 0; z-index: 8; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 20px rgba(59,29,13,.08); }
+    #mbar button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 52px; padding: 6px 2px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font: 500 12px var(--font); cursor: pointer; }
+    #mbar .ic { width: 23px; height: 23px; } #mbar button.on { color: var(--brand-800); background: var(--sand); font-weight: 600; }
+    body.is-admin main { padding-bottom: 96px; } body.is-admin .adm-side { display: none; }
+    body.is-admin #nav button:not(.m-find) { display: none; } body.is-admin .m-find { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; } body.is-admin .topbar { flex-wrap: nowrap; }
+    body.is-admin .site-footer { padding-bottom: 90px; }
+    body.is-admin .ws-bar, body.is-admin .savebar { bottom: calc(61px + env(safe-area-inset-bottom)); }
+    .m-only { display: block; } .m-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; } .m-search { grid-column: 1 / -1; } .m-acts .btn { min-height: 48px; } .m-wide { width: 100%; min-height: 50px; margin-top: 12px; }
+    .m-search { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); font: 400 16px var(--font); cursor: pointer; }
+    .m-call { display: flex; gap: 8px; margin-top: 14px; } .m-call .btn, .mf .btn { min-height: 42px; display: inline-flex; align-items: center; }
+    .m-tall { min-height: 100vh; } .gtabs { scroll-margin-top: calc(var(--top, 64px) + 8px); }
+  }
+  #wk { position: fixed; inset: 0; z-index: 18; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); background: var(--bg); overflow-y: auto; }
+  .wk-top { display: flex; justify-content: space-between; align-items: center; } #wk .pbar { flex: none; }
+  .wk-who { text-align: center; display: grid; gap: 2px; color: var(--muted); margin-top: auto; } .wk-who b { font-size: 25px; line-height: 1.2; color: var(--ink); }
+  .wk-v { text-align: center; color: var(--muted); } .wk-v b { font-size: 50px; line-height: 1.1; color: var(--brand-800); } .wk-v.odd b { color: var(--bad); } .wk-w { min-height: 1.5em; margin: 0; text-align: center; color: var(--bad); font-size: 15px; }
+  .wk-k { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .wk-k button { min-height: 58px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font: 600 25px var(--font); cursor: pointer; touch-action: manipulation; } .wk-k button:active { background: var(--sand-2); }
+  .wk-n { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; } .wk-n .btn { min-height: 56px; font-size: 18px; }
+  .wk-end { margin: auto 0; display: grid; gap: 10px; text-align: center; } .wk-end .btn { min-height: 52px; }
 </style>
