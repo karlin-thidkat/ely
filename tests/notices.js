@@ -47,7 +47,7 @@ test('גודל אות: מספר נשמר, חריג נחתך לטווח, סימנ
 });
 test('ריקה, ארוכה מדי או לא קיימת – נדחית', () => {
   assert.strictEqual(code('admin.notices.save', { name: 'א', body: { text: '  ' } }, admin), 'VALIDATION');
-  assert.strictEqual(code('admin.notices.save', { name: 'א', body: { text: 'א'.repeat(12001) } }, admin), 'VALIDATION');
+  assert.strictEqual(code('admin.notices.save', { name: 'א', body: { text: 'א'.repeat(40001) } }, admin), 'VALIDATION');
   assert.strictEqual(code('admin.notices.save', { id: 'ntc_none', body }, admin), 'NOT_FOUND');
 });
 test('תזכורת: נשמרת עם הסוג שלה, ועדכון לא משנה אותו', () => {

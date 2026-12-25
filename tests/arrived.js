@@ -71,6 +71,30 @@ test('preview does not send; send reaches only this station', () => {
   const h = m.find((x) => x.to === 'a2@example.test').html;
   assert.ok(/2 קרטונים/.test(h) && /ירושלים/.test(h) && /18:00–21:00/.test(h) && /&lt;b&gt;<br>שנייה/.test(h), h);
 });
+test('stations with orders: counted per message, grouped by city, read-only', () => {
+  const cat = ok('admin.catalog', {}, admin).stations; ok('admin.catalog.saveCities', { cities: { [cat.find((s) => s.name === 'ירושלים').id]: 'ירושלים' } }, admin);
+  const n = mails().length, r = ok('admin.arrived.stations', {}, admin), a = r.stations.find((s) => s.id === A), b = r.stations.find((s) => s.id === B);
+  assert.strictEqual(r.saleId, saleId); assert.strictEqual(r.stations.length, 2); assert.strictEqual(r.problem, '');
+  assert.deepStrictEqual([a.city, a.orders, a.kinds['']], ['ירושלים', 2, { orders: 2, qty: 3, emails: 2, fresh: 0 }]);
+  assert.deepStrictEqual(a.kinds[liver], { orders: 1, qty: 3, emails: 1, fresh: 1 });
+  assert.deepStrictEqual([b.city, b.orders, b.kinds[liver]], ['', 1, undefined]);
+  fails('admin.arrived.stations', {}, cust.a1); fails('admin.arrived.sendMany', { saleId, stations: [] }, cust.a1);
+  assert.strictEqual(mails().length, n);
+});
+test('several stations: nothing is sent unless every station is valid', () => {
+  g.Time.setNow(at(2026, 12, 9, 17, 1));
+  const n = mails().length, M = (x) => Object.assign({ saleId, when: 'היום', again: true, stations: [{ id: A, expected: 2 }, { id: B, expected: 1 }] }, x);
+  fails('admin.arrived.sendMany', M({ stations: [] }), admin, 'VALIDATION');
+  fails('admin.arrived.sendMany', M({ stations: [{ id: A, expected: 2 }, { id: B, expected: 9 }] }), admin, 'STALE');
+  fails('admin.arrived.sendMany', M({ when: '' }), admin, 'VALIDATION');
+  assert.strictEqual(mails().length, n, 'nothing partial');
+  const q = g.Db.all('AuditLog').filter((x) => x.action === 'ARRIVED_NOTICE_SENT').map((x) => x.id);
+  assert.deepStrictEqual(ok('admin.arrived.sendMany', M(), admin), { stations: 2, sent: 3 });
+  assert.strictEqual(mails().length, n + 3);
+  // מחזירים את המצב לבדיקות הבאות
+  g.Db.removeWhere('AuditLog', (x) => x.action === 'ARRIVED_NOTICE_SENT' && q.indexOf(x.id) < 0);
+  const keep = mails().slice(0, n).map((x) => x.id); g.Db.removeWhere('EmailQueue', (x) => x.type === 'ORDER_ARRIVED' && keep.indexOf(x.id) < 0);
+});
 test('no duplicates; «again» sends to everyone', () => {
   assert.strictEqual(ok('admin.arrived.preview', { saleId, stationId: A }, admin).fresh, 0);
   fails('admin.arrived.send', P({ expected: 0 }), admin, 'STATE');

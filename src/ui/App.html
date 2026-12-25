@@ -2858,34 +2858,82 @@
     liver: ['הכבד הגיע', 'הכבד הגיע ב"ה לבית הכנסת.\n\nנא לבוא לקחת,\n**ולסמן ברשימה שלקחתם.**' + REM_END],
     blank: ['', '']
   };
-  function remStations() { return S.ctx.remSt.filter(function (s) { return !NT.city || (s.city || '') === NT.city; }); }
-  function remOpts() {
-    var l = remStations();
-    if (!l.some(function (s) { return s.id === NT.st; })) NT.st = l.length === 1 ? l[0].id : '';
-    return '<option value="">' + (NT.city ? 'כל התחנות ב' + esc(NT.city) : 'בחירת תחנה…') + '</option>' + l.map(function (s) { return '<option value="' + s.id + '"' + (s.id === NT.st ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('');
+  function remKey(s) { return s.key || s.id; }
+  /** התחנות שמוצגות: אלה שיש בהן הזמנות במכירה שנבחרה, או (בלי מכירה) כל התחנות הפעילות בקטלוג. */
+  function remStations() { var r = S.ctx.rem; return (r.saleId ? r.stations : S.ctx.remSt).slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'he', { numeric: true }); }); }
+  function remPicked() { return remStations().filter(function (s) { return NT.pick[remKey(s)]; }); }
+  function remGroups(l) {
+    var g = {}; l.forEach(function (s) { (g[s.city || ''] = g[s.city || ''] || []).push(s); });
+    return Object.keys(g).sort(function (a, b) { return !a - !b || a.localeCompare(b, 'he'); }).map(function (c) { return { city: c, list: g[c] }; });
+  }
+  function remBox() {
+    var r = S.ctx.rem, all = remStations(), P = remPicked(), n = P.length, miss = all.filter(function (s) { return !s.city; }).length;
+    var cb = function (l, cls, text, side) { var on = l.filter(function (s) { return NT.pick[remKey(s)]; }).length; return '<label class="' + cls + '"><input type="checkbox" data-ch="remPick" data-ids="' + esc(l.map(remKey).join(',')) + '"' + (on === l.length ? ' checked' : '') + (on && on < l.length ? ' data-part' : '') + '><span>' + text + '</span><span class="small muted">' + side + '</span></label>'; };
+    var ord = function (l) { var n = l.reduce(function (a, s) { return a + (s.orders || 0); }, 0); return !r.saleId ? '' : n === 1 ? 'הזמנה אחת' : n + ' הזמנות'; };
+    $('rm-box').innerHTML = (!all.length ? '<p class="muted">אין תחנות להצגה.</p>' : '<div class="rm-list">' + cb(all, 'rm-c', 'כל הערים והתחנות (' + all.length + ')', ord(all)) + '</div>' +
+      remGroups(all).map(function (g) { return '<div class="rm-list">' + cb(g.list, 'rm-c', esc(g.city || 'בלי עיר') + (g.list.length > 1 ? ' (' + g.list.length + ' תחנות)' : ''), ord(g.list)) + '<div class="rm-g">' + g.list.map(function (s) { return cb([s], '', esc(s.name), ord([s])); }).join('') + '</div></div>'; }).join('')) +
+      '<p style="margin-top:12px"><button class="btn small" type="button" data-a="remCities">' + (miss ? 'קביעת עיר לתחנות (ל-' + miss + ' אין עדיין)' : 'שינוי ערים') + '</button></p>' +
+      '<p id="rm-n" aria-live="polite" style="margin-top:18px"><b>' + (!n ? 'עוד לא נבחרו תחנות' : n === 1 ? 'נבחרה תחנה אחת' : 'נבחרו ' + n + ' תחנות') + '</b>' + (n && r.saleId ? ' · ' + ord(P) : '') + '</p>' +
+      '<h3 style="margin-top:14px">דף לתלייה או לוואטסאפ</h3>' + (n > 1 ? '<label for="rm-join">איך להכין</label><select id="rm-join" data-ch="remJoin" style="max-width:340px"><option value="">דף נפרד לכל תחנה</option><option value="1"' + (NT.join ? ' selected' : '') + '>דף אחד לכל התחנות שנבחרו</option></select>' : '') +
+      '<div class="row" style="margin-top:12px">' + [['chicken', 'העופות הגיעו'], ['liver', 'הכבד הגיע'], ['blank', 'דף ריק לעדכון']].map(function (k) { return '<button class="btn' + (k[0] === 'blank' ? '' : ' primary') + '" type="button" data-a="remNew" data-k="' + k[0] + '"' + (n ? '' : ' disabled') + '>' + k[1] + '</button>'; }).join('') + '</div><p class="small muted">הנוסח נפתח מוכן, ואפשר לשנות בו הכול לפני שמורידים.</p>' +
+      (r.saleId && r.kinds.length ? '<h3 style="margin-top:18px">מייל ללקוחות של התחנות שנבחרו</h3><div class="row" style="margin-top:12px">' + r.kinds.map(function (k) { return '<button class="btn" type="button" data-a="remMail" data-pid="' + esc(k.pid) + '"' + (n ? '' : ' disabled') + '>' + esc(k.title) + '…</button>'; }).join('') + '</div><p class="small muted">לפני השליחה רואים כמה לקוחות יקבלו בכל תחנה.</p>' : '');
+    Array.prototype.forEach.call($('rm-box').querySelectorAll('[data-part]'), function (x) { x.indeterminate = true; });
   }
   ADMIN.reminders = function () {
-    return Promise.all([call('admin.catalog'), call('admin.notices.list'), ntFontLoad()]).then(function (r) {
-      var st = S.ctx.remSt = r[0].stations.filter(function (s) { return s.active; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'he'); });
-      var rows = S.ctx.notices = r[1].filter(function (n) { return n.kind === 'REMIND'; });
-      var cities = st.map(function (s) { return s.city || ''; }).filter(function (c, i, l) { return c && l.indexOf(c) === i; }).sort(function (a, b) { return a.localeCompare(b, 'he'); });
-      var miss = st.filter(function (s) { return !s.city; }).length;
-      if (cities.indexOf(NT.city) < 0) NT.city = '';
-      return ntDraftNote() + '<div id="nt-font">' + ntFontRow() + '</div><div class="card"><h2>תזכורת חדשה</h2><div class="grid2"><div><label for="rm-city">עיר</label><select id="rm-city" data-ch="remCity"><option value="">כל הערים</option>' + cities.map(function (c) { return '<option' + (c === NT.city ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
-        '<div><label for="rm-st">תחנה</label><select id="rm-st" data-ch="remSt">' + remOpts() + '</select></div></div>' +
-        (miss ? '<div class="note">' + (miss === st.length ? 'עוד לא נקבעה עיר לתחנות.' : 'ל-' + miss + ' תחנות עוד לא נקבעה עיר.') + ' <button class="btn small" type="button" data-a="remCities">קביעת ערים</button></div>' : '') +
-        '<p class="small muted" style="margin-top:14px">הנוסח נפתח מוכן על הבלאנק, ואפשר לשנות בו הכול לפני שמורידים.</p><div class="row"><button class="btn primary" type="button" data-a="remNew" data-k="chicken">העופות הגיעו</button><button class="btn primary" type="button" data-a="remNew" data-k="liver">הכבד הגיע</button><button class="btn" type="button" data-a="remNew" data-k="blank">דף ריק לעדכון</button></div>' +
-        (miss ? '' : '<p style="margin:14px 0 0"><button class="btn small" type="button" data-a="remCities">שינוי ערים</button></p>') + '</div>' + ntList(rows, 'תזכורת', 'עוד אין תזכורות שמורות.');
+    return Promise.all([call('admin.catalog'), call('admin.notices.list'), call('admin.arrived.stations'), ntFontLoad()]).then(function (r) {
+      S.ctx.remSt = r[0].stations.filter(function (s) { return s.active; });
+      var rows = S.ctx.notices = r[1].filter(function (n) { return n.kind === 'REMIND'; }), R = S.ctx.rem = r[2];
+      NT.pick = NT.pick || {};
+      setTimeout(function () { if ($('rm-box')) remBox(); }, 0);
+      return ntDraftNote() + '<div id="nt-font">' + ntFontRow() + '</div><div class="card"><h2>תזכורת חדשה</h2><label for="rm-sale">התחנות שיש בהן הזמנות במכירה</label><select id="rm-sale" data-ch="remSale" style="max-width:420px">' +
+        R.sales.map(function (s) { return '<option value="' + s.id + '"' + (s.id === R.saleId ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '<option value="">כל התחנות, גם בלי הזמנות</option></select><div id="rm-box"></div></div>' + ntList(rows, 'תזכורת', 'עוד אין תזכורות שמורות.');
     });
   };
-  CH.remCity = function (el) { NT.city = el.value; NT.st = ''; $('rm-st').innerHTML = remOpts(); };
-  CH.remSt = function (el) { NT.st = el.value; };
+  CH.remSale = function (el) {
+    var id = el.value, put = function (r) { if ($('rm-sale') && $('rm-sale').value === id) { S.ctx.rem = r; remBox(); } };
+    if (!id) return put({ sales: S.ctx.rem.sales, saleId: '', kinds: [], stations: [] });
+    call('admin.arrived.stations', { saleId: id }).then(put).catch(fail);
+  };
+  CH.remPick = function (el) { var ids = el.getAttribute('data-ids'); ids.split(',').forEach(function (k) { if (el.checked) NT.pick[k] = true; else delete NT.pick[k]; }); remBox(); var x = $('rm-box').querySelector('input[data-ids="' + ids + '"]'); if (x) x.focus({ preventScroll: true }); };
+  CH.remJoin = function (el) { NT.join = !!el.value; };
   A.remNew = function (el) {
-    var k = el.getAttribute('data-k'), t = REM_TPL[k], s = remStations().filter(function (x) { return x.id === NT.st; })[0];
-    if (!s && !NT.city) return toast('צריך לבחור עיר או תחנה', true);
-    var safe = function (v) { return String(v || '').replace(/\*\*|__|[{}|\[\]]/g, ' ').replace(/\s+/g, ' ').trim(); }, city = safe(s ? s.city : NT.city), name = safe(s && s.name), addr = safe(s && s.address);
-    var head = [city ? '**למזמינים ב' + city + '**' : '**למזמינים**'].concat(name ? ['תחנת החלוקה: **' + name.replace(/^תחנת\s+/, '') + '**'] : [], addr && addr !== name ? [addr] : []).join('\n');
-    ntEditor({ name: (t[0] || 'עדכון') + ' – ' + (name || city), body: { date: '', title: t[0], text: head + '\n\n' + t[1], sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' } });
+    var k = el.getAttribute('data-k'), t = REM_TPL[k], P = remPicked(), all = P.length, r = S.ctx.rem, sign = 'בברכה\nצדקת רבי יוחנן';
+    // במכירה: רק תחנות שהוזמן בהן המוצר שהגיע
+    var kind = r.kinds.filter(function (x) { return k === 'chicken' ? !x.pid : k === 'liver' && x.name === 'הכבד'; })[0];
+    if (kind) P = P.filter(function (s) { return s.kinds[kind.pid]; });
+    if (!P.length) return toast(all ? 'בתחנות שנבחרו אין הזמנות של ' + kind.name : 'צריך לבחור תחנה', true);
+    if (P.length < all) toast('בלי ' + (all - P.length) + ' תחנות שלא הוזמן בהן ' + (k === 'liver' ? 'כבד' : 'עוף'));
+    var safe = function (v) { return String(v || '').replace(/\*\*|__|[{}|\[\]]/g, ' ').replace(/\s+/g, ' ').trim(); }, nm = function (s) { return safe(s.name).replace(/^תחנת\s+/, ''); };
+    var head = function (s) { var city = safe(s.city), addr = safe(s.address); return [city ? '**למזמינים ב' + city + '**' : '**למזמינים**', 'תחנת החלוקה: **' + nm(s) + '**'].concat(addr && addr !== safe(s.name) ? [addr] : []).join('\n'); };
+    var text, ordered = [].concat.apply([], remGroups(P).map(function (g) { return g.list; }));
+    if (P.length > 1 && NT.join) text = '**למזמינים בתחנות:**\n' + remGroups(P).map(function (g) { return (g.city ? '**' + safe(g.city) + ':** ' : '') + g.list.map(nm).join(' · '); }).join('\n') + '\n\n' + t[1];
+    else text = ordered.map(function (s, i) { return (i && t[0] ? '# ' + t[0] + '\n' : '') + head(s) + '\n\n' + t[1] + (i < ordered.length - 1 ? '\n\n' + sign : ''); }).join('\n---\n');
+    ntEditor({ name: (t[0] || 'עדכון') + ' – ' + (P.length === 1 ? safe(P[0].name) : P.length + ' תחנות'), body: { date: '', title: t[0], text: text, sign: sign, size: 'large' } });
+  };
+  /** «העופות הגיעו» במייל לכמה תחנות יחד. */
+  A.remMail = function (el) {
+    var r = S.ctx.rem, pid = el.getAttribute('data-pid'), K = r.kinds.filter(function (k) { return k.pid === pid; })[0], P = remPicked().filter(function (s) { return s.kinds[pid]; });
+    if (!P.length) return toast('בתחנות שנבחרו אין הזמנות של ' + K.name, true);
+    var again = function () { return !!($('rs-again') && $('rs-again').checked); }, cnt = function (s) { return again() ? s.kinds[pid].emails : s.kinds[pid].fresh; }, total = function () { return P.reduce(function (a, s) { return a + cnt(s); }, 0); };
+    var had = P.some(function (s) { return s.kinds[pid].fresh < s.kinds[pid].emails; }), no = P.reduce(function (a, s) { return a + s.kinds[pid].orders - s.kinds[pid].emails; }, 0);
+    openModal('<h2>מייל: ' + esc(K.title) + '</h2>' + (r.problem ? '<div class="note bad">' + esc(r.problem) + '</div>' : '') + '<label for="rs-when">מתי לבוא לקחת (אותה שעה לכל התחנות שנבחרו)</label><input id="rs-when" maxlength="200" placeholder="היום בשעות 18:00–21:00"><label for="rs-note">תוספת (רשות)</label><textarea id="rs-note" rows="2" maxlength="500">מרגע קבלת הודעה זו המוצר אינו באחריותנו.</textarea>' +
+      (had ? '<label class="row" style="margin-top:10px"><input type="checkbox" id="rs-again"> לשלוח שוב גם למי שכבר קיבל</label>' : '') + '<div id="rs-list"></div>' + (no ? '<div class="note">ל-' + no + ' הזמנות אין כתובת מייל. את השמות והטלפונים רואים במכירה, בכפתור «' + esc(K.title) + '».</div>' : '') +
+      '<div id="rs-out"></div><div class="row"><button class="btn primary" type="button" id="rs-go"></button><button class="btn" type="button" id="rs-x">סגירה</button></div>');
+    var draw = function () {
+      var n = total();
+      $('rs-list').innerHTML = '<div class="table-wrap" style="max-height:260px;overflow:auto;margin-top:12px"><table><thead><tr><th>תחנה</th><th>יקבלו מייל</th></tr></thead><tbody>' + P.map(function (s) { return '<tr><td>' + esc(s.name) + (s.city ? ' <span class="small muted">' + esc(s.city) + '</span>' : '') + '</td><td>' + (cnt(s) || '<span class="muted">כבר קיבלו</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      $('rs-go').textContent = n ? 'שליחת מייל ל-' + n + ' לקוחות' : 'אין למי לשלוח'; $('rs-go').disabled = !n || !!r.problem || !$('rs-when').value.trim();
+    };
+    $('rs-x').onclick = closeModal; $('rs-when').oninput = draw; if ($('rs-again')) $('rs-again').onchange = draw;
+    $('rs-go').onclick = function () {
+      var btn = this, L = P.filter(cnt), n = total(), req = { saleId: r.saleId, pid: pid, when: $('rs-when').value.trim(), note: $('rs-note').value.trim(), again: again(), stations: L.map(function (s) { return { id: s.id, expected: cnt(s) }; }) };
+      $('rs-out').innerHTML = '';
+      confirmDialogKeep('<p>לשלוח «' + esc(K.title) + '» ל-<b>' + n + '</b> לקוחות ב-<b>' + L.length + '</b> תחנות?<br>אפשר לבוא לקחת: <b>' + esc(req.when) + '</b></p>', 'rs-out', 'כן, לשלוח').then(function (yes) {
+        if (!yes) return;
+        busy(btn, call('admin.arrived.sendMany', req)).then(function (x) { closeModal(); toast('נכנסו לתור ' + x.sent + ' מיילים'); ntTab(); }).catch(function () {});
+      });
+    };
+    draw();
   };
   A.remCities = function () {
     var l = S.ctx.remSt, names = l.map(function (s) { return s.city || ''; }).filter(function (c, i, a) { return c && a.indexOf(c) === i; });
@@ -2905,9 +2953,9 @@
     var b = ntRead(), line = function (s) {
       var o = ntParse(s);
       return o.pb ? '' : ntRuns(o.ch, 'a', function (h, all) { return ntRuns(all, 'b', function (x, ch) { var t = ntStr(ch), c = t.trim(); return x && c ? t.replace(c, function () { return '*' + c + '*'; }) : t; }) + (h ? ' ' + h : ''); });
-    };
+    }, lineH = function (s) { var t = ntPlain(s).trim(); return ntParse(s).t === 'h' && t ? '*' + t + '*' : line(s); };
     var ti = ntPlain(b.title).trim();
-    return [ti ? '*' + ti + '*' : '', b.date, b.text.split('\n').map(line).join('\n'), b.sign.split('\n').map(line).join('\n')].filter(function (x) { return x.trim(); }).join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+    return [ti ? '*' + ti + '*' : '', b.date, b.text.split('\n').map(lineH).join('\n'), b.sign.split('\n').map(line).join('\n')].filter(function (x) { return x.trim(); }).join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
   }
   A.ntWa = function () { window.open('https://wa.me/?text=' + encodeURIComponent(ntWaText()), '_blank', 'noopener'); };
   A.ntCopyText = function () { var t = ntWaText(); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('הנוסח הועתק'); }).catch(function () { window.prompt('העתיקו את הנוסח:', t); }); };
@@ -3003,7 +3051,10 @@
     }).then(function (l) { ntFile(jpgsToPdf(l, 210 * 96 / 25.4, 297 * 96 / 25.4), '.pdf'); toast('הקובץ ירד'); }));
   };
   A.ntImg = function (el) {
-    ntBusy(el, ntJpgs().then(function (l) { l.forEach(function (x, i) { ntFile(x.blob, '.jpg', l.length > 1 ? i + 1 : 0); }); toast(l.length > 1 ? 'ירדו ' + l.length + ' תמונות' : 'התמונה ירדה'); }));
+    ntBusy(el, ntJpgs().then(function (l) {
+      // בתזכורות לכמה תחנות: שם התחנה בשם הקובץ, כדי לדעת איזו תמונה לאיזו קבוצה
+      var pg = document.querySelectorAll('#nt-pages .nt'), nm = function (i) { var m = ntRem() && /תחנת החלוקה:\s*([^\n]+)/.exec(pg[i].innerText); return m ? ' ' + m[1].replace(/[\\/:*?"<>|]/g, ' ').trim() : ''; };
+      l.forEach(function (x, i) { ntFile(x.blob, '.jpg', l.length > 1 ? (i + 1) + nm(i) : 0); }); toast(l.length > 1 ? 'ירדו ' + l.length + ' תמונות' : 'התמונה ירדה'); }));
   };
 
 

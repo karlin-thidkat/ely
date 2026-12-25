@@ -160,6 +160,8 @@ var Api = (function () {
   route('admin.openMail.save', 'admin', true, function (ctx, p) { return OpenMail.save(ctx.actor, p); });
   route('admin.openMail.test', 'admin', true, function (ctx, p) { return OpenMail.test(ctx.user, p); });
   route('admin.arrived.preview', 'admin', false, function (ctx, p) { return Arrived.preview(p); });
+  route('admin.arrived.stations', 'admin', false, function (ctx, p) { return Arrived.stations(p); });
+  route('admin.arrived.sendMany', 'admin', true, function (ctx, p) { return Arrived.sendMany(ctx.actor, p); });
   route('admin.arrived.send', 'admin', true, function (ctx, p) { return Arrived.send(ctx.actor, p); });
   route('admin.orders.unpaid', 'admin', false, function (ctx, p) { return Unpaid.list(Util.str(p.saleId, 64)); });
   route('admin.stations.cancelUnderMin', 'admin', true, function (ctx, p) {

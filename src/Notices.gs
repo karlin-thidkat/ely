@@ -12,7 +12,7 @@ var Notices = (function () {
     b = b || {};
     // הטקסט לא נחתך בשקט: ארוך מדי = שגיאה
     var text = String(b.text == null ? '' : b.text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f]/g, '');
-    Util.assert(text.length <= 12000, 'VALIDATION', 'הטקסט ארוך מדי');
+    Util.assert(text.length <= 40000, 'VALIDATION', 'הטקסט ארוך מדי');
     return {
       date: Util.str(b.date, 80), title: Util.str(b.title, 1000), text: text, sign: String(b.sign == null ? '' : b.sign).replace(/\r\n?/g, '\n').slice(0, 2000),
       bh: b.bh !== false, shabbat: b.shabbat !== false, size: size(b.size), align: b.align === 'justify' ? 'justify' : 'center'
