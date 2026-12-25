@@ -46,6 +46,12 @@ var Sales = (function () {
     Util.assert(openAt < closeAt, 'VALIDATION', 'מועד הסגירה חייב להיות אחרי מועד הפתיחה');
   }
 
+  /** CARD – כרטיס שמור וחיוב אחרי השקילה (Cards.gs). ריק – השיטה הרגילה לפי ההגדרות. */
+  function payMode(v) {
+    if (v !== 'CARD') return '';
+    Util.assert(Cards.enabled(), 'STATE', 'חיוב אחרי השקילה בכרטיס שמור עוד לא הופעל');
+    return 'CARD';
+  }
   function create(actor, p) {
     var name = Util.str(p.name, 100);
     Util.assert(name, 'VALIDATION', 'יש להזין שם למכירה');
@@ -59,7 +65,7 @@ var Sales = (function () {
     var sale = Db.insert('Sales', {
       name: name, status: 'DRAFT', openAt: openAt, closeAt: closeAt,
       distributionAt: Time.fromInput(p.distributionAt), orderFee: Util.money(fee), priceVersion: 1,
-      reportDirty: true, copiedFromSaleId: src ? src.id : '', notes: Util.str(p.notes, 500)
+      payMode: payMode(p.payMode), reportDirty: true, copiedFromSaleId: src ? src.id : '', notes: Util.str(p.notes, 500)
     });
     if (src) copyFromSale(src.id, sale.id); else copyFromCatalog(sale.id);
     Audit.log(actor, 'SALE_CREATED', 'Sale', sale.id, { name: name, copiedFrom: src ? src.id : 'catalog' }, null, sale.id);
@@ -142,6 +148,10 @@ var Sales = (function () {
       patch.closeAt = Time.fromInput(p.closeAt);
       patch.closingReminderDone = false;
       patch.stationWarnDone = false; patch.stationCheckDone = false;
+    }
+    if (p.payMode !== undefined && p.payMode !== (s.payMode || '')) {
+      Util.assert(ph === 'draft' || ph === 'upcoming', 'LOCKED', 'לא ניתן לשנות את שיטת התשלום לאחר פתיחת המכירה');
+      patch.payMode = payMode(p.payMode);
     }
     if (p.orderFee !== undefined && Util.money(p.orderFee) !== s.orderFee) {
       Util.assert(ph === 'draft' || ph === 'upcoming', 'LOCKED', 'לא ניתן לשנות דמי הזמנה לאחר פתיחת המכירה');
@@ -395,7 +405,7 @@ var Sales = (function () {
       id: s.id, name: s.name, status: s.status, statusLabel: SALE_STATUS_LABELS[s.status], phase: ph, phaseLabel: SALE_PHASE_LABELS[ph],
       openAt: s.openAt, closeAt: s.closeAt, distributionAt: s.distributionAt,
       openAtText: Time.fmtLong(s.openAt), closeAtText: Time.fmtLong(s.closeAt), distributionAtText: Time.fmtLong(s.distributionAt),
-      orderFee: s.orderFee, priceVersion: s.priceVersion,
+      orderFee: s.orderFee, priceVersion: s.priceVersion, payMode: s.payMode || '',
       weightsOpenAtText: Time.fmtLong(s.weightsOpenAt), weightsOpenedAtText: Time.fmtLong(s.weightsOpenedAt),
       weightsReminderAtText: Time.fmtLong(s.weightsReminderAt), defaultChargeAtText: Time.fmtLong(Weights.defaultChargeAt(s))
     };
@@ -425,6 +435,7 @@ var Sales = (function () {
         confirmed: count('CONFIRMED'), drafts: count('DRAFT'), cancelled: count('CANCELLED'),
         weightsOpen: orders.filter(function (o) { return o.weightsStatus === 'OPEN'; }).length,
         weightsDone: orders.filter(function (o) { return o.weightsStatus === 'FINISHED' || o.weightsStatus === 'DEFAULTED'; }).length,
+        cardOpen: orders.filter(function (o) { return o.status === 'CONFIRMED' && ['CARD_READY', 'CARD_DECLINED', 'CARD_UNSURE'].indexOf(o.paymentStatus) >= 0; }).length,
         chargeFailed: orders.filter(function (o) { return o.paymentStatus === 'CHARGE_FAILED'; }).length,
         awaitingPayment: orders.filter(function (o) { return o.status === 'CONFIRMED' && o.paymentStatus === 'AWAITING_PAYMENT'; }).length,
         paymentCheck: orders.filter(function (o) { return o.status === 'CONFIRMED' && o.paymentStatus === 'PAYMENT_CHECK'; }).length,

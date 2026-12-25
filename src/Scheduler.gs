@@ -160,6 +160,7 @@ var Scheduler = (function () {
       step('closingReminders', closingReminders);
       step('weightsOpening', weightsOpening);
       step('weightsReminders', weightsReminders);
+      step('cards', function () { Util.withLock(function () { Cards.tick(); }); });
       step('defaultCharges', function () { defaultCharges(deadline); });
       step('pendingPayments', pendingPayments);
       step('unpaidOrders', function () { Unpaid.tick(); });

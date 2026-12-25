@@ -36,7 +36,8 @@ var Weights = (function () {
       ? end + PAUSE_GRACE : sale.defaultChargeAt;
   }
 
-  function view(order, sale) {
+  /** plain – רק הסכומים (Cards שואל דרך כאן, בלי מעגל). */
+  function view(order, sale, plain) {
     var cat = Orders.catalog(sale.id);
     var list = cartons(order.id).map(function (c) {
       var p = cat.prods[c.saleProductId];
@@ -69,10 +70,10 @@ var Weights = (function () {
         paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''],
         finalAmount: order.finalAmount, chargedAmount: order.chargedAmount || 0, holdTotal: order.holdTotal || 0, orderFee: fee,
         due: order.finalAmount != null ? Payments.dueOf(order) : null, orderRef: Payments.orderRef(order),
-        payUrl: order.paymentStatus === 'AWAITING_PAYMENT' || order.paymentStatus === 'PAYMENT_CHECK' ? Payments.payUrl(order) : '', payCheck: order.paymentStatus === 'PAYMENT_CHECK',
+        payUrl: ['AWAITING_PAYMENT', 'PAYMENT_CHECK', 'CARD_DECLINED'].indexOf(order.paymentStatus) >= 0 ? Payments.payUrl(order) : '', card: plain ? null : Cards.view(order, sale), payCheck: order.paymentStatus === 'PAYMENT_CHECK',
         creditApplied: order.creditApplied || 0, creditEarned: order.creditEarned || 0, payPending: Payments.payPending(order), paid: Orders.paymentsSummary(order)
       },
-      sale: { id: sale.id, name: sale.name, defaultChargeAtText: Time.fmtLong(defaultChargeAt(sale)), weightsReminderAtText: Time.fmtLong(sale.weightsReminderAt) },
+      sale: { id: sale.id, name: sale.name, payMode: sale.payMode || '', defaultChargeAtText: Time.fmtLong(defaultChargeAt(sale)), weightsReminderAtText: Time.fmtLong(sale.weightsReminderAt) },
       paused: (function () { var pz = Settings.weightsPause(); return pz ? pz.message : ''; })(),
       cartons: list,
       total: list.filter(function (c) { return !c.unit; }).length,
@@ -147,6 +148,7 @@ var Weights = (function () {
     Util.assert(old != null, 'STATE', 'לקרטון עוד אין משקל – יש להזין אותו ב«הזנת משקלים חסרים»');
     Util.assert(Number(p.expected) === old, 'STALE', 'המשקל השתנה בינתיים. יש לרענן את הדף.');
     var finalized = order.weightsStatus !== 'OPEN', w = Number(p.weightKg), now = Time.now(), before = order.finalAmount;
+    Cards.assertNotChecking(order);
     if (finalized) Util.assert(Payments.linkMode(), 'STATE', 'תיקון משקל אחרי נעילת ההזמנה אפשרי רק בתשלום בקישור (נדרים פלוס)');
     Util.assert(p.weightKg !== '' && p.weightKg != null && isFinite(w) && w > 0, 'VALIDATION', 'יש להזין משקל חיובי בק"ג');
     Util.assert(w <= Math.max(c.maxWeightKg * 3, 100), 'VALIDATION', 'המשקל חריג מאוד – נא לבדוק');
@@ -240,6 +242,7 @@ var Weights = (function () {
     var order = Db.get('Orders', orderId);
     if (order.weightsStatus !== 'OPEN' || order.status !== 'CONFIRMED') return order;
     var sale = Sales.getOrThrow(order.saleId);
+    if (Cards.isCard(sale)) Cards.assertFinalize(order, sale, mode);
     var cat = Orders.catalog(sale.id);
     var now = Time.now();
     var sum = 0, updates = [], logs = [];
@@ -264,7 +267,7 @@ var Weights = (function () {
     Db.insertMany('WeightUpdates', logs);
     var finalAmount = Util.money(sum + (Number(order.orderFee) || 0));
     Db.update('Orders', order.id, {
-      weightsStatus: mode === 'DEFAULT' ? 'DEFAULTED' : 'FINISHED', weightsFinishedAt: now, finalAmount: finalAmount,
+      weightsStatus: mode === 'DEFAULT' ? 'DEFAULTED' : 'FINISHED', weightsFinishedAt: now, finalAmount: finalAmount, cardOkAmount: Cards.isCard(sale) ? finalAmount : null,
       chargeRound: 1, paymentStatus: 'CHARGING', payBeforeWeights: order.paymentStatus || ''
     });
     Audit.log(actor, mode === 'CUSTOMER' ? 'WEIGHTS_CONFIRMED' : (mode === 'ADMIN' ? 'WEIGHTS_CONFIRMED_BY_ADMIN' : 'WEIGHTS_DEFAULT_LOCKED'), 'Order', order.id,
@@ -329,6 +332,7 @@ var Weights = (function () {
     var finish = !finalized && (p.finish === true || p.finish === 'true');
     if (finish) {
       var left = cartons(order.id).filter(function (c) { return isMissing(c) && !seen[c.id]; }).length;
+      Util.assert(!Cards.forOrder(order), 'STATE', 'במכירה הזו הלקוח מאשר את המשקל בעצמו. אפשר לשמור את המשקלים, והוא יקבל הודעה.');
       Util.assert(!left, 'MISSING_WEIGHTS', 'עדיין חסר משקל ל-' + left + ' קרטונים – אי אפשר לאשר את ההזמנה. אפשר לשמור בלי האישור.');
     }
     Db.updateMany('OrderCartons', updates);
@@ -350,6 +354,7 @@ var Weights = (function () {
 
   /** חיוב ברירת מחדל ביום הרביעי – כל הזמנה בנעילה נפרדת. מחזיר כמה נותרו. */
   function runDefault(saleId, deadline) {
+    if (Cards.isCard(Sales.get(saleId))) return 0;   // חיוב רק אחרי אישור – אין נעילה אוטומטית
     var ids = Db.where('Orders', function (o) { return o.saleId === saleId && o.status === 'CONFIRMED' && o.weightsStatus === 'OPEN'; })
       .map(function (o) { return o.id; });
     var done = 0;
@@ -377,7 +382,7 @@ var Weights = (function () {
     if (sale.status !== 'WEIGHTS_OPEN') res.problems.push('טבלאות המשקלים של המכירה לא פתוחות');
     if (Settings.weightsPause()) res.problems.push('עדכון המשקלים חסום כרגע בהגדרות – הלקוחות לא יכולים להזין משקלים');
     if (!Settings.emailEnabled('WEIGHTS_REMINDER')) res.problems.push('המייל «' + EMAIL_TYPES.WEIGHTS_REMINDER + '» כבוי בהגדרות');
-    if (deadline && now >= deadline) res.problems.push('מועד החיוב האוטומטי כבר עבר');
+    if (deadline && now >= deadline && !Cards.isCard(sale)) res.problems.push('מועד החיוב האוטומטי כבר עבר');
     var sentToday = {};
     Db.where('EmailQueue', function (m) { return m.type === 'WEIGHTS_REMINDER' && (m.status === 'SENT' || m.status === 'PENDING'); }).forEach(function (m) {
       var k = String(m.dedupeKey || '').split(':');

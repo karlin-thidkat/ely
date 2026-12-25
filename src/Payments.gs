@@ -52,7 +52,7 @@ var Payments = (function () {
   function prepayMode() { return linkMode() && Settings.get('prepayMax') !== false; }
   /** המנהל פטר מתשלום מראש את ההזמנה, או את הלקוח (לקוח קבוע): התשלום אחרי השקילה, כמו כשהגבייה מראש כבויה. */
   function noPrepay(order) {
-    if (order.noPrepay) return true;
+    if (order.noPrepay || Cards.forOrder(order)) return true;
     var c = Db.get('Customers', order.customerId);
     return !!(c && c.noPrepay);
   }
@@ -122,6 +122,7 @@ var Payments = (function () {
   function syncLinkOrder(orderId, actor) {
     var order = Db.get('Orders', orderId);
     if (!linkMode() || order.status !== 'CONFIRMED' || order.finalAmount != null) return order;
+    if (Cards.forOrder(order)) return Db.update('Orders', order.id, { paymentStatus: 'PAY_LATER' });   // הכול אחרי השקילה: בלי חוב קודם ובלי ניצול זיכוי מראש
     if (prepayMode()) carryDebts(order, actor);
     var applied = Util.money(order.creditApplied || 0);
     var want = 0;
@@ -188,6 +189,7 @@ var Payments = (function () {
   /** עדכון מצב ההזמנה אחרי שנרשם תשלום (ידני או אוטומטי). */
   function afterPayment(orderId, actor) {
     var o = Db.get('Orders', orderId);
+    Cards.clearPending(o.id);
     Db.update('Orders', o.id, { payStartedAt: 0 });
     if (o.finalAmount == null) syncLinkOrder(o.id, actor);            // גבייה מראש, לפני השקילה
     else if (o.paymentStatus === 'PAYMENT_CHECK') requestPayment(o, actor, { force: true });   // נמצא התשלום מראש → אישור/זיכוי או בקשת ההפרש בלבד
@@ -303,11 +305,11 @@ var Payments = (function () {
   /** הלקוח לחץ על «לתשלום»: עד 30 דקות (או עד שהתשלום נקלט) מוצגת הודעה במקום הכפתור, כדי שלא ישלם פעמיים. */
   function payStarted(user, p) {
     var order = Orders.getOwned(user, Util.str(p.orderId, 64));
-    if (order.paymentStatus === 'AWAITING_PAYMENT' || order.paymentStatus === 'PAYMENT_CHECK') Db.update('Orders', order.id, { payStartedAt: Time.now(), payStartedDue: dueOf(order) });
+    if (['AWAITING_PAYMENT', 'PAYMENT_CHECK', 'CARD_DECLINED'].indexOf(order.paymentStatus) >= 0) Db.update('Orders', order.id, { payStartedAt: Time.now(), payStartedDue: dueOf(order) });
     return { ok: true };
   }
   function payPending(order) {
-    return (order.paymentStatus === 'AWAITING_PAYMENT' || order.paymentStatus === 'PAYMENT_CHECK') && order.payStartedAt > Time.now() - 30 * 60000 &&
+    return ['AWAITING_PAYMENT', 'PAYMENT_CHECK', 'CARD_DECLINED'].indexOf(order.paymentStatus) >= 0 && order.payStartedAt > Time.now() - 30 * 60000 &&
       Math.abs((order.payStartedDue || 0) - dueOf(order)) < 0.01;
   }
 
@@ -382,7 +384,7 @@ var Payments = (function () {
   /** מה שהלקוח רואה: קישור לסכום המעודכן, או בקשה לאשר קודם את המשקלים. payCheck – לא רשום אצלנו תשלום מראש. */
   function customerPay(order) {
     var wait = awaitingApproval(order), check = order.paymentStatus === 'PAYMENT_CHECK';
-    return { payUrl: !wait && (check || order.paymentStatus === 'AWAITING_PAYMENT') ? payUrl(order) : '', payWait: wait, payCheck: check };
+    return { payUrl: !wait && (check || order.paymentStatus === 'AWAITING_PAYMENT' || order.paymentStatus === 'CARD_DECLINED') ? payUrl(order) : '', payWait: wait, payCheck: check };
   }
   function liveKey(id) { return Util.hmacHex('pay:' + id, Config.require('PASSWORD_PEPPER')).slice(0, 32); }
   /** קישור למיילים: דף באתר שמציג תמיד את הסכום הנוכחי (קישור ישיר לנדרים ננעל על הסכום שהיה ביום השליחה). */
@@ -457,6 +459,7 @@ var Payments = (function () {
    */
   function afterFinalChange(orderId, actor, opts) {
     var o = Db.get('Orders', orderId);
+    if (Cards.onFinalChange(o)) return Db.get('Orders', orderId);
     if (o.paymentStatus === 'PAYMENT_CHECK') return o;    // עדיין בבדיקת התשלום מראש – הסכום המעודכן ייכנס בבדיקה
     var over = Math.max(0, Util.money(chargedTotal(o.id) + (o.creditApplied || 0) - o.finalAmount));
     if ((o.creditEarned || 0) > over + 0.009) {
@@ -1160,6 +1163,7 @@ var Payments = (function () {
   function chargeFinal(orderId, actor) {
     var order = Db.get('Orders', orderId);
     if (order.paymentStatus === 'CHARGED') return order;
+    if (Cards.forOrder(order)) return Cards.onFinal(order, actor);
     if (linkMode()) return requestPayment(order, actor);
     var round = order.chargeRound || 1;
     var due = Util.money(order.finalAmount - chargedTotal(order.id));
@@ -1281,7 +1285,7 @@ var Payments = (function () {
       paymentMethodId: op.paymentMethodId, payload: { refOf: op.id, reason: Util.str(p.reason, 300) }, actorId: actor.id
     });
     // תשלום שסומן ידנית (נדרים פלוס) – הזיכוי עצמו מתבצע בממשק נדרים פלוס; כאן הוא נרשם בלבד
-    var r = (op.payload && op.payload.manual)
+    var r = (op.payload && (op.payload.manual || op.payload.card))
       ? { ok: true, code: 0, message: isOutside(op) ? 'זיכוי ידני – יש להחזיר את הכסף ללקוח ישירות (' + PAY_METHODS[op.payload.method] + ')' : 'זיכוי ידני – יש לבצע אותו בממשק נדרים פלוס' }
       : Gateway().refund(op, amt, rid);
     if (!r.ok) {
@@ -1306,6 +1310,7 @@ var Payments = (function () {
     x.refundable = p.status === 'SUCCESS' && CHARGE_TYPES.indexOf(p.type) >= 0;
     x.manual = !!(p.payload && p.payload.manual);
     if (x.manual) x.typeLabel = (PAY_METHOD_PHRASE[p.payload.method] || PAY_METHOD_PHRASE.NEDARIM) + ' (סומן ידנית)';
+    if (p.payload && p.payload.card) x.typeLabel = 'חיוב הכרטיס השמור (' + (p.payload.last4 || '') + ')';
     x.method = x.manual ? (p.payload.method || 'NEDARIM') : '';
     return x;
   }
@@ -1363,7 +1368,7 @@ var Payments = (function () {
     releaseHold: releaseHold, releaseHolds: releaseHolds, chargeFinal: chargeFinal, retryAfterUpdate: retryAfterUpdate,
     resumePending: resumePending, startPaymentUpdate: startPaymentUpdate, paymentUpdateInfo: paymentUpdateInfo, refund: refund,
     listForOrder: listForOrder, setMethod: setMethod, listForSale: listForSale, sweepStaleCheckouts: sweepStaleCheckouts,
-    linkMode: linkMode, targetOf: targetOf, confKey: confKey, isOutside: isOutside, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, awaitingApproval: awaitingApproval, customerPay: customerPay, liveUrl: liveUrl, payPage: payPage, maxInstallments: maxInstallments, installmentLinks: installmentLinks, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
+    linkMode: linkMode, targetOf: targetOf, confKey: confKey, isOutside: isOutside, dueOf: dueOf, orderRef: orderRef, payUrl: payUrl, awaitingApproval: awaitingApproval, addCredit: addCredit, settleLink: settleLink, normConf: normConf, paymentByConfirmation: paymentByConfirmation, customerPay: customerPay, liveUrl: liveUrl, payPage: payPage, maxInstallments: maxInstallments, installmentLinks: installmentLinks, requestPayment: requestPayment, markPaid: markPaid, adminRequestPayment: adminRequestPayment, importPayments: importPayments, voidDupImports: voidDupImports, creditCheck: creditCheck, needsPaymentCheck: needsPaymentCheck,
     prepayMode: prepayMode, noPrepay: noPrepay, setNoPrepay: setNoPrepay, creditBalance: creditBalance, openDebts: openDebts, debtView: debtView, creditRows: creditRows, syncLinkOrder: syncLinkOrder,
     creditBackOrder: creditBackOrder, afterFinalChange: afterFinalChange, paymentByConfirmation: paymentByConfirmation, setCredit: setCredit, nedarimWebhook: nedarimWebhook, payStarted: payStarted, payPending: payPending
   };

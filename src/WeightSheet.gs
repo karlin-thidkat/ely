@@ -119,6 +119,7 @@ var WeightSheet = (function () {
     plan.missing = cs.filter(function (c) { return Weights.isMissing(c) && put[c.id] === undefined; }).length;
     if (plan.save) {
       var full = open && !plan.missing && !held;
+      if (Cards.forOrder(o)) finish = false;   // הלקוח מאשר קודם
       plan.finish = full && !!finish;
       plan.action = 'SAVE';
       if (!open || full) {

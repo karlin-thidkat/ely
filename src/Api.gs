@@ -31,7 +31,7 @@ var Api = (function () {
       googleClientId: Auth.googleClientId(),
       env: Config.env(),
       payByLink: Payments.linkMode(),
-      prepay: Payments.prepayMode(),
+      prepay: Payments.prepayMode(), cardMode: Cards.enabled(),
       maxInstallments: Payments.maxInstallments(),
       // תחנות החלוקה הפעילות – לבחירת תחנה קבועה בהרשמה ובפרטים האישיים
       stations: Auth.activeStations().map(function (s) { return { id: s.id, name: s.name, address: s.address || '' }; }),
@@ -70,6 +70,13 @@ var Api = (function () {
   route('shop.confirm', 'customer', true, function (ctx, p) { return Orders.confirm(ctx.user, p); });
   route('shop.cancel', 'customer', true, function (ctx, p) { return Orders.cancel(ctx.user, p); });
   route('shop.payStarted', 'customer', true, function (ctx, p) { return Payments.payStarted(ctx.user, p); });
+  route('shop.card.save', 'customer', true, function (ctx, p) { return Cards.save(ctx.user, p); });
+  route('shop.card.remove', 'customer', true, function (ctx) { return Cards.remove(ctx.user); });
+  route('shop.card.approve', 'customer', true, function (ctx, p) { return Cards.approve(ctx.user, p); });
+  route('admin.cards.list', 'admin', false, function (ctx, p) { return Cards.list(p.saleId); });
+  route('admin.cards.charge', 'admin', true, function (ctx, p) { return Cards.charge(ctx.actor, p); });
+  route('admin.cards.approve', 'admin', true, function (ctx, p) { return Cards.adminApprove(ctx.actor, p); });
+  route('admin.cards.resolve', 'admin', true, function (ctx, p) { return Cards.resolve(ctx.actor, p); });
   route('weights.get', 'customer', false, function (ctx, p) { return Weights.get(ctx.user, p); });
   route('weights.save', 'customer', true, function (ctx, p) { return Weights.save(ctx.user, p); });
   route('weights.report', 'customer', true, function (ctx, p) { return Weights.report(ctx.user, p); });

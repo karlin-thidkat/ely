@@ -11,6 +11,7 @@ var PAYMENT_STATUS_LABELS = {
   CHARGE_FAILED: 'החיוב נכשל – נדרש עדכון אמצעי תשלום', CHARGE_PENDING: 'ממתין לאימות חיוב',
   PAY_LATER: 'ייגבה לאחר עדכון המשקלים', AWAITING_PAYMENT: 'ממתין לתשלום', PREPAID: 'שולם מראש (לפי משקל מרבי)',
   PAYMENT_CHECK: 'בבדיקת התשלום מראש',
+  CARD_READY: 'המשקל אושר, ממתין לחיוב', CARD_DECLINED: 'הכרטיס סורב', CARD_UNSURE: 'החיוב בבדיקה',
   CARRIED: 'היתרה הועברה לתשלום בהזמנה הבאה',
   CREDITED: 'הסכום הועבר לזיכוי'
 };
@@ -188,8 +189,8 @@ var Orders = (function () {
       weightsStatus: order.weightsStatus || '', weightsStatusLabel: WEIGHTS_STATUS_LABELS[order.weightsStatus || ''],
       finalAmount: order.finalAmount, chargedAmount: order.chargedAmount || 0,
       paymentStatus: order.paymentStatus || '', paymentStatusLabel: PAYMENT_STATUS_LABELS[order.paymentStatus || ''] || order.paymentStatus,
-      due: (order.finalAmount != null || (isConfirmed && Payments.prepayMode())) ? Payments.dueOf(order) : null,
-      payUrl: pay.payUrl, payWait: pay.payWait, payCheck: pay.payCheck,
+      due: (order.finalAmount != null || (isConfirmed && Payments.prepayMode() && !Cards.isCard(sale))) ? Payments.dueOf(order) : null,
+      card: Cards.view(order, sale), payUrl: pay.payUrl, payWait: pay.payWait, payCheck: pay.payCheck,
       payDeadlineText: Unpaid.hasDeadline(order) && Unpaid.isUnpaid(order) ? Time.fmtLong(Unpaid.deadlineOf(order, sale)) : '',
       creditApplied: order.creditApplied || 0, creditEarned: order.creditEarned || 0,
       payPending: Payments.payPending(order), paidLock: paidLock(order), paid: paymentsSummary(order),
@@ -259,6 +260,7 @@ var Orders = (function () {
     assertOnlyAdds(order, items);
     var c = calc(sale, items, cat);
     var actor = { id: user.id, role: user.role };
+    if (Cards.isCard(sale)) Cards.assertReady(order, user);
 
     if (order.status === 'DRAFT' && Payments.linkMode()) {
       // תשלום בקישור: ההזמנה מאושרת מיד, ללא תפיסת מסגרת. התשלום – לאחר אישור המשקלים.
@@ -453,7 +455,7 @@ var Orders = (function () {
       });
     }
     applyItems(order, sale, items, stationId, actor, true, cat, true);
-    order = Db.update('Orders', order.id, { payKeepAt: Time.now() });
+    order = Db.update('Orders', order.id, { payKeepAt: Time.now(), cardExempt: Cards.isCard(sale) && !Cards.saved(c.id) });
     Audit.log(actor, 'ADMIN_ORDER_CREATED', 'Order', order.id, { saleId: sale.id, items: items, stationId: stationId }, null, sale.id);
     Notify.orderConfirmed(order, sale, calc(sale, items, cat), false);
     return adminView(order.id);
@@ -766,6 +768,7 @@ var Orders = (function () {
       maxCartonsPerProduct: Number(Settings.get('maxCartonsPerProduct')) || 30,
       confirmPause: Settings.confirmPause(),
       creditBalance: Payments.creditBalance(user.id),
+      card: Cards.saleView(user, sale),
       // יתרות שלא שולמו ממכירות קודמות: אפשר לשלם עכשיו בקישור; אחרת הן נוספות לתשלום באישור ההזמנה
       debts: Payments.prepayMode() ? Payments.openDebts(user.id, sale.id).map(Payments.debtView) : []
     };

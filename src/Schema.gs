@@ -27,7 +27,8 @@ var SCHEMA = {
     'closedAt:n', 'closedBy', 'weightsOpenAt:n', 'weightsOpenedAt:n', 'weightsReminderAt:n', 'defaultChargeAt:n',
     'closingReminderDone:b', 'weightsReminderDone:b', 'defaultChargeDone:b',
     'reportFileId', 'reportDirty:b', 'reportBuiltAt:n', 'copiedFromSaleId', 'notes', 'createdAt:n', 'updatedAt:n',
-    'supplier:j', 'expenses:j', 'stationWarnDone:b', 'stationCheckDone:b', 'todoMarks:j', 'openMail:j'],   // קובץ הספק (משלוחים מהחברה) לסיכום הכספי – ראו Finance.gs
+    'supplier:j', 'expenses:j', 'stationWarnDone:b', 'stationCheckDone:b', 'todoMarks:j', 'openMail:j',
+    'payMode'],   // קובץ הספק (משלוחים מהחברה) לסיכום הכספי – ראו Finance.gs
   SaleCartonTypes: ['id', 'saleId', 'cartonTypeId', 'name', 'maxWeightKg:n', 'estWeightKg:n', 'active:b', 'createdAt:n', 'updatedAt:n'],
   SaleProducts: ['id', 'saleId', 'productId', 'name', 'description', 'category', 'icon', 'saleCartonTypeId', 'pricePerKg:n', 'active:b',
     'sortOrder:n', 'createdAt:n', 'updatedAt:n', 'soldBy', 'unitPrice:n', 'unitLabel', 'maxWeightFixKg:n',
@@ -42,6 +43,7 @@ var SCHEMA = {
     'weightFixAt:n', 'weightFixExtra:n', 'weightFixLocked:b','weightFixPaidBefore:n',
     'debtCarriedTo', 'debtRemindedAt:n',
     'payClockAt:n', 'payRemindedAt:n', 'payNoticeAt:n', 'payNoticeUntil:n', 'payKeepAt:n',
+    'cardExempt:b', 'cardOkAmount:n', 'cardAskAt:n', 'cardAskKey',   // חיוב אחרי השקילה (Cards.gs): בלי כרטיס באישור המנהל, הסכום שאושר, ומתי נשאל הלקוח
     'noPrepay:b'],   // המנהל פטר את ההזמנה מתשלום מראש – משלמים אחרי השקילה, בלי מועד אחרון   // מועד אחרון לתשלום מראש: ממתי סופרים (אישור ראשון / אישור מחדש אחרי ביטול), ומתי נשלחה התזכורת   // יתרה שלא שולמה הועברה לתשלום בהזמנה זו (מזהה ההזמנה החדשה)
   OrderCartons: ['id', 'orderId', 'saleId', 'customerId', 'saleProductId', 'productName', 'cartonTypeName', 'seq:n',
     'maxWeightKg:n', 'status', 'weightKg:n', 'weightEnteredAt:n', 'finalWeightKg:n', 'weightSource', 'pricePerKg:n',
@@ -51,7 +53,7 @@ var SCHEMA = {
   WeightUpdates: ['id', 'cartonId', 'orderId', 'customerId', 'weightKg:n', 'kind', 'actorId', 'ts:n'],
 
   // נתוני תשלום רגישים – רק אסימון Cardcom, ללא מספר כרטיס וללא CVV.
-  PaymentMethods: ['id', 'customerId', 'token', 'tokenExpiryMMYY', 'last4', 'active:b', 'sourceOpId', 'createdAt:n', 'updatedAt:n'],
+  PaymentMethods: ['id', 'customerId', 'token', 'tokenExpiryMMYY', 'last4', 'active:b', 'sourceOpId', 'createdAt:n', 'updatedAt:n', 'consentAt:n'],
   Holds: ['id', 'orderId', 'customerId', 'saleId', 'paymentMethodId', 'amount:n', 'used:n', 'released:n', 'status',
     'approvalNumber', 'transactionId', 'opId', 'createdAt:n', 'updatedAt:n'],
   Payments: ['id', 'orderId', 'customerId', 'saleId', 'type', 'amount:n', 'status', 'holdId', 'paymentMethodId',

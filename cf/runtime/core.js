@@ -80,6 +80,8 @@ export class AppCore {
       const t0 = Date.now();
       let rec;
       try {
+        // once – פעולה שאסור לשלוח פעמיים (חיוב כרטיס): המפתח נשמר לפני השליחה, ולכן גם נפילה באמצע לא תגרום לשליחה חוזרת
+        if (req.once) host.sql.exec('INSERT INTO _once (k, ts) VALUES (?, ?)', req.once, t0);
         const r = await this.fetchImpl(req.url, { method: req.method, headers: req.headers, body: req.body === null ? undefined : req.body });
         rec = { key: a.need.key, res: { status: r.status, text: await r.text() } };
       } catch (e) {

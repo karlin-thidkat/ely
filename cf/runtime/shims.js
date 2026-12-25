@@ -96,6 +96,7 @@ export function createHost(opts) {
   let wbSeq = 0;
 
   host.sql.exec('CREATE TABLE IF NOT EXISTS _props (k TEXT PRIMARY KEY, v TEXT)');
+  host.sql.exec('CREATE TABLE IF NOT EXISTS _once (k TEXT PRIMARY KEY, ts INTEGER)');
   host.sql.exec('CREATE TABLE IF NOT EXISTS _outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, to_addr TEXT, subject TEXT, html TEXT, ' +
     'from_name TEXT, reply_to TEXT, status TEXT, attempts INTEGER, last_error TEXT, created_at INTEGER, next_at INTEGER, sent_at INTEGER)');
   // via – מאיזה חשבון Gmail נשלחה ההודעה (1/2); עמודה שנוספה אחר כך – בטבלה קיימת מוסיפים אותה
@@ -266,7 +267,7 @@ export function createHost(opts) {
       else { body = formEncode(o.payload); if (!o.contentType) headers['Content-Type'] = 'application/x-www-form-urlencoded'; }
     }
     if (o.contentType) headers['Content-Type'] = o.contentType;
-    return { url: String(url), method: String(o.method || (body !== null ? 'post' : 'get')).toUpperCase(), headers, body };
+    return { once: o.once ? String(o.once) : '', url: String(url), method: String(o.method || (body !== null ? 'post' : 'get')).toUpperCase(), headers, body };
   }
   const keyOf = (r) => r.method + ' ' + r.url + '\n' + (r.body || '');
   function responseOf(res) {

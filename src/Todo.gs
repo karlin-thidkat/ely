@@ -78,7 +78,8 @@ var Todo = (function () {
         { tab: 'orders', filter: counts.disputes ? 'DISPUTES' : counts.missingWeights ? 'MISSING_WEIGHTS' : 'OPEN' });
     }
     var owing = counts.awaitingPayment + counts.paymentCheck + counts.chargeFailed;
-    if (!owing && !weightsDone && !Payments.prepayMode()) add('payments', 'תשלומים', 'wait', 'אחרי המשקלים');
+    if (Cards.isCard(s) && (counts.cardOpen || !weightsDone)) { owing += counts.cardOpen; add('payments', 'חיוב הכרטיסים', counts.cardOpen ? 'open' : 'wait', counts.cardOpen ? counts.cardOpen + ' הזמנות מחכות לטיפול שלכם' : 'אחרי שהלקוחות יאשרו', { tab: 'cards' }); }
+    else if (!owing && !weightsDone && !Payments.prepayMode()) add('payments', 'תשלומים', 'wait', 'אחרי המשקלים');
     else add('payments', 'תשלומים', owing ? 'open' : 'done', owing ? owing + ' הזמנות שעוד לא נסגר בהן התשלום' : 'אין הזמנות שממתינות לתשלום',
       { tab: 'orders', filter: counts.awaitingPayment ? 'AWAITING_PAYMENT' : counts.paymentCheck ? 'PAYMENT_CHECK' : counts.chargeFailed ? 'CHARGE_FAILED' : '' });
 

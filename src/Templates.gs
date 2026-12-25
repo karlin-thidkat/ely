@@ -178,7 +178,9 @@ var Templates = (function () {
         html: layout(isUpdate ? 'ההזמנה שלך עודכנה' : 'ההזמנה שלך אושרה',
           '<p>שלום ' + e(c.name) + ',</p><p>' + (isUpdate ? 'השינויים בהזמנה נשמרו.' : 'הזמנתך במכירה "' + e(sale.name) + '" אושרה.') + '</p>' +
           linesTable(calc) +
-          (prepay ? prepayBlock(order, calc, due)
+          (Cards.isCard(sale) ? '<p>סכום משוער: <b>' + Util.fmtMoney(calc.estTotal) + '</b>. <b>עדיין לא חויבת.</b> אחרי השקילה נשלח לך את המשקלים לאישור, ורק אחר כך ' +
+              (Cards.saved(c.id) ? 'יחויב הכרטיס השמור, בסכום המדויק.' : 'יישלח קישור לתשלום הסכום המדויק.') + '</p>'
+            : prepay ? prepayBlock(order, calc, due)
             : Payments.linkMode()
             ? '<p>סכום משוער: <b>' + Util.fmtMoney(calc.estTotal) + '</b>. <b>התשלום ייגבה לאחר עדכון המשקלים</b>, לפי המשקל בפועל – לאחר העדכון יישלח אליך קישור לתשלום מאובטח.</p>'
             : '<p>מסגרת אשראי שנתפסה (לפי המשקל המרבי לכל קרטון): <b>' + Util.fmtMoney(calc.maxTotal) + '</b></p>') +
@@ -226,15 +228,15 @@ var Templates = (function () {
       distAt = distAt || sale.distributionAt;
       var href = link('sale', { sale: sale.id });
       var box = function (bg, border, inner) { return '<div style="background:' + bg + ';border:1px solid ' + border + ';border-radius:8px;padding:12px;margin:12px 0">' + inner + '</div>'; };
-      var money = '';
+      var card = Cards.isCard(sale), money = card ? box('#fbf7f1', '#e7d4bb', '<b>התשלום במכירה הזו: רק אחרי השקילה.</b> בהזמנה שומרים כרטיס אשראי, בלי חיוב. אחרי השקילה נשלח את המשקלים לאישור, ורק אז יחויב הכרטיס, בסכום המדויק.') : '';
       if (balance > 0) {
         money += box('#ecfdf5', '#6ee7b7', '<b>יש לזכותך ' + Util.fmtMoney(balance) + '.</b> הזיכוי יקוזז אוטומטית מהתשלום בהזמנה במכירה זו.');
       } else if (balance < 0) {
-        money += box('#fef2f2', '#fca5a5', '<b>יתרה לתשלום ממכירה קודמת: ' + Util.fmtMoney(-balance) + '.</b> היא תתווסף לתשלום בהזמנה במכירה זו.');
+        money += box('#fef2f2', '#fca5a5', '<b>יתרה לתשלום ממכירה קודמת: ' + Util.fmtMoney(-balance) + '.</b>' + (card ? '' : ' היא תתווסף לתשלום בהזמנה במכירה זו.'));
       }
       (debts || []).forEach(function (d) {
         money += box('#fef2f2', '#fca5a5', '<b>יתרה לתשלום מהמכירה "' + e(d.saleName) + '": ' + Util.fmtMoney(d.due) + '</b> (הזמנה ' + e(d.orderRef) + ').<br>' +
-          'אפשר לשלם אותה עכשיו בקישור. אם לא תשולם – היא תתווסף לתשלום בהזמנה במכירה זו.' +
+          'אפשר לשלם אותה עכשיו בקישור.' + (card ? '' : ' אם לא תשולם – היא תתווסף לתשלום בהזמנה במכירה זו.') +
           (d.payUrl ? payButton(d.payUrl, 'לתשלום היתרה עכשיו') : ''));
       });
       return {
@@ -269,7 +271,32 @@ var Templates = (function () {
           button(link('sale', { sale: sale.id }), 'לאזור האישי'))
       };
     },
+    /** חיוב אחרי השקילה: המשקלים מוכנים. n = 0 הודעה ראשונה, אחרת תזכורת. */
+    cardApprove: function (c, sale, order, cartons, total, until, n) {
+      return {
+        subject: (n ? 'תזכורת: ' : '') + 'נא לאשר את המשקל, ' + Util.fmtMoney(total) + ' – ' + sale.name,
+        html: layout('המשקלים מוכנים, נא לאשר', '<p>שלום ' + e(c.name) + ',</p><p>אלה המשקלים של ההזמנה שלך:</p><ul>' +
+          cartons.filter(function (x) { return !x.unit; }).map(function (x) { return '<li>' + e(x.productName) + ' (קרטון ' + x.seq + '): <b>' + (x.finalWeightKg != null ? x.finalWeightKg : x.weightKg) + ' ק"ג</b></li>'; }).join('') + '</ul>' +
+          '<p style="font-size:17px">סה"כ: <b>' + Util.fmtMoney(total) + '</b></p>' +
+          '<p><b>תואם?</b> יש להיכנס ולאשר. ' + (Cards.saved(order.customerId) ? 'הכרטיס השמור יחויב רק אחרי האישור שלך והבדיקה שלנו.' : 'אחרי האישור יישלח קישור לתשלום.') + '<br><b>לא תואם?</b> יש ללחוץ שם «לא תואם», ולא יהיה חיוב עד שנבדוק.</p>' +
+          '<p>אם לא נקבל תשובה עד ' + e(Time.fmtLong(until)) + ', נוכל לאשר את הסכום הזה במקומך.</p>' +
+          button(link('weights', { order: order.id }), 'לבדיקה ולאישור'))
+      };
+    },
+    cardDeclined: function (c, sale, order, amount) {
+      return {
+        subject: 'הכרטיס לא חויב, נדרש טיפול – ' + sale.name,
+        html: layout('הכרטיס לא חויב', '<p>שלום ' + e(c.name) + ',</p><p>חברת האשראי לא אישרה את החיוב של <b>' + Util.fmtMoney(amount) + '</b> על ההזמנה שלך.</p>' +
+          '<p>אפשר לשמור כרטיס אחר, או לשלם בקישור. <b>יש לבחור רק באחד מהם.</b></p>' +
+          button(link('weights', { order: order.id }), 'לטיפול בתשלום'))
+      };
+    },
     weightsOpened: function (c, sale, deadline) {
+      if (Cards.isCard(sale)) return {
+        subject: 'נפתחה טבלת המשקלים – ' + sale.name,
+        html: layout('טבלת המשקלים נפתחה', '<p>שלום ' + e(c.name) + ',</p><p>אפשר להזין את המשקל של כל קרטון, או לחכות שנרשום אותו עבורך. כשכל המשקלים יהיו רשומים נשלח לך מייל לאישור.</p>' +
+          '<p><b>אין חיוב לפני שהמשקל מאושר.</b></p>' + button(link('home', {}), 'לטבלת המשקלים'))
+      };
       return {
         subject: 'נפתחה טבלת המשקלים – ' + sale.name,
         html: layout('אפשר להזין משקלים',
@@ -340,6 +367,10 @@ var Templates = (function () {
       };
     },
     weightsReminder: function (c, sale, deadline) {
+      if (Cards.isCard(sale)) return {
+        subject: 'תזכורת: אישור המשקלים – ' + sale.name,
+        html: layout('עוד לא אישרת את המשקלים', '<p>שלום ' + e(c.name) + ',</p><p>יש להיכנס לטבלת המשקלים, להשלים משקל שחסר ולאשר. אין חיוב לפני שהמשקל מאושר.</p>' + button(link('home', {}), 'לטבלת המשקלים'))
+      };
       return {
         subject: 'תזכורת: השלמת עדכון משקלים – ' + sale.name,
         html: layout('טרם השלמת את עדכון המשקלים',
@@ -542,6 +573,14 @@ var Notify = (function () {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue('CLOSING_REMINDER', c.email, Templates.closingReminder(c, sale, order.status === 'CONFIRMED'), { dedupeKey: 'closing:' + order.id + ':' + sale.closeAt });
     },
+    cardApprove: function (order, sale, total, until, n) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('CARD_APPROVE', c.email, Templates.cardApprove(c, sale, order, Weights.cartons(order.id), total, until, n), { dedupeKey: 'cardask:' + order.id + ':' + order.cardAskAt + ':' + n });
+    },
+    cardDeclined: function (order, sale, amount, opId) {
+      var c = customer(order.customerId); if (!c) return;
+      Email.enqueue('CARD_DECLINED', c.email, Templates.cardDeclined(c, sale, order, amount), { dedupeKey: 'carddec:' + opId, sendNow: true });
+    },
     weightsOpened: function (order, sale) {
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue('WEIGHTS_OPENED', c.email, Templates.weightsOpened(c, sale, sale.defaultChargeAt), { dedupeKey: 'wopen:' + order.id });
@@ -551,6 +590,7 @@ var Notify = (function () {
       Email.enqueue('WEIGHTS_REMINDER', c.email, Templates.weightsReminder(c, sale, Weights.defaultChargeAt(sale)), { dedupeKey: 'wrem:' + order.id });
     },
     weightsReady: function (order, sale) {
+      if (Cards.isCard(sale)) return;   // Cards.tick שולח את בקשת האישור
       var c = customer(order.customerId); if (!c) return;
       Email.enqueue('WEIGHTS_READY', c.email, Templates.weightsReady(c, sale, order, Weights.cartons(order.id), Weights.defaultChargeAt(sale)), { dedupeKey: 'wready:' + order.id });
     },

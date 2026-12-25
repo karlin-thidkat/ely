@@ -8,7 +8,7 @@ var Debts = (function () {
 
   function openOrders() {
     return Db.where('Orders', function (o) {
-      return o.status === 'CONFIRMED' && (o.paymentStatus === 'AWAITING_PAYMENT' || o.paymentStatus === 'PAYMENT_CHECK');
+      return o.status === 'CONFIRMED' && (o.paymentStatus === 'AWAITING_PAYMENT' || o.paymentStatus === 'PAYMENT_CHECK' || o.paymentStatus === 'CARD_DECLINED');
     }).filter(function (o) { return Payments.dueOf(o) > 0; });
   }
   function stageOf(o) {
@@ -69,7 +69,7 @@ var Debts = (function () {
     ids.forEach(function (id) {
       var o = Db.get('Orders', id);
       var due = o ? Payments.dueOf(o) : 0;
-      if (!o || o.status !== 'CONFIRMED' || !(due > 0) || o.paymentStatus !== 'AWAITING_PAYMENT') { skipped.push({ orderId: id, reason: 'אין יתרה לתשלום (או בבדיקת תשלום)' }); return; }
+      if (!o || o.status !== 'CONFIRMED' || !(due > 0) || (o.paymentStatus !== 'AWAITING_PAYMENT' && o.paymentStatus !== 'CARD_DECLINED')) { skipped.push({ orderId: id, reason: 'אין יתרה לתשלום (או בבדיקת תשלום)' }); return; }
       (by[o.customerId] = by[o.customerId] || []).push(o);
     });
     var sent = 0;

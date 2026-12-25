@@ -4,6 +4,7 @@
  *
  *   PORT=8802 node dev/preview-cf.mjs     → http://localhost:8802/
  *   /mails – תיבת היוצא
+ *   CARDS=1 – מכירה נוספת בשיטת «כרטיס שמור, חיוב אחרי השקילה» (כרטיסים מדומים), עם הזמנות בכל המצבים
  * משתמשי הדגמה (מקומיים בלבד): admin@example.test / Admin1234 , customer@example.test / Demo1234 ,
  *   nophone@example.test / Demo1234 (בלי טלפון ובלי שם – כמו כניסה ראשונה עם Google)
  */
@@ -28,7 +29,7 @@ const PUB = path.join(ROOT, 'cf', 'public');
 const db = createSql(':memory:');
 const core = new AppCore({
   sql: db.sql, transactionSync: db.transactionSync, log: () => {},
-  env: { ENV: 'dev', ADMIN_EMAILS: 'admin@example.test', WEBAPP_URL: ORIGIN + '/api', FRONTEND_URL: ORIGIN + '/', MAIL_PROVIDER: 'log',
+  env: { ENV: 'dev', ...(process.env.CARDS ? { CARDCOM_MODE: 'off', CARD_CHARGE_MODE: 'mock' } : {}), ADMIN_EMAILS: 'admin@example.test', WEBAPP_URL: ORIGIN + '/api', FRONTEND_URL: ORIGIN + '/', MAIL_PROVIDER: 'log',
     GOOGLE_CLIENT_ID: 'preview-client-id.apps.googleusercontent.com' }
 });
 const A = async (action, p, t) => {
@@ -65,6 +66,46 @@ async function seed() {
   await A('admin.sales.publish', { saleId: sale.id }, admin);
 }
 await seed();
+
+/** הדגמת החיוב אחרי השקילה: מכירה פתוחה, ומכירה שכבר נשקלה עם הזמנה בכל מצב. */
+async function seedCards() {
+  const admin = (await A('auth.login', { email: 'admin@example.test', password: 'Admin1234' })).token;
+  const now = Date.now(), DAY = 86400e3;
+  await A('admin.settings.save', { settings: { paymentLinkUrl: 'https://nedar.im/TEST1' } }, admin);
+  const mk = async (name, closeAt) => {
+    const id = (await A('admin.sales.create', { name, openAt: now - 3600e3, closeAt, distributionAt: now + 5 * DAY, orderFee: 15, payMode: 'CARD' }, admin)).id;
+    await A('admin.sales.publish', { saleId: id }, admin);
+    return id;
+  };
+  await mk('מכירה עם כרטיס שמור', now + 2 * DAY);
+  const saleId = await mk('מכירה שנשקלה', now + DAY);
+  const v = await A('admin.sales.get', { saleId }, admin), who = [];
+  const home = (await A('app.boot')).stations[0].id;
+  await core.run((app) => app.Db.where('Customers', (c) => c.email === 'customer@example.test').forEach((c) => app.Db.update('Customers', c.id, { stationId: home })));
+  const names = ['אברהם לדוגמה', 'דוד לדוגמה', 'חיים לדוגמה', 'יוסף לדוגמה', 'לקוח הדגמה', 'משה לדוגמה', 'נתן לדוגמה', 'שלמה לדוגמה', 'ראובן לדוגמה'];
+  const demo = ['ok', 'ok', 'ok', 'ok', 'ok', 'decline', 'lost', 'ok', 'ok'];
+  for (let i = 0; i < names.length; i++) {
+    const t = i === 4 ? (await A('auth.login', { email: 'customer@example.test', password: 'Demo1234' })).token
+      : (await A('auth.register', { city: 'עיר לדוגמה', street: 'רחוב לדוגמה ' + i, name: names[i], email: 'card' + i + '@example.test', password: 'Demo1234', phone: '050-100000' + i, stationId: home })).token;
+    await A('shop.card.save', { consent: true, demo: demo[i] }, t);
+    await A('shop.saveDraft', { saleId, items: [{ saleProductId: v.products[i % 4].id, qty: 1 + i % 2 }], stationId: v.stations[i % 2].id }, t);
+    who.push({ t, id: (await A('shop.confirm', { saleId }, t)).order.id });
+  }
+  await A('admin.sales.closeNow', { saleId }, admin);
+  await A('admin.sales.openWeightsNow', { saleId }, admin);
+  for (let i = 0; i < who.length - 1; i++) {
+    const o = await A('admin.orders.get', { orderId: who[i].id }, admin);
+    await A('admin.weights.save', { orderId: who[i].id, weights: o.cartons.map((c, n) => ({ cartonId: c.id, weightKg: 10.4 + n * 0.7 + i / 10 })) }, admin);
+  }
+  await core.tick();
+  await core.run((app) => app.Db.update('Orders', who[7].id, { cardAskAt: now - 4.2 * DAY }));   // לא ענה 4 ימים
+  for (const i of [0, 1, 2, 5, 6]) await A('weights.finish', { orderId: who[i].id }, who[i].t);
+  const w = await A('weights.get', { orderId: who[3].id }, who[3].t);
+  await A('weights.report', { cartonId: w.cartons[0].id, weightKg: 9.5 }, who[3].t);
+  const rows = (await A('admin.cards.list', { saleId }, admin)).rows;
+  for (const i of [5, 6]) await A('admin.cards.charge', { orderId: who[i].id, expected: rows.find((r) => r.orderId === who[i].id).due }, admin);
+}
+if (process.env.CARDS) await seedCards();
 
 const body = (req) => new Promise((resolve) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => resolve(b)); });
 const TYPES = { '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.html': 'text/html; charset=utf-8' };

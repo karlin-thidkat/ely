@@ -421,6 +421,50 @@ await test('two Gmail accounts: the second sends when the first reaches its dail
   assert.strictEqual(db3.sql.exec('SELECT status FROM _outbox WHERE id = ?', idNo).toArray()[0].status, 'FAILED');
 });
 
+await test('card charge: sent to Nedarim at most once, even when the server fails right after sending', async () => {
+  const d = createSql(':memory:'), sent = [];
+  let answer = null;
+  const cEnv = Object.assign({}, env, { ENV: 'prod', CARDCOM_MODE: 'off', CARD_CHARGE_MODE: 'live', NEDARIM_MOSAD: '1', NEDARIM_API_VALID: 'test-only', NEDARIM_CHARGE_URL: 'https://relay.example.test/charge' });
+  const c = new AppCore({ sql: d.sql, transactionSync: d.transactionSync, env: cEnv, log: () => {}, fetchImpl: async (url, init) => { sent.push({ url, body: init.body }); return answer(); } });
+  const reply = (o) => () => new Response(JSON.stringify(o), { status: 200 });
+  const run = (fn) => c.run((app) => app.Util.withLock(() => { const r = fn(app); app.Db.flushCache(); return r; }));
+  await run((app) => {
+    app.Settings.save({ id: 'system', role: 'system' }, { paymentLinkUrl: 'https://nedar.im/TEST1' });
+    app.Db.insert('Sales', { id: 's1', name: 'מכירה', status: 'WEIGHTS_OPEN', payMode: 'CARD', openAt: 1, closeAt: 2 });
+    ['ok', 'crash', 'net', 'no'].forEach((k) => {
+      app.Db.insert('Customers', { id: 'c_' + k, name: 'לקוח בדיקה', email: k + '@example.test', phone: '0500000000', role: 'customer' });
+      app.Db.insert('PaymentMethods', { customerId: 'c_' + k, token: 'tok_' + k, tokenExpiryMMYY: '1249', last4: '1111', active: true, consentAt: 1 });
+      app.Db.insert('Orders', { id: 'o_' + k, saleId: 's1', customerId: 'c_' + k, status: 'CONFIRMED', weightsStatus: 'FINISHED', paymentStatus: 'CARD_READY', finalAmount: 375, cardOkAmount: 375, chargeRound: 1, items: [] });
+    });
+  });
+  const charge = (k) => run((app) => app.Cards.charge({ id: 'adm', role: 'admin' }, { orderId: 'o_' + k, expected: 375 }));
+  const good = reply({ Status: 'OK', TransactionId: '900', Confirmation: '0011', Amount: '375', LastNum: '1111' });
+
+  answer = good;
+  assert.strictEqual((await charge('ok')).state, 'CHARGED');
+  assert.strictEqual(sent.length, 1);
+  const q = new URLSearchParams(sent[0].body);
+  assert.strictEqual(q.get('Token'), 'tok_ok'); assert.strictEqual(q.get('Amount'), '375'); assert.strictEqual(q.get('Tashloumim'), '1'); assert.strictEqual(q.get('Tokef'), '1249');
+  await assert.rejects(charge('ok')); assert.strictEqual(sent.length, 1);
+
+  // נדרים חייבו, והשרת נפל לפני שהתוצאה נשמרה: ההזמנה חזרה להיות «ממתין», ובכל זאת לא נשלח חיוב שני
+  await assert.rejects(run((app) => { app.Cards.charge({ id: 'adm', role: 'admin' }, { orderId: 'o_crash', expected: 375 }); throw new Error('crash'); }));
+  assert.strictEqual(sent.length, 2);
+  assert.strictEqual(await c.run((app) => app.Db.get('Orders', 'o_crash').paymentStatus), 'CARD_READY');
+  assert.strictEqual((await charge('crash')).state, 'UNSURE');
+  assert.strictEqual(sent.length, 2, 'not sent again');
+
+  answer = () => { throw new Error('timeout'); };
+  assert.strictEqual((await charge('net')).state, 'UNSURE');
+  await assert.rejects(charge('net')); assert.strictEqual(sent.length, 3);
+
+  answer = reply({ Status: 'Error', Message: 'סורב' });
+  assert.strictEqual((await charge('no')).state, 'DECLINED');
+  answer = good; assert.strictEqual((await charge('no')).state, 'CHARGED', 'after an explicit refusal a new attempt is allowed');
+  assert.strictEqual(sent.length, 5);
+  assert.ok(!d.sql.exec('SELECT url FROM _fetchlog').toArray().some((x) => x.url.includes('tok_')), 'no token in the log');
+});
+
 console.log(results.join('\n'));
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
