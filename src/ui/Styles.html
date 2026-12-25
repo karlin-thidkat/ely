@@ -463,6 +463,7 @@
 
   /* לשוניות מכירה בקבוצות */
   .tabs.gtabs { display: flex; flex-wrap: wrap; gap: 12px 0; width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 6px; margin: 0 0 20px; }
+  .m-tall { min-height: 100vh; } .gtabs { scroll-margin-top: calc(var(--top, 64px) + 8px); }
   .gtabs > div { padding: 0 12px; } .gtabs > div + div { border-inline-start: 1px solid var(--line); }
   .gtabs > div > span { display: block; font-size: 12px; font-weight: 600; color: var(--muted); padding: 0 12px 4px; }
   .gtabs > div > div { display: flex; gap: 2px; flex-wrap: wrap; }
@@ -577,7 +578,7 @@
     .m-only { display: block; } .m-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; } .m-search { grid-column: 1 / -1; } .m-acts .btn { min-height: 48px; } .m-wide { width: 100%; min-height: 50px; margin-top: 12px; }
     .m-search { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--muted); font: 400 16px var(--font); cursor: pointer; }
     .m-call { display: flex; gap: 8px; margin-top: 14px; } .m-call .btn, .mf .btn { min-height: 42px; display: inline-flex; align-items: center; }
-    .m-tall { min-height: 100vh; } .gtabs { scroll-margin-top: calc(var(--top, 64px) + 8px); }
+    
   }
   #wk { position: fixed; inset: 0; z-index: 18; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); background: var(--bg); overflow-y: auto; }
   .wk-top { display: flex; justify-content: space-between; align-items: center; } #wk .pbar { flex: none; }

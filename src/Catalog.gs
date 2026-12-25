@@ -74,6 +74,7 @@ var Catalog = (function () {
   function saveStation(actor, p) {
     var rec = { name: Util.str(p.name, 80), address: Util.str(p.address, 200), notes: Util.str(p.notes, 300), active: p.active !== false };
     Util.assert(rec.name, 'VALIDATION', 'יש להזין שם תחנה');
+    if (p.city !== undefined) rec.city = Util.str(p.city, 60);
     Sales.readDist(p, rec);
     var cur = p.id ? Db.getOrThrow('Stations', p.id) : null;
     if (p.shape !== undefined || !cur || !cur.shape) {
@@ -85,5 +86,19 @@ var Catalog = (function () {
     return out;
   }
 
-  return { get: get, saveCartonType: saveCartonType, saveProduct: saveProduct, deleteProduct: deleteProduct, saveStation: saveStation, positive: positive, isUnit: isUnit, priceOf: priceOf, pricing: pricing };
+  /** קביעת העיר לכמה תחנות יחד (לשונית «תזכורות»). p.cities = { stationId: עיר }. שאר פרטי התחנה לא משתנים. */
+  function saveCities(actor, p) {
+    var m = p.cities && typeof p.cities === 'object' ? p.cities : {}, ids = Object.keys(m).slice(0, 500);
+    ids.forEach(function (id) { Db.getOrThrow('Stations', id); });
+    var done = ids.filter(function (id) {
+      var city = Util.str(m[id], 60), was = Db.get('Stations', id);
+      if ((was.city || '') === city) return false;
+      Db.update('Stations', id, { city: city });
+      return true;
+    });
+    if (done.length) Audit.log(actor, 'STATION_CITIES_UPDATED', 'Station', '', { stations: done.length });
+    return { updated: done.length };
+  }
+
+  return { get: get, saveCities: saveCities, saveCartonType: saveCartonType, saveProduct: saveProduct, deleteProduct: deleteProduct, saveStation: saveStation, positive: positive, isUnit: isUnit, priceOf: priceOf, pricing: pricing };
 })();

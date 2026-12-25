@@ -99,6 +99,7 @@ var Api = (function () {
   route('admin.catalog.saveCartonType', 'admin', true, function (ctx, p) { return Catalog.saveCartonType(ctx.actor, p); });
   route('admin.catalog.saveProduct', 'admin', true, function (ctx, p) { return Catalog.saveProduct(ctx.actor, p); });
   route('admin.catalog.deleteProduct', 'admin', true, function (ctx, p) { return Catalog.deleteProduct(ctx.actor, p.id); });
+  route('admin.catalog.saveCities', 'admin', true, function (ctx, p) { return Catalog.saveCities(ctx.actor, p); });
   route('admin.catalog.saveStation', 'admin', true, function (ctx, p) { return Catalog.saveStation(ctx.actor, p); });
 
   route('admin.sales.list', 'admin', false, function () { return Sales.listAll(); });

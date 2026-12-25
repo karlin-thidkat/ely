@@ -18,7 +18,7 @@ var Notices = (function () {
       bh: b.bh !== false, shabbat: b.shabbat !== false, size: size(b.size), align: b.align === 'justify' ? 'justify' : 'center'
     };
   }
-  function view(n) { return { id: n.id, name: n.name, body: clean(n.body), updatedAt: n.updatedAt, updatedAtText: Time.fmt(n.updatedAt) }; }
+  function view(n) { return { id: n.id, name: n.name, kind: n.kind === 'REMIND' ? 'REMIND' : '', body: clean(n.body), updatedAt: n.updatedAt, updatedAtText: Time.fmt(n.updatedAt) }; }
 
   function list() {
     return Db.all('Notices').sort(function (a, b) { return b.updatedAt - a.updatedAt; }).map(view);
@@ -31,7 +31,7 @@ var Notices = (function () {
     if (id) { Db.getOrThrow('Notices', id); out = Db.update('Notices', id, row); }
     else {
       Util.assert(Db.all('Notices').length < MAX, 'VALIDATION', 'יש כבר ' + MAX + ' מודעות שמורות. צריך למחוק ישנות.');
-      row.createdAt = row.updatedAt;
+      row.createdAt = row.updatedAt; row.kind = p.kind === 'REMIND' ? 'REMIND' : '';
       out = Db.insert('Notices', row);
     }
     Audit.log(actor, id ? 'NOTICE_UPDATED' : 'NOTICE_CREATED', 'Notice', out.id, { name: name });

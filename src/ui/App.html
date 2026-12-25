@@ -1357,15 +1357,16 @@
 
   // ================= ממשק ניהול =================
   var ADMIN_TABS = [
-    ['ניהול שוטף', [['dashboard', 'לוח בקרה', 'home'], ['sales', 'מכירות', 'box'], ['customers', 'לקוחות', 'users'], ['debts', 'חובות פתוחים', 'wallet'], ['notices', 'מודעות', 'doc']]],
+    ['ניהול שוטף', [['dashboard', 'לוח בקרה', 'home'], ['sales', 'מכירות', 'box'], ['customers', 'לקוחות', 'users'], ['debts', 'חובות פתוחים', 'wallet'], ['notices', 'מודעות', 'doc'], ['reminders', 'תזכורות', 'bell']]],
     ['המערכת', [['catalog', 'קטלוג', 'tag'], ['emails', 'מיילים', 'mail'], ['settings', 'הגדרות', 'gear'], ['audit', 'יומן פעולות', 'clock']]]
   ];
   var ADMIN_SUB = {
-    sales: 'כל המכירות, מהחדשה לישנה', customers: 'פרטי לקוחות, זיכויים ופטור מתשלום מראש', debts: 'הזמנות שנשארה בהן יתרה לתשלום', notices: 'כותבים טקסט, והמודעה יוצאת מעוצבת על הבלאנק',
+    sales: 'כל המכירות, מהחדשה לישנה', customers: 'פרטי לקוחות, זיכויים ופטור מתשלום מראש', debts: 'הזמנות שנשארה בהן יתרה לתשלום', notices: 'כותבים טקסט, והמודעה יוצאת מעוצבת על הבלאנק', reminders: 'הודעה מוכנה לתחנה: העופות הגיעו, הכבד הגיע, או עדכון אחר',
     catalog: 'המוצרים, הקרטונים והתחנות שמהם נבנית כל מכירה חדשה', emails: 'מה נשלח, למי ומאיזה חשבון', settings: 'הודעות, זמנים, תשלום וחסימות', audit: 'מי עשה מה ומתי'
   };
   // אייקונים קוויים (24×24)
   var ICONS = {
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 21h4"/>',
     home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>', box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14.500c2 .8 3.200 2.600 3.500 5.500"/>',
     wallet: '<path d="M4 7a2 2 0 0 1 2-2h11v3M4 7v11a2 2 0 0 0 2 2h14V8H6a2 2 0 0 1-2-1z"/><circle cx="16" cy="14" r="1.200"/>',
@@ -1526,11 +1527,11 @@
     var c = v.counts, w = c.weightsDone + c.weightsOpen;
     var boxes = v.stations.reduce(function (n, x) { return n + (x.cartons || 0); }, 0);
     var tile = function (n, label, filter, kind, sub) {
-      return '<button type="button" class="tile ' + (kind || '') + '" ' + navAttr('adminSale', { saleId: v.sale.id, tab: 'orders', filter: filter }) + '><b>' + n + '</b><span>' + esc(label) + '</span>' + (sub || '') + '</button>';
+      return '<button type="button" class="tile ' + (kind || '') + '" ' + navAttr('adminSale', { saleId: v.sale.id, tab: 'orders', filter: filter, focus: 1 }) + '><b>' + n + '</b><span>' + esc(label) + '</span>' + (sub || '') + '</button>';
     };
     return '<div class="tiles">' + tile(c.confirmed, 'הזמנות מאושרות', 'CONFIRMED', '', '<small>' + boxes + ' קרטונים</small>') +
       (cardSale() ? tile(c.cardOpen, 'כרטיסים לטיפול ולחיוב', 'CONFIRMED', c.cardOpen ? 'warn' : 'ok').replace(/&quot;tab&quot;:&quot;orders&quot;/, '&quot;tab&quot;:&quot;cards&quot;') : tile(c.awaitingPayment, 'ממתינות לתשלום', 'AWAITING_PAYMENT', c.awaitingPayment ? 'warn' : 'ok')) +
-      (w ? tile(c.weightsDone + '<i> / ' + w + '</i>', 'משקלים הושלמו', 'OPEN', c.weightsOpen ? '' : 'ok', '<em class="pbar"><i style="width:' + Math.round(c.weightsDone * 100 / w) + '%"></i></em>')
+      (w ? tile(c.weightsDone + '<i> / ' + w + '</i>', 'משקלים הושלמו', 'OPEN', c.weightsOpen ? '' : 'ok', '<em class="pbar"><i style="width:' + Math.round(c.weightsDone * 100 / w) + '%"></i></em>' + (c.weightsOpen ? '<small>עוד ' + c.weightsOpen + ' ממתינות</small>' : ''))
         : tile(c.drafts, 'טיוטות שלא אושרו', 'DRAFT')) +
       (c.disputes ? tile(c.disputes, 'דיווחו שהמשקל לא תואם', 'DISPUTES', 'bad') : '') +
       (c.missingWeights ? tile(c.missingWeights, 'הזמנות שחסר בהן משקל', 'MISSING_WEIGHTS', 'bad') : '') +
@@ -1563,7 +1564,7 @@
         var quick = [['orders', 'הזמנות', 'list'], ['payments', 'תשלומים', 'card'], ['reports', 'דוחות הכנה', 'doc'], ['labels', 'מדבקות', 'label'], ['pos', 'קופה', 'cart'], ['finance', 'סיכום כספי', 'chart']];
         html += '<section class="dash-sale"><div class="row space"><div><span class="hero-kicker">' + esc(v.sale.phaseLabel) + '</span><h2>' + esc(v.sale.name) + '</h2><p>' + esc(saleNext(v.sale)) + '</p></div>' +
           '<button class="btn gold" ' + navAttr('adminSale', { saleId: v.sale.id }) + '>לניהול המכירה</button></div><div class="quick">' +
-          quick.map(function (q) { return '<button type="button" ' + navAttr('adminSale', { saleId: v.sale.id, tab: q[0] }) + '>' + icon(q[2]) + '<span>' + q[1] + '</span></button>'; }).join('') + '</div></section>' + saleTiles(v) + todoHtml(v, true);
+          quick.map(function (q) { return '<button type="button" ' + navAttr('adminSale', { saleId: v.sale.id, tab: q[0], focus: 1 }) + '>' + icon(q[2]) + '<span>' + q[1] + '</span></button>'; }).join('') + '</div></section>' + saleTiles(v) + todoHtml(v, true);
       }
       var alerts = '<div class="card"><h3>התראות פתוחות' + (d.alerts.length ? ' ' + chip(d.alerts.length, 'bad') : '') + '</h3>' + (d.alerts.length ? '<div class="alerts">' +
         d.alerts.map(function (a) {
@@ -1692,6 +1693,7 @@
     formModal({ title: s.id ? 'עריכת תחנה' : 'תחנה חדשה', fields: [
       { name: 'name', label: 'שם', value: s.name, required: true },
       { name: 'address', label: 'כתובת', value: s.address },
+      { name: 'city', label: 'עיר (לבחירה בלשונית «תזכורות»)', value: s.city },
       shapeField(S.ctx.catalog.shapes, s.shape),
       distDaysField(s), distTimeField(s), minCartonsField(s),
       { name: 'notes', label: 'הערות', type: 'textarea', value: s.notes },
@@ -1971,7 +1973,7 @@
     });
   }
   /** חזרה לקופה: ללשונית הקופה של המכירה. */
-  function posBack(saleId) { return saleId ? '<p><a href="#" ' + navAttr('adminSale', { saleId: saleId, tab: 'pos' }) + '>→ הקופה של המכירה</a></p>' : '<p><a href="#" ' + navAttr('admin', { tab: 'sales' }) + '>→ המכירות</a></p>'; }
+  function posBack(saleId) { return saleId ? '<p><a href="#" ' + navAttr('adminSale', { saleId: saleId, tab: 'pos', focus: 1 }) + '>→ הקופה של המכירה</a></p>' : '<p><a href="#" ' + navAttr('admin', { tab: 'sales' }) + '>→ המכירות</a></p>'; }
   VIEWS.posnew = function (p) {
     return Promise.all([call('admin.pos.setup'), call('admin.customers.list')]).then(function (r) {
       var st = r[0];
@@ -2507,10 +2509,10 @@
   var ntTimer;
   function ntChanged() {
     S.ctx.ntDirty = true;
-    try { localStorage.setItem('notice-draft', JSON.stringify({ id: S.ctx.ntId || '', name: $('nt-name').value, body: ntRead() })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(ntDraftKey(), JSON.stringify({ id: S.ctx.ntId || '', name: $('nt-name').value, body: ntRead() })); } catch (e) { /* ignore */ }
     clearTimeout(ntTimer); ntTimer = setTimeout(ntDraw, 150);
   }
-  function ntDropDraft() { try { localStorage.removeItem('notice-draft'); } catch (e) { /* ignore */ } }
+  function ntDropDraft() { try { localStorage.removeItem(ntDraftKey()); } catch (e) { /* ignore */ } }
   function ntEditor(n) {
     var b = n.body;
     var inp = function (id, label, v, ph) { return '<label for="' + id + '">' + label + '</label><input id="' + id + '" value="' + esc(v || '') + '" placeholder="' + esc(ph || '') + '">'; };
@@ -2520,7 +2522,7 @@
     var rt = function (id, label, cls) { return '<div class="nt-rt ' + (cls || '') + '" id="' + id + '" contenteditable="true" role="textbox" aria-label="' + label + '"' + (id === 'nt-title' ? '' : ' aria-multiline="true"') + ' spellcheck="false"></div>'; };
     S.ctx.ntId = n.id || ''; S.ctx.ntDirty = false; NT.fontOk = ntHasFont();
     $('admin-body').innerHTML = '<div class="row" style="margin-bottom:14px"><button class="btn" type="button" data-a="ntBack">חזרה לרשימה</button><button class="btn primary" type="button" data-a="ntSave">שמירה</button>' +
-      '<button class="btn" type="button" data-a="ntPdf">הורדת PDF</button><button class="btn" type="button" data-a="ntImg">הורדת תמונה</button></div>' +
+      '<button class="btn" type="button" data-a="ntPdf">הורדת PDF</button><button class="btn" type="button" data-a="ntImg">הורדת תמונה</button>' + (ntRem() ? '<button class="btn" type="button" data-a="ntWa">שליחת הטקסט בוואטסאפ</button><button class="btn" type="button" data-a="ntCopyText">העתקת הטקסט</button>' : '') + '</div>' +
       '<div class="nt-ed"><div class="card">' + inp('nt-name', 'שם לרשימה (לא מודפס)', n.name, 'למשל: פתיחת מכירת שבט') + inp('nt-date', 'תאריך או פרשה', b.date, 'פרשת ויגש תשפ"ז') +
       '<div class="nt-tb"><span>' + tb('undo', '↶', 'ביטול הפעולה האחרונה') + tb('redo', '↷', 'ביצוע מחדש') + '</span><span>' + tb('b', '<b>B</b>', 'מודגש') + tb('u', '<u>U</u>', 'קו תחתון') + tb('up', 'א<sup>+</sup>', 'הגדלת המסומן') + tb('dn', 'א<sup>−</sup>', 'הקטנת המסומן') + '</span><span>' +
       al('r', 'יישור לימין') + al('c', 'יישור למרכז') + al('l', 'יישור לשמאל') + al('j', 'יישור לשני הצדדים') + '</span><span>' + tb('h', 'כותרת משנה') + tb('n', 'סעיף ממוספר') + tb('p', 'שורת מחיר') + '</span><span>' + tb('all', 'מחירון מהקטלוג') + tb('link', 'קישור לאתר') + tb('pg', 'דף חדש') + '</span></div>' +
@@ -2760,24 +2762,91 @@
     if (k === 'pg') return put([ntParse('---')]);
     return busy(el, ntPrices()).then(function (p) { put(p.split('\n').map(ntParse)); }).catch(function () {});
   };
+  // ---------------- תזכורות לתחנה: אותו עורך ואותו בלאנק של «מודעות», עם נוסח מוכן לפי עיר ותחנה ----------------
+  function ntRem() { return S.view === 'admin' && S.params.tab === 'reminders'; }
+  function ntTab() { return go('admin', { tab: ntRem() ? 'reminders' : 'notices' }); }
+  function ntDraftKey() { return ntRem() ? 'remind-draft' : 'notice-draft'; }
+  var REM_END = '\n\n**מרגע קבלת הודעה זו המוצר אינו באחריותנו.**';
+  var REM_TPL = {
+    chicken: ['העופות הגיעו', 'העופות הגיעו ב"ה לבית הכנסת.\n\nאתם מוזמנים לבוא ולקחת\n**את הקרטון עם השם שלכם.**\nנא לקחת רק קרטון שעליו השם שלכם.' + REM_END],
+    liver: ['הכבד הגיע', 'הכבד הגיע ב"ה לבית הכנסת.\n\nנא לבוא לקחת,\n**ולסמן ברשימה שלקחתם.**' + REM_END],
+    blank: ['', '']
+  };
+  function remStations() { return S.ctx.remSt.filter(function (s) { return !NT.city || (s.city || '') === NT.city; }); }
+  function remOpts() {
+    var l = remStations();
+    if (!l.some(function (s) { return s.id === NT.st; })) NT.st = l.length === 1 ? l[0].id : '';
+    return '<option value="">' + (NT.city ? 'כל התחנות ב' + esc(NT.city) : 'בחירת תחנה…') + '</option>' + l.map(function (s) { return '<option value="' + s.id + '"' + (s.id === NT.st ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('');
+  }
+  ADMIN.reminders = function () {
+    return Promise.all([call('admin.catalog'), call('admin.notices.list')]).then(function (r) {
+      var st = S.ctx.remSt = r[0].stations.filter(function (s) { return s.active; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'he'); });
+      var rows = S.ctx.notices = r[1].filter(function (n) { return n.kind === 'REMIND'; });
+      var cities = st.map(function (s) { return s.city || ''; }).filter(function (c, i, l) { return c && l.indexOf(c) === i; }).sort(function (a, b) { return a.localeCompare(b, 'he'); });
+      var miss = st.filter(function (s) { return !s.city; }).length;
+      if (cities.indexOf(NT.city) < 0) NT.city = '';
+      return ntDraftNote() + '<div class="card"><h2>תזכורת חדשה</h2><div class="grid2"><div><label for="rm-city">עיר</label><select id="rm-city" data-ch="remCity"><option value="">כל הערים</option>' + cities.map(function (c) { return '<option' + (c === NT.city ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
+        '<div><label for="rm-st">תחנה</label><select id="rm-st" data-ch="remSt">' + remOpts() + '</select></div></div>' +
+        (miss ? '<div class="note">' + (miss === st.length ? 'עוד לא נקבעה עיר לתחנות.' : 'ל-' + miss + ' תחנות עוד לא נקבעה עיר.') + ' <button class="btn small" type="button" data-a="remCities">קביעת ערים</button></div>' : '') +
+        '<p class="small muted" style="margin-top:14px">הנוסח נפתח מוכן על הבלאנק, ואפשר לשנות בו הכול לפני שמורידים.</p><div class="row"><button class="btn primary" type="button" data-a="remNew" data-k="chicken">העופות הגיעו</button><button class="btn primary" type="button" data-a="remNew" data-k="liver">הכבד הגיע</button><button class="btn" type="button" data-a="remNew" data-k="blank">דף ריק לעדכון</button></div>' +
+        (miss ? '' : '<p style="margin:14px 0 0"><button class="btn small" type="button" data-a="remCities">שינוי ערים</button></p>') + '</div>' + ntList(rows, 'תזכורת', 'עוד אין תזכורות שמורות.');
+    });
+  };
+  CH.remCity = function (el) { NT.city = el.value; NT.st = ''; $('rm-st').innerHTML = remOpts(); };
+  CH.remSt = function (el) { NT.st = el.value; };
+  A.remNew = function (el) {
+    var k = el.getAttribute('data-k'), t = REM_TPL[k], s = remStations().filter(function (x) { return x.id === NT.st; })[0];
+    if (!s && !NT.city) return toast('צריך לבחור עיר או תחנה', true);
+    var safe = function (v) { return String(v || '').replace(/\*\*|__|[{}|\[\]]/g, ' ').replace(/\s+/g, ' ').trim(); }, city = safe(s ? s.city : NT.city), name = safe(s && s.name), addr = safe(s && s.address);
+    var head = [city ? '**למזמינים ב' + city + '**' : '**למזמינים**'].concat(name ? ['תחנת החלוקה: **' + name.replace(/^תחנת\s+/, '') + '**'] : [], addr && addr !== name ? [addr] : []).join('\n');
+    ntEditor({ name: (t[0] || 'עדכון') + ' – ' + (name || city), body: { date: '', title: t[0], text: head + '\n\n' + t[1], sign: 'בברכה\nצדקת רבי יוחנן', size: 'large' } });
+  };
+  A.remCities = function () {
+    var l = S.ctx.remSt, names = l.map(function (s) { return s.city || ''; }).filter(function (c, i, a) { return c && a.indexOf(c) === i; });
+    // הצעה בלבד: מה שכתוב אחרי הפסיק האחרון בכתובת. נשמר רק מה שהמנהל רואה ומאשר
+    var guess = function (s) { var p = String(s.address || '').split(','), c = p.length > 1 ? p.pop().trim() : ''; return /\d/.test(c) ? '' : c.slice(0, 60); };
+    openModal('<h2>עיר לכל תחנה</h2><p class="small muted">כותבים אותה עיר בדיוק באותה צורה בכל התחנות שלה. אם העיר כתובה בסוף הכתובת, היא כבר מולאה כאן; בדקו ושמרו.</p><form id="rm-cf"><datalist id="rm-cl">' + names.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+      l.map(function (s, i) { return '<label for="rm-c' + i + '">' + esc(s.name) + (s.address ? ' <span class="small muted">' + esc(s.address) + '</span>' : '') + '</label><input id="rm-c' + i + '" list="rm-cl" maxlength="60" value="' + esc(s.city || guess(s)) + '">'; }).join('') +
+      '<div class="row" style="margin-top:14px"><button class="btn primary" id="rm-cs">שמירה</button><button class="btn" type="button" id="rm-cx">ביטול</button></div></form>');
+    $('rm-cx').onclick = closeModal;
+    $('rm-cf').onsubmit = function (e) {
+      e.preventDefault(); var m = {}; l.forEach(function (s, i) { m[s.id] = $('rm-c' + i).value.replace(/\s+/g, ' ').trim(); });
+      busy($('rm-cs'), call('admin.catalog.saveCities', { cities: m })).then(function () { closeModal(); toast('הערים נשמרו'); ntTab(); }).catch(function () {});
+    };
+  };
+  /** הנוסח כטקסט לוואטסאפ: מודגש = *כך*, קישור = המילים והכתובת. */
+  function ntWaText() {
+    var b = ntRead(), line = function (s) {
+      var o = ntParse(s);
+      return o.pb ? '' : ntRuns(o.ch, 'a', function (h, all) { return ntRuns(all, 'b', function (x, ch) { var t = ntStr(ch), c = t.trim(); return x && c ? t.replace(c, function () { return '*' + c + '*'; }) : t; }) + (h ? ' ' + h : ''); });
+    };
+    var ti = ntPlain(b.title).trim();
+    return [ti ? '*' + ti + '*' : '', b.date, b.text.split('\n').map(line).join('\n'), b.sign.split('\n').map(line).join('\n')].filter(function (x) { return x.trim(); }).join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  A.ntWa = function () { window.open('https://wa.me/?text=' + encodeURIComponent(ntWaText()), '_blank', 'noopener'); };
+  A.ntCopyText = function () { var t = ntWaText(); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('הנוסח הועתק'); }).catch(function () { window.prompt('העתיקו את הנוסח:', t); }); };
+  function ntDraftNote() {
+    var d = null; try { d = JSON.parse(localStorage.getItem(ntDraftKey())); } catch (e) { /* ignore */ }
+    return d && d.body ? '<div class="note">יש ' + (ntRem() ? 'תזכורת' : 'מודעה') + ' שלא נשמרה: <b>' + esc(d.name || ntPlain(d.body.title) || 'בלי שם') + '</b> <button class="btn small" type="button" data-a="ntDraft">להמשיך</button> <button class="btn small" type="button" data-a="ntDrop">לזרוק</button></div>' : '';
+  }
+  function ntList(rows, title, none) {
+    return rows.length ? '<div class="card table-wrap lst"><table><thead><tr><th>' + title + '</th><th>עודכנה</th><th></th></tr></thead><tbody>' + rows.map(function (n) {
+      return '<tr><td><b>' + esc(n.name) + '</b></td><td class="small" data-s="' + n.updatedAt + '">' + esc(n.updatedAtText) + '</td><td><div class="row"><button class="btn small" type="button" data-a="ntOpen" data-id="' + n.id + '">פתיחה</button>' +
+        '<button class="btn small" type="button" data-a="ntCopy" data-id="' + n.id + '">שכפול</button><button class="btn small" type="button" data-a="ntDel" data-id="' + n.id + '">מחיקה</button></div></td></tr>';
+    }).join('') + '</tbody></table></div>' : '<div class="card muted">' + none + '</div>';
+  }
   ADMIN.notices = function () {
-    return call('admin.notices.list').then(function (rows) {
-      S.ctx.notices = rows;
-      var d = null; try { d = JSON.parse(localStorage.getItem('notice-draft')); } catch (e) { /* ignore */ }
-      return (d && d.body ? '<div class="note">יש מודעה שלא נשמרה: <b>' + esc(d.name || ntPlain(d.body.title) || 'בלי שם') + '</b> <button class="btn small" type="button" data-a="ntDraft">להמשיך</button> <button class="btn small" type="button" data-a="ntDrop">לזרוק</button></div>' : '') +
-        '<div class="card"><h2>מודעה חדשה</h2><p class="small muted">בוחרים נוסח, משנים את הפרטים ומורידים.</p><div class="row">' +
-        NT_TPL.map(function (t) { return '<button class="btn" type="button" data-a="ntNew" data-k="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div></div>' +
-        (rows.length ? '<div class="card table-wrap lst"><table><thead><tr><th>מודעה</th><th>עודכנה</th><th></th></tr></thead><tbody>' + rows.map(function (n) {
-          return '<tr><td><b>' + esc(n.name) + '</b></td><td class="small" data-s="' + n.updatedAt + '">' + esc(n.updatedAtText) + '</td><td><div class="row"><button class="btn small" type="button" data-a="ntOpen" data-id="' + n.id + '">פתיחה</button>' +
-            '<button class="btn small" type="button" data-a="ntCopy" data-id="' + n.id + '">שכפול</button><button class="btn small" type="button" data-a="ntDel" data-id="' + n.id + '">מחיקה</button></div></td></tr>';
-        }).join('') + '</tbody></table></div>' : '<div class="card muted">עוד אין מודעות שמורות.</div>');
+    return call('admin.notices.list').then(function (all) {
+      var rows = S.ctx.notices = all.filter(function (n) { return n.kind !== 'REMIND'; });
+      return ntDraftNote() + '<div class="card"><h2>מודעה חדשה</h2><p class="small muted">בוחרים נוסח, משנים את הפרטים ומורידים.</p><div class="row">' +
+        NT_TPL.map(function (t) { return '<button class="btn" type="button" data-a="ntNew" data-k="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div></div>' + ntList(rows, 'מודעה', 'עוד אין מודעות שמורות.');
     });
   };
   function ntFind(el) { return S.ctx.notices.filter(function (n) { return n.id === el.getAttribute('data-id'); })[0]; }
   A.ntOpen = function (el) { ntEditor(ntFind(el)); };
   A.ntCopy = function (el) { var n = ntFind(el); ntEditor({ name: n.name + ' – עותק', body: n.body }); };
-  A.ntDraft = function () { var d = JSON.parse(localStorage.getItem('notice-draft')); ntEditor(d); S.ctx.ntDirty = true; };
-  A.ntDrop = function () { ntDropDraft(); go('admin', { tab: 'notices' }); };
+  A.ntDraft = function () { var d = JSON.parse(localStorage.getItem(ntDraftKey())); ntEditor(d); S.ctx.ntDirty = true; };
+  A.ntDrop = function () { ntDropDraft(); ntTab(); };
   A.ntNew = function (el) {
     var t = NT_TPL.filter(function (x) { return x[0] === el.getAttribute('data-k'); })[0], b = Object.assign({ date: '', sign: '' }, t[2]);
     b.text = b.text.replace('{אתר}', function () { return '**אתר: **{@' + ntSite() + '|**מכירת עופות**}'; });
@@ -2785,13 +2854,13 @@
     return busy(el, ntPrices()).then(function (p) { b.text = b.text.replace('{מחירים}', function () { return p; }); ntEditor({ name: '', body: b }); }).catch(function () {});
   };
   A.ntBack = function () {
-    if (!S.ctx.ntDirty) return go('admin', { tab: 'notices' });
+    if (!S.ctx.ntDirty) return ntTab();
     openModal('<h2>המודעה לא נשמרה</h2><p>לשמור לפני שחוזרים לרשימה?</p><div class="row"><button class="btn primary" type="button" id="nt-y">שמירה וחזרה</button><button class="btn" type="button" id="nt-n">חזרה בלי לשמור</button></div>');
-    $('nt-y').onclick = function () { A.ntSave(this).then(function () { closeModal(); go('admin', { tab: 'notices' }); }).catch(function () {}); };
-    $('nt-n').onclick = function () { closeModal(); ntDropDraft(); go('admin', { tab: 'notices' }); };
+    $('nt-y').onclick = function () { A.ntSave(this).then(function () { closeModal(); ntTab(); }).catch(function () {}); };
+    $('nt-n').onclick = function () { closeModal(); ntDropDraft(); ntTab(); };
   };
   A.ntSave = function (el) {
-    var p = busy(el, call('admin.notices.save', { id: S.ctx.ntId, name: $('nt-name').value, body: ntRead() })).then(function (n) {
+    var p = busy(el, call('admin.notices.save', { id: S.ctx.ntId, kind: ntRem() ? 'REMIND' : '', name: $('nt-name').value, body: ntRead() })).then(function (n) {
       S.ctx.ntId = n.id; S.ctx.ntDirty = false; ntDropDraft();
       if ($('nt-name')) $('nt-name').value = n.name;
       toast('המודעה נשמרה');
@@ -2803,7 +2872,7 @@
     var n = ntFind(el);
     openModal('<h2>מחיקת מודעה</h2><p>למחוק את «' + esc(n.name) + '»? אי אפשר לשחזר.</p><div class="row"><button class="btn danger" type="button" id="nt-y">מחיקה</button><button class="btn" type="button" id="nt-n">ביטול</button></div>');
     $('nt-n').onclick = closeModal;
-    $('nt-y').onclick = function () { busy(this, call('admin.notices.remove', { id: n.id })).then(function () { closeModal(); toast('המודעה נמחקה'); go('admin', { tab: 'notices' }); }).catch(function () {}); };
+    $('nt-y').onclick = function () { busy(this, call('admin.notices.remove', { id: n.id })).then(function () { closeModal(); toast('המודעה נמחקה'); ntTab(); }).catch(function () {}); };
   };
   /** מצייר את העמודים שבתצוגה לתמונות JPEG באיכות הדפסה. */
   function ntJpgs() {
@@ -2916,8 +2985,8 @@
       saleTabs(S.ctx.tab) + '<div id="sale-body"' + (S.params.focus ? ' class="m-tall"' : '') + '></div>';
     setMain(html);
     mMark();
-    // הגעה מהסרגל התחתון: ישר לרשימה, מתחת לסיכומים
-    if (S.params.focus && !S.ctx.focused && window.innerWidth <= 700) { S.ctx.focused = 1; lqFit(); document.querySelector('.gtabs').scrollIntoView(); }
+    // הגעה מאריח, מקיצור או מהסרגל התחתון: ישר לרשימה. בלי זה רואים שוב את אותם אריחים, ונראה שהלחיצה לא עשתה דבר
+    if (S.params.focus && !S.ctx.focused) { S.ctx.focused = 1; lqFit(); document.querySelector('.gtabs').scrollIntoView(); }
     bindTodo();
     SALE_TAB[S.ctx.tab]();
   }
@@ -2938,7 +3007,7 @@
       '<span class="muted small">' + (next.length ? 'עכשיו: ' + esc(next[0].title) + (next.length > 1 ? ' ועוד ' + (next.length - 1) : '') : 'אין כרגע מה לעשות') + '</span>' +
       '<span class="todo-n">' + done + ' / ' + list.length + '</span></summary><em class="pbar"><i style="width:' + Math.round(done * 100 / list.length) + '%"></i></em><ol>' +
       list.map(function (t) {
-        var p = t.tab ? { saleId: id, tab: t.tab } : null; if (p && t.filter) p.filter = t.filter;
+        var p = t.tab ? { saleId: id, tab: t.tab, focus: 1 } : null; if (p && t.filter) p.filter = t.filter;
         var btn = dash ? '' : t.op && t.state === 'open' ? '<button type="button" class="btn small" data-a="saleAction" data-op="' + t.op + '">סימון</button>'
           : t.manual && t.state !== 'wait' && (t.state !== 'done' || t.marked) ? '<button type="button" class="todo-m" data-a="todoMark" data-k="' + t.key + '" data-on="' + (t.state === 'done' ? '' : '1') + '">' + (t.state === 'done' ? 'ביטול הסימון' : 'כבר נעשה') + '</button>' : '';
         return '<li class="' + t.state + '"><span class="ck" aria-hidden="true"></span><div>' +
@@ -2960,7 +3029,7 @@
   A.todoMark = function (el) {
     busy(el, call('admin.sales.todoMark', { saleId: S.ctx.v.sale.id, key: el.getAttribute('data-k'), done: !!el.getAttribute('data-on') })).then(putTodo);
   };
-  A.showMissing = function () { S.ctx.tab = 'orders'; S.ctx.orderFilter = 'MISSING_WEIGHTS'; renderAdminSale(); };
+  A.showMissing = function () { S.ctx.tab = 'orders'; S.ctx.orderFilter = 'MISSING_WEIGHTS'; S.params.focus = 1; S.ctx.focused = 0; renderAdminSale(); };
   var SALE_ACTION_TEXT = {
     publish: ['פרסום', 'המכירה תיפתח ללקוחות במועד הפתיחה שנקבע.'],
     openNow: ['פתיחה מיידית', 'המכירה תיפתח ללקוחות עכשיו.'],
@@ -4216,7 +4285,7 @@
   A.openMail = function (el) {
     var saleId = S.ctx.v.sale.id, cur = S.ctx.v.openMail, seq = 0, pics = [], saved = true, notices = [];
     busy(el, call('admin.notices.list')).then(function (rows) {
-      notices = rows; NT.fontOk = ntHasFont();
+      notices = rows = rows.filter(function (n) { return n.kind !== 'REMIND'; }); NT.fontOk = ntHasFont();
       var had = cur && rows.filter(function (n) { return n.id === cur.noticeId; })[0], stale = had && had.updatedAt !== cur.noticeAt;
       openModal('<h2>מייל הפתיחה</h2><p class="small muted">נשלח לכל הלקוחות ברגע שהמכירה נפתחת.</p><label for="om-n">המודעה שבתוך המייל</label><select id="om-n"><option value="">בלי מודעה</option>' +
         rows.map(function (n) { return '<option value="' + n.id + '"' + (had === n ? ' selected' : '') + '>' + esc(n.name) + '</option>'; }).join('') + '</select>' +
@@ -4346,11 +4415,12 @@
     ] }, function (d) { d.saleId = v.sale.id; d.id = s.id; return call('admin.sales.saveStation', d).then(afterSaleSave); });
   };
   SALE_TAB.orders = function () {
+    // הסינון נקרא מיד: המסך מצויר פעמיים (מהזיכרון ואז מהשרת), והתשובה הראשונה לא מוחקת אותו לשנייה
+    var f = S.ctx.orderFilter || ''; S.ctx.orderFilter = '';
     sb('<div class="loading">טוען…</div>');
     call('admin.orders.list', { saleId: S.ctx.v.sale.id }).then(function (list) {
       S.ctx.orders = list;
-      renderOrdersList(S.ctx.orderFilter || '');
-      S.ctx.orderFilter = '';
+      renderOrdersList(f);
     }).catch(fail);
   };
   /** תשלום ומשקלים נספרים רק בהזמנות מאושרות – כמו באריחים שבראש המכירה. */
@@ -4386,6 +4456,9 @@
     sb('<div class="row space"><div class="fchips" role="group" aria-label="סינון הזמנות">' + tabsHtml + '</div>' + (payByLink() && ['OPEN', 'CLOSED'].indexOf(S.ctx.v.sale.status) >= 0 ? '<button class="btn primary" data-a="newOrder">+ הזמנה חדשה ללקוח</button>' : '') + '</div>' +
       (list.length ? '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th data-f="תחנה">תחנה</th><th data-sum="">קרטונים</th><th>משקלים</th><th data-sum="₪">סכום</th><th data-sum="₪">שולם</th><th data-f="תשלום">תשלום</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
         (est ? '<p class="small muted">סכום באפור – לפי המשקל המרבי, עד שהמשקל הסופי ידוע.</p>' : '') : '<div class="card muted">אין הזמנות ברשימה הזו.</div>'));
+    // בטלפון הסינונים בשורה נגללת: מביאים את הנבחר למקום שרואים
+    var box = document.querySelector('.fchips'), on = box && box.querySelector('.on');
+    if (on && box.scrollWidth > box.clientWidth) box.scrollLeft += on.getBoundingClientRect().left - box.getBoundingClientRect().left - (box.clientWidth - on.offsetWidth) / 2;
   }
   /** הזמנה חדשה עבור לקוח רשום – גם כשהמכירה סגורה. טיוטה קיימת של הלקוח נטענת לטופס. */
   A.newOrder = function (el) {
@@ -5195,7 +5268,7 @@
   function renderAdminOrder() {
     var o = S.ctx.o, qty = {};
     (o.confirmedItems || []).forEach(function (i) { qty[i.saleProductId] = i.qty; });
-    var html = '<p class="back"><a href="#" ' + navAttr('adminSale', { saleId: o.saleId, tab: 'orders' }) + '>→ הזמנות המכירה "' + esc(o.sale.name) + '"</a></p>' +
+    var html = '<p class="back"><a href="#" ' + navAttr('adminSale', { saleId: o.saleId, tab: 'orders', focus: 1 }) + '>→ הזמנות המכירה "' + esc(o.sale.name) + '"</a></p>' +
       '<header class="adm-head"><div class="row"><h1>' + esc(o.customer ? o.customer.name : 'הזמנה') + '</h1>' + chip(o.statusLabel, o.status === 'CONFIRMED' ? 'ok' : '') + '</div></header>' +
       '<div class="card">' + facts('<dt>לקוח</dt><dd>' + esc(o.customer.name) + ' · <span class="ltr">' + esc(o.customer.email) + '</span> · <span class="ltr">' + esc(o.customer.phone || '') + '</span></dd>' +
       (o.customer.wifeName || o.customer.phone2 ? '<dt>האישה</dt><dd>' + esc(o.customer.wifeName || '') + (o.customer.phone2 ? ' · <span class="ltr">' + esc(o.customer.phone2) + '</span>' : '') + '</dd>' : '') +

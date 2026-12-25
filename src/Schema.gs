@@ -21,7 +21,7 @@ var SCHEMA = {
   Products: ['id', 'name', 'description', 'category', 'icon', 'cartonTypeId', 'pricePerKg:n', 'active:b', 'sortOrder:n', 'createdAt:n', 'updatedAt:n',
     'soldBy', 'unitPrice:n', 'unitLabel'],
   // distDelayDays/distTime – חלוקה בתחנה מאוחרת מהמועד הכללי (למשל טבריה: יומיים אחרי, 19:00); ריק = המועד הכללי של המכירה
-  Stations: ['id', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape', 'distDelayDays:n', 'distTime', 'minCartons:n', 'minClosedAt:n', 'number'],
+  Stations: ['id', 'name', 'address', 'notes', 'active:b', 'createdAt:n', 'updatedAt:n', 'shape', 'distDelayDays:n', 'distTime', 'minCartons:n', 'minClosedAt:n', 'number', 'city'],
 
   Sales: ['id', 'name', 'status', 'openAt:n', 'closeAt:n', 'distributionAt:n', 'orderFee:n', 'priceVersion:n',
     'closedAt:n', 'closedBy', 'weightsOpenAt:n', 'weightsOpenedAt:n', 'weightsReminderAt:n', 'defaultChargeAt:n',
@@ -73,8 +73,8 @@ var SCHEMA = {
   AuditLog: ['id', 'ts:n', 'actorId', 'actorRole', 'action', 'entity', 'entityId', 'saleId', 'opId', 'details:j'],
   Alerts: ['id', 'ts:n', 'kind', 'message', 'entity', 'entityId', 'saleId', 'details:j', 'acknowledged:b', 'ackBy', 'ackAt:n'],
 
-  // מודעות שהמנהל כותב; body = הטקסט והבחירות (ראו Notices.gs)
-  Notices: ['id', 'name', 'body:j', 'createdAt:n', 'updatedAt:n', 'updatedBy'],
+  // מודעות שהמנהל כותב; body = הטקסט והבחירות (ראו Notices.gs). kind: ריק = «מודעות», REMIND = «תזכורות»
+  Notices: ['id', 'name', 'body:j', 'createdAt:n', 'updatedAt:n', 'updatedBy', 'kind'],
   NoticeImages: ['id', 'saleId', 'data', 'createdAt:n'],   // תמונת המודעה במייל הפתיחה (JPEG, base64) – OpenMail.gs
 
   // סימולטור Cardcom לסביבת פיתוח בלבד (CARDCOM_MODE=mock)

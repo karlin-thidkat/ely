@@ -50,6 +50,25 @@ test('ריקה, ארוכה מדי או לא קיימת – נדחית', () => {
   assert.strictEqual(code('admin.notices.save', { name: 'א', body: { text: 'א'.repeat(12001) } }, admin), 'VALIDATION');
   assert.strictEqual(code('admin.notices.save', { id: 'ntc_none', body }, admin), 'NOT_FOUND');
 });
+test('תזכורת: נשמרת עם הסוג שלה, ועדכון לא משנה אותו', () => {
+  const r = ok('admin.notices.save', { kind: 'REMIND', name: 'העופות הגיעו', body }, admin);
+  assert.strictEqual(r.kind, 'REMIND');
+  assert.strictEqual(ok('admin.notices.save', { id: r.id, name: 'עודכן', body }, admin).kind, 'REMIND');
+  assert.strictEqual(ok('admin.notices.save', { id, kind: 'REMIND', name: 'שם חדש', body }, admin).kind, '', 'מודעה רגילה נשארת בלשונית שלה');
+  ok('admin.notices.remove', { id: r.id }, admin);
+});
+test('עיר לתחנה: שמירה מרוכזת בלי לשנות פרטים אחרים, רק מנהל', () => {
+  const s = ok('admin.catalog.saveStation', { name: 'תחנה', address: 'רחוב 1', city: 'עיר א', minCartons: 5 }, admin);
+  assert.strictEqual(s.city, 'עיר א');
+  assert.ok(['AUTH', 'FORBIDDEN'].includes(code('admin.catalog.saveCities', { cities: { [s.id]: 'עיר ב' } }, cust)));
+  assert.strictEqual(ok('admin.catalog.saveCities', { cities: { [s.id]: ' עיר ב ' } }, admin).updated, 1);
+  assert.strictEqual(ok('admin.catalog.saveCities', { cities: { [s.id]: 'עיר ב' } }, admin).updated, 0);
+  const get = () => ok('admin.catalog', {}, admin).stations.find((x) => x.id === s.id);
+  assert.deepStrictEqual([get().city, get().address, get().minCartons], ['עיר ב', 'רחוב 1', 5]);
+  ok('admin.catalog.saveStation', { id: s.id, name: 'תחנה', address: 'רחוב 1' }, admin);
+  assert.strictEqual(get().city, 'עיר ב', 'מסך ישן בלי שדה עיר לא מוחק אותה');
+  assert.strictEqual(code('admin.catalog.saveCities', { cities: { none: 'א' } }, admin), 'NOT_FOUND');
+});
 test('איפוס נתוני מכירות לא מוחק מודעות', () => {
   g.resetSalesData();
   assert.strictEqual(ok('admin.notices.list', {}, CF ? admin : ok('auth.login', { email: 'admin@example.test', password: 'Demo1234' }).token).length, 1);
