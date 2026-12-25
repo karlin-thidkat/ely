@@ -2483,9 +2483,94 @@
     bx.style.top = NT.top + (ok ? Math.min(90, Math.max(0, Math.round(free / 4))) : 0) + 'px';
     return ok ? s : 0;
   }
-  function ntHasFont() {
+  function ntHasFont(name) {
     var g = document.createElement('canvas').getContext('2d'), w = function (f) { g.font = '60px ' + f; return g.measureText('השחיטה המיוחדת אבגד 123').width; };
-    return ['monospace', 'serif', 'sans-serif'].some(function (f) { return Math.abs(w('"' + NT.font + '",' + f) - w(f)) > 0.5; });
+    return ['monospace', 'serif', 'sans-serif'].some(function (f) { return Math.abs(w('"' + (name || NT.font) + '",' + f) - w(f)) > 0.5; });
+  }
+  // ---- גופן שהמנהל טוען מקובץ (בעיקר בטלפון, ששם אי אפשר להתקין גופן שהאתר יזהה).
+  // הקובץ נשמר רק בדפדפן של המכשיר (IndexedDB). הוא לא נשלח לשרת, כי הגופן מסחרי.
+  NT.faces = {};   // { 400: {name, face, css}, 700: … }
+  function ntFontDb(mode, fn) {
+    return new Promise(function (ok, no) {
+      var q = indexedDB.open('ely-font', 1);
+      q.onupgradeneeded = function () { q.result.createObjectStore('f'); };
+      q.onerror = function () { no(q.error); };
+      q.onsuccess = function () {
+        var db = q.result, t = db.transaction('f', mode), r = fn(t.objectStore('f'));
+        t.oncomplete = function () { db.close(); ok(r && r.result); };
+        t.onerror = t.onabort = function () { db.close(); no(t.error); };
+      };
+    });
+  }
+  function ntFace(w, rec) {
+    var face = new FontFace(NT.font, rec.buf, { weight: String(w) });
+    return face.load().then(function () {
+      return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = no; r.readAsDataURL(new Blob([rec.buf], { type: 'font/ttf' })); });
+    }).then(function (url) {
+      if (NT.faces[w]) document.fonts.delete(NT.faces[w].face);
+      document.fonts.add(face);
+      NT.faces[w] = { name: rec.name, face: face, css: '@font-face{font-family:"' + NT.font + '";font-weight:' + w + ';src:url(' + url + ')}' };
+    });
+  }
+  /** טוען את מה ששמור במכשיר, פעם אחת. לא נכשל: בלי גופן שמור ממשיכים כרגיל. */
+  function ntFontLoad() {
+    if (!NT.fontP) NT.fontP = Promise.all([400, 700].map(function (w) {
+      return ntFontDb('readonly', function (s) { return s.get(w); }).then(function (rec) { return rec && ntFace(w, rec); }).catch(function () {});
+    }));
+    return NT.fontP;
+  }
+  /** בודק את הקובץ ומחזיר את המשקל: 400 רגיל, 700 מודגש. */
+  function ntFontCheck(buf) {
+    var v = new DataView(buf), sig = buf.byteLength > 12 ? v.getUint32(0) : 0, w = 400;
+    if (sig !== 0x00010000 && sig !== 0x4F54544F && sig !== 0x74727565) return Promise.reject(new Error('זה לא קובץ גופן. צריך קובץ שמסתיים ב-ttf או otf.'));
+    for (var i = 0, n = v.getUint16(4); i < n && 28 + i * 16 <= buf.byteLength; i++) if (v.getUint32(12 + i * 16) === 0x4F532F32) { var at = v.getUint32(20 + i * 16); if (at + 6 <= buf.byteLength) w = v.getUint16(at + 4) >= 600 ? 700 : 400; }
+    var t = new FontFace('nt-check', buf);
+    return t.load().catch(function () { throw new Error('הקובץ פגום או לא נתמך.'); }).then(function () {
+      document.fonts.add(t); var ok = ntHasFont('nt-check'); document.fonts.delete(t);
+      if (!ok) throw new Error('אין בגופן הזה אותיות בעברית.');
+      return w;
+    });
+  }
+  function ntFontRow() {
+    var l = NT.faces, any = l[400] || l[700];
+    if (!any && ntHasFont()) return '';
+    return '<div class="note">' + (!any ? 'גופן המודעות לא נמצא במכשיר הזה, ולכן המודעות יוצאות בגופן אחר.' : l[400] && l[700] ? 'גופן המודעות טעון במכשיר הזה.' : 'גופן המודעות טעון חלקית: חסר הקובץ ' + (l[400] ? 'המודגש' : 'הרגיל') + '.') +
+      ' <button class="btn small" type="button" data-a="ntFont">' + (any ? 'גופן…' : 'טעינת גופן…') + '</button></div>';
+  }
+  A.ntFont = function () {
+    var draw = function (msg) {
+      var st = function (w, t) { var f = NT.faces[w]; return '<p><b>' + t + ':</b> ' + (f ? chip('נטען', 'ok') + ' <span class="small ltr">' + esc(f.name) + '</span>' : chip('עוד לא נטען', 'warn')) + '</p>'; };
+      openModal('<h2>גופן המודעות</h2><p class="small">בוחרים את שני קובצי הגופן, רגיל ומודגש. אפשר לבחור אותם אחד אחרי השני, והאתר מזהה לבד איזה הוא איזה.</p>' + st(400, 'רגיל') + st(700, 'מודגש') +
+        (msg ? '<div class="note bad">' + esc(msg) + '</div>' : '') + '<label for="nf-f">קובץ הגופן (ttf או otf)</label><input type="file" id="nf-f" multiple>' +
+        '<p class="small muted">הקבצים נשמרים רק במכשיר הזה ולא נשלחים לאתר. אם מוחקים את נתוני הדפדפן או האפליקציה, בוחרים אותם שוב.</p>' +
+        '<div class="row"><button class="btn primary" type="button" id="nf-x">סיום</button>' + (NT.faces[400] || NT.faces[700] ? '<button class="btn" type="button" id="nf-d">הסרת הגופן מהמכשיר</button>' : '') + '</div>');
+      $('nf-x').onclick = closeModal;
+      $('nf-f').onchange = function () {
+        var files = Array.prototype.slice.call(this.files), err = ''; this.disabled = true;
+        files.reduce(function (p, f) {
+          return p.then(function () { if (f.size > 5e6) throw new Error('הקובץ גדול מדי.'); return f.arrayBuffer(); }).then(function (buf) {
+            return ntFontCheck(buf).then(function (w) {
+              var rec = { name: f.name, buf: buf };
+              return ntFontDb('readwrite', function (s) { s.put(rec, w); }).catch(function () { throw new Error('אי אפשר לשמור קבצים במכשיר הזה.'); }).then(function () { return ntFace(w, rec); });
+            });
+          }).catch(function (e) { err = f.name + ': ' + e.message; });
+        }, Promise.resolve()).then(function () {
+          if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+          ntFontDone(); draw(err);
+        });
+      };
+      if ($('nf-d')) $('nf-d').onclick = function () {
+        ntFontDb('readwrite', function (s) { s.clear(); }).then(function () {
+          Object.keys(NT.faces).forEach(function (w) { document.fonts.delete(NT.faces[w].face); }); NT.faces = {}; ntFontDone(); draw();
+        }).catch(function () { toast('הגופן לא הוסר. נסו שוב.', true); });
+      };
+    };
+    ntFontLoad().then(function () { draw(); });
+  };
+  function ntFontDone() {
+    NT.fontOk = ntHasFont();
+    if ($('nt-pages')) ntDraw();
+    if ($('nt-font')) $('nt-font').innerHTML = ntFontRow();
   }
   function ntRead() {
     return { date: $('nt-date').value.trim(), title: ntGet('nt-title').trim(), text: ntGet('nt-text'), sign: ntGet('nt-sign'), bh: $('nt-bh').checked, shabbat: $('nt-sh').checked, size: ntPt($('nt-size').value), align: 'center' };
@@ -2502,7 +2587,7 @@
     if (bad.length) msg.push('<div class="note bad">הטקסט לא נכנס בעמוד ' + bad.join(', ') + '. אפשר לקצר, או ללחוץ «דף חדש» במקום שבו רוצים להמשיך לעמוד הבא.</div>');
     if (!bad.length && real < b.size) msg.push('<div class="note">בחרתם גודל ' + b.size + ', אבל כדי שהכול ייכנס בעמוד האות הוקטנה ל-' + real + '. להגדלה אפשר לקצר את הטקסט או להוסיף «דף חדש».</div>');
     if (holes.length) msg.push('<div class="note">נשארו מקומות למילוי: ' + esc(holes.filter(function (x, i) { return holes.indexOf(x) === i; }).join(' ')) + '</div>');
-    if (!NT.fontOk) msg.push('<div class="note">הגופן «' + NT.font + '» לא מותקן במכשיר הזה, ולכן המודעה מוצגת ותרד בגופן אחר. כדאי להוציא מודעות מהמחשב שבו הגופן מותקן.</div>');
+    if (!NT.fontOk) msg.push('<div class="note">הגופן «' + NT.font + '» לא מותקן במכשיר הזה, ולכן המודעה מוצגת ותרד בגופן אחר. <button class="btn small" type="button" data-a="ntFont">טעינת גופן…</button></div>');
     $('nt-msg').innerHTML = msg.join('');
     S.ctx.ntBad = bad.length;
   }
@@ -2538,6 +2623,7 @@
     ed.querySelector('.nt-tb').addEventListener('mousedown', function (e) { e.preventDefault(); }); // הסימון בטקסט נשאר
     ed.addEventListener('focusin', function (e) { if (/^nt-(text|title|sign)$/.test(e.target.id)) NT.last = e.target.id; });
     ntDraw(); ntMarks();
+    ntFontLoad().then(function () { if ($('nt-pages') && !NT.fontOk && ntHasFont()) { NT.fontOk = true; ntDraw(); } });
   }
   window.addEventListener('resize', function () { if ($('nt-pages')) { clearTimeout(ntTimer); ntTimer = setTimeout(ntDraw, 150); } });
   function ntPrices() {
@@ -2779,13 +2865,13 @@
     return '<option value="">' + (NT.city ? 'כל התחנות ב' + esc(NT.city) : 'בחירת תחנה…') + '</option>' + l.map(function (s) { return '<option value="' + s.id + '"' + (s.id === NT.st ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('');
   }
   ADMIN.reminders = function () {
-    return Promise.all([call('admin.catalog'), call('admin.notices.list')]).then(function (r) {
+    return Promise.all([call('admin.catalog'), call('admin.notices.list'), ntFontLoad()]).then(function (r) {
       var st = S.ctx.remSt = r[0].stations.filter(function (s) { return s.active; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'he'); });
       var rows = S.ctx.notices = r[1].filter(function (n) { return n.kind === 'REMIND'; });
       var cities = st.map(function (s) { return s.city || ''; }).filter(function (c, i, l) { return c && l.indexOf(c) === i; }).sort(function (a, b) { return a.localeCompare(b, 'he'); });
       var miss = st.filter(function (s) { return !s.city; }).length;
       if (cities.indexOf(NT.city) < 0) NT.city = '';
-      return ntDraftNote() + '<div class="card"><h2>תזכורת חדשה</h2><div class="grid2"><div><label for="rm-city">עיר</label><select id="rm-city" data-ch="remCity"><option value="">כל הערים</option>' + cities.map(function (c) { return '<option' + (c === NT.city ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
+      return ntDraftNote() + '<div id="nt-font">' + ntFontRow() + '</div><div class="card"><h2>תזכורת חדשה</h2><div class="grid2"><div><label for="rm-city">עיר</label><select id="rm-city" data-ch="remCity"><option value="">כל הערים</option>' + cities.map(function (c) { return '<option' + (c === NT.city ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
         '<div><label for="rm-st">תחנה</label><select id="rm-st" data-ch="remSt">' + remOpts() + '</select></div></div>' +
         (miss ? '<div class="note">' + (miss === st.length ? 'עוד לא נקבעה עיר לתחנות.' : 'ל-' + miss + ' תחנות עוד לא נקבעה עיר.') + ' <button class="btn small" type="button" data-a="remCities">קביעת ערים</button></div>' : '') +
         '<p class="small muted" style="margin-top:14px">הנוסח נפתח מוכן על הבלאנק, ואפשר לשנות בו הכול לפני שמורידים.</p><div class="row"><button class="btn primary" type="button" data-a="remNew" data-k="chicken">העופות הגיעו</button><button class="btn primary" type="button" data-a="remNew" data-k="liver">הכבד הגיע</button><button class="btn" type="button" data-a="remNew" data-k="blank">דף ריק לעדכון</button></div>' +
@@ -2836,9 +2922,9 @@
     }).join('') + '</tbody></table></div>' : '<div class="card muted">' + none + '</div>';
   }
   ADMIN.notices = function () {
-    return call('admin.notices.list').then(function (all) {
-      var rows = S.ctx.notices = all.filter(function (n) { return n.kind !== 'REMIND'; });
-      return ntDraftNote() + '<div class="card"><h2>מודעה חדשה</h2><p class="small muted">בוחרים נוסח, משנים את הפרטים ומורידים.</p><div class="row">' +
+    return Promise.all([call('admin.notices.list'), ntFontLoad()]).then(function (r) {
+      var all = r[0], rows = S.ctx.notices = all.filter(function (n) { return n.kind !== 'REMIND'; });
+      return ntDraftNote() + '<div id="nt-font">' + ntFontRow() + '</div><div class="card"><h2>מודעה חדשה</h2><p class="small muted">בוחרים נוסח, משנים את הפרטים ומורידים.</p><div class="row">' +
         NT_TPL.map(function (t) { return '<button class="btn" type="button" data-a="ntNew" data-k="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div></div>' + ntList(rows, 'מודעה', 'עוד אין מודעות שמורות.');
     });
   };
@@ -2883,7 +2969,7 @@
     if (bad) return Promise.reject(new Error('הטקסט לא נכנס בעמוד. צריך לקצר או להוסיף «דף חדש».'));
     var load = function (src) { return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = function () { no(new Error('לא ניתן להכין את הקובץ. נסו לרענן את הדף.')); }; i.src = src; }); };
     var svgs = Array.prototype.map.call(document.querySelectorAll(box + ' .nt'), function (p) {
-      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="794" height="1123"><foreignObject x="0" y="0" width="794" height="1123"><div xmlns="http://www.w3.org/1999/xhtml"><style>' + NT.css.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</style>' + new XMLSerializer().serializeToString(p) + '</div></foreignObject></svg>');
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="794" height="1123"><foreignObject x="0" y="0" width="794" height="1123"><div xmlns="http://www.w3.org/1999/xhtml"><style>' + [400, 700].map(function (w) { return NT.faces[w] ? NT.faces[w].css : ''; }).join('') + NT.css.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</style>' + new XMLSerializer().serializeToString(p) + '</div></foreignObject></svg>');
     });
     // מקום הקישורים בעמוד (יחסית לגודלו), לאזורים הלחיצים ב-PDF
     var links = Array.prototype.map.call(document.querySelectorAll(box + ' .nt'), function (p) {
@@ -4284,8 +4370,8 @@
   function openMailLabel(m) { return m ? 'מייל הפתיחה · עם מודעה' : 'מייל הפתיחה…'; }
   A.openMail = function (el) {
     var saleId = S.ctx.v.sale.id, cur = S.ctx.v.openMail, seq = 0, pics = [], saved = true, notices = [];
-    busy(el, call('admin.notices.list')).then(function (rows) {
-      notices = rows = rows.filter(function (n) { return n.kind !== 'REMIND'; }); NT.fontOk = ntHasFont();
+    busy(el, Promise.all([call('admin.notices.list'), ntFontLoad()])).then(function (r) {
+      var rows = r[0]; notices = rows = rows.filter(function (n) { return n.kind !== 'REMIND'; }); NT.fontOk = ntHasFont();
       var had = cur && rows.filter(function (n) { return n.id === cur.noticeId; })[0], stale = had && had.updatedAt !== cur.noticeAt;
       openModal('<h2>מייל הפתיחה</h2><p class="small muted">נשלח לכל הלקוחות ברגע שהמכירה נפתחת.</p><label for="om-n">המודעה שבתוך המייל</label><select id="om-n"><option value="">בלי מודעה</option>' +
         rows.map(function (n) { return '<option value="' + n.id + '"' + (had === n ? ' selected' : '') + '>' + esc(n.name) + '</option>'; }).join('') + '</select>' +
