@@ -376,7 +376,8 @@ var Weights = (function () {
    * - פעם אחת ביום לכל הזמנה: מפתח המייל wrem:<הזמנה>:<יום>, כך שלחיצה כפולה לא שולחת פעמיים.
    *   הזמנה שכבר קיבלה היום תזכורת (האוטומטית או ידנית) מוצגת ולא נשלחת שוב.
    */
-  function remindPreview(saleId) {
+  /** orderId – תזכורת להזמנה אחת בלבד (הכפתור ליד השם ברשימת ההזמנות). */
+  function remindPreview(saleId, orderId) {
     var sale = Sales.getOrThrow(Util.str(saleId, 64)), now = Time.now(), day = Time.dayKey(now), deadline = defaultChargeAt(sale);
     var res = { saleId: sale.id, saleName: sale.name, day: day, deadline: deadline, deadlineText: deadline ? Time.fmtLong(deadline) : '', problems: [], orders: [] };
     if (sale.status !== 'WEIGHTS_OPEN') res.problems.push('טבלאות המשקלים של המכירה לא פתוחות');
@@ -388,7 +389,7 @@ var Weights = (function () {
       var k = String(m.dedupeKey || '').split(':');
       if (k[0] === 'wrem' && (k[2] === day || (!k[2] && m.createdAt && Time.dayKey(m.createdAt) === day))) sentToday[k[1]] = true;
     });
-    Db.where('Orders', function (o) { return o.saleId === sale.id && o.status === 'CONFIRMED' && o.weightsStatus === 'OPEN'; }).forEach(function (o) {
+    Db.where('Orders', function (o) { return o.saleId === sale.id && (!orderId || o.id === orderId) && o.status === 'CONFIRMED' && o.weightsStatus === 'OPEN'; }).forEach(function (o) {
       var c = Db.get('Customers', o.customerId), list = cartons(o.id).filter(function (x) { return !x.unit; });
       var row = { orderId: o.id, ref: Payments.orderRef(o), customerName: Auth.orderCustomerName(o), cartons: list.length,
         entered: list.filter(function (x) { return x.weightKg != null; }).length };
@@ -403,7 +404,7 @@ var Weights = (function () {
     return res;
   }
   function remindSend(actor, p) {
-    var res = remindPreview(p.saleId);
+    var one = Util.str(p.orderId, 64), res = remindPreview(p.saleId, one);
     Util.assert(!res.problems.length, 'STATE', res.problems[0]);
     Util.assert(Util.str(p.hash, 64) && p.hash === res.hash, 'STALE', 'רשימת הנמענים השתנתה מאז התצוגה המקדימה. יש להציג אותה מחדש.');
     Util.assert(res.totals.send > 0, 'VALIDATION', 'אין למי לשלוח תזכורת');
@@ -413,7 +414,7 @@ var Weights = (function () {
       var o = Db.get('Orders', r.orderId), c = Db.get('Customers', o.customerId);
       if (Email.enqueue('WEIGHTS_REMINDER', c.email, Templates.weightsReminder(c, sale, res.deadline), { dedupeKey: 'wrem:' + o.id + ':' + res.day })) { queued++; r.state = 'QUEUED'; }
     });
-    Audit.log(actor, 'WEIGHTS_REMINDER_RESENT', 'Sale', sale.id, { queued: queued, sentToday: res.totals.sentToday, noEmail: res.totals.noEmail }, null, sale.id);
+    Audit.log(actor, 'WEIGHTS_REMINDER_RESENT', one ? 'Order' : 'Sale', one || sale.id, { queued: queued, sentToday: res.totals.sentToday, noEmail: res.totals.noEmail }, null, sale.id);
     res.queued = queued;
     return res;
   }

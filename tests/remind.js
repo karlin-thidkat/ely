@@ -97,6 +97,20 @@ test('send needs the preview code; queues one reminder per order and logs it', (
   assert.ok(rows('AuditLog').some((a) => a.action === 'WEIGHTS_REMINDER_RESENT' && a.details.queued === 3));
 });
 
+test('one order from the list: only that customer gets the mail, once a day', () => {
+  setNow(at(2026, 12, 10, 9, 0));
+  const one = (orderId) => ok('admin.weights.remindPreview', { saleId, orderId }, admin);
+  assert.deepStrictEqual(one(ord.done.id).orders, [], 'weights already approved');
+  assert.strictEqual(one(ord.part.id).totals.sentToday, 1);
+  g.Db.removeWhere('EmailQueue', (m) => m.type === 'WEIGHTS_REMINDER' && m.to === 'part@example.test');
+  const r = one(ord.part.id);
+  assert.deepStrictEqual(r.orders.map((o) => o.orderId), [ord.part.id]);
+  assert.strictEqual(ok('admin.weights.remindSend', { saleId, orderId: ord.part.id, hash: r.hash }, admin).queued, 1);
+  assert.strictEqual(reminders().filter((m) => m.to === 'part@example.test').length, 1);
+  assert.strictEqual(reminders().length, 3, 'nobody else got another mail');
+  fails('admin.weights.remindSend', { saleId, orderId: ord.part.id, hash: one(ord.part.id).hash }, admin, 'VALIDATION');
+});
+
 test('a second click the same day sends nothing again', () => {
   const old = preview();
   assert.deepStrictEqual(old.totals, { send: 0, sentToday: 3, noEmail: 1 });

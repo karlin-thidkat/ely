@@ -4441,7 +4441,7 @@
       var n = count(f[0]);
       return n || !f[0] || f[0] === filter ? '<button type="button" class="' + (f[0] === filter ? 'on' : '') + '" data-a="orderFilter" data-f="' + f[0] + '" aria-pressed="' + (f[0] === filter) + '">' + f[1] + ' <b>' + n + '</b></button>' : '';
     }).join('');
-    var est = false;
+    var est = false, anyRem = list.some(function (o) { return remindKinds(o).length; });
     var body = list.map(function (o) {
       var amount = o.finalAmount != null ? o.finalAmount : (payByLink() ? o.maxTotal : o.holdTotal), isEst = o.finalAmount == null && amount > 0;
       if (isEst) est = true;
@@ -4451,15 +4451,48 @@
         '<td class="small">' + (o.disputes ? chip('הלקוח דיווח: לא תואם', 'bad') + ' ' : '') + (o.missingWeights ? chip('חסר ל-' + o.missingWeights + ' קרטונים', 'bad') : esc(o.weightsStatusLabel)) + '</td>' +
         '<td' + (isEst ? ' class="est" title="לפי המשקל המרבי"' : '') + ' data-s="' + (amount || 0) + '">' + (amount || o.finalAmount != null ? money(amount) : '—') + '</td>' +
         '<td data-s="' + (o.chargedAmount || 0) + '">' + (o.chargedAmount ? money(o.chargedAmount) : '—') + '</td>' +
-        '<td>' + (o.paymentStatus ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</td></tr>';
+        '<td>' + (o.paymentStatus ? chip(o.paymentStatusLabel, payChipCls(o.paymentStatus)) : '') + '</td>' + (anyRem ? '<td>' + (remindKinds(o).length ? '<button class="btn small" type="button" data-a="orderRemind" data-id="' + o.id + '">תזכורת…</button>' : '') + '</td>' : '') + '</tr>';
     }).join('');
     sb('<div class="row space"><div class="fchips" role="group" aria-label="סינון הזמנות">' + tabsHtml + '</div>' + (payByLink() && ['OPEN', 'CLOSED'].indexOf(S.ctx.v.sale.status) >= 0 ? '<button class="btn primary" data-a="newOrder">+ הזמנה חדשה ללקוח</button>' : '') + '</div>' +
-      (list.length ? '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th data-f="תחנה">תחנה</th><th data-sum="">קרטונים</th><th>משקלים</th><th data-sum="₪">סכום</th><th data-sum="₪">שולם</th><th data-f="תשלום">תשלום</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
+      (list.length ? '<div class="card table-wrap lst"><table><thead><tr><th>לקוח</th><th>טלפון</th><th data-f="תחנה">תחנה</th><th data-sum="">קרטונים</th><th>משקלים</th><th data-sum="₪">סכום</th><th data-sum="₪">שולם</th><th data-f="תשלום">תשלום</th>' + (anyRem ? '<th></th>' : '') + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
         (est ? '<p class="small muted">סכום באפור – לפי המשקל המרבי, עד שהמשקל הסופי ידוע.</p>' : '') : '<div class="card muted">אין הזמנות ברשימה הזו.</div>'));
     // בטלפון הסינונים בשורה נגללת: מביאים את הנבחר למקום שרואים
     var box = document.querySelector('.fchips'), on = box && box.querySelector('.on');
     if (on && box.scrollWidth > box.clientWidth) box.scrollLeft += on.getBoundingClientRect().left - box.getBoundingClientRect().left - (box.clientWidth - on.offsetWidth) / 2;
   }
+  /** על מה אפשר להזכיר ללקוח: W – לאשר משקלים, P – לשלם. בבדיקת תשלום מראש אין תזכורת: אולי כבר שולם. */
+  function remindKinds(o) {
+    if (o.status !== 'CONFIRMED') return [];
+    return (S.ctx.v.sale.status === 'WEIGHTS_OPEN' && o.weightsStatus === 'OPEN' ? ['W'] : []).concat(payByLink() && (o.paymentStatus === 'AWAITING_PAYMENT' || o.paymentStatus === 'CARD_DECLINED') ? ['P'] : []);
+  }
+  /** תזכורת ללקוח אחד, ישר מהרשימה: מייל (פעם ביום) או וואטסאפ. */
+  A.orderRemind = function (el) {
+    var id = el.getAttribute('data-id'), o = S.ctx.orders.filter(function (x) { return x.id === id; })[0], saleId = S.ctx.v.sale.id, saleName = S.ctx.v.sale.name, kinds = remindKinds(o), hasW = kinds.indexOf('W') >= 0, hasP = kinds.indexOf('P') >= 0;
+    busy(el, Promise.all([hasW ? call('admin.weights.remindPreview', { saleId: saleId, orderId: id }) : null, hasP ? call('admin.debts.list') : null])).then(function (r) {
+      var w = r[0], d = r[1], row = d && d.rows.filter(function (x) { return x.orderId === id; })[0], wr = w && w.orders[0];
+      var today = row && d.rows.some(function (x) { return x.customerId === row.customerId && x.remindedAt && new Date(x.remindedAt).toDateString() === new Date().toDateString(); });
+      var block = function (k, title, text, bad, wa) {
+        return '<div class="card" style="margin-top:12px"><b>' + title + '</b><p class="small" style="margin:6px 0 10px">' + text + '</p>' + (bad ? '<p class="small"><b>' + esc(bad) + '</b></p>' : '') +
+          '<div class="row">' + (bad ? '' : '<button class="btn primary" type="button" data-k="' + k + '">שליחת מייל</button>') + (waPhone(o.customerPhone) ? waBtn(o.customerPhone, wa, 'וואטסאפ', 'btn') : '') + '</div></div>';
+      };
+      var html = '';
+      if (hasW) html += !wr ? '<div class="note">המשקלים כבר אושרו בינתיים.</div>' : block('W', 'לאשר את המשקלים', 'הוזנו ' + wr.entered + ' מתוך ' + wr.cartons + ' קרטונים, והלקוח עוד לא אישר.' + (w.deadlineText ? ' הנעילה האוטומטית: ' + esc(w.deadlineText) + '.' : ''),
+        w.problems[0] || (wr.state === 'NO_EMAIL' ? 'ללקוח אין כתובת מייל.' : wr.state === 'SENT_TODAY' ? 'כבר נשלחה לו היום תזכורת במייל.' : ''),
+        'שלום ' + o.customerName + ',\nנשאר לאשר את המשקלים בהזמנה שלך במכירה «' + saleName + '»' + (w.deadlineText ? ', עד ' + w.deadlineText : '') + '.\nאפשר להיכנס כאן:\n' + location.origin + '/?page=weights&order=' + id);
+      if (hasP) html += !row ? '<div class="note">אין עכשיו יתרה לתשלום.</div>' : block('P', 'לשלם ' + money(row.due), lastImportHtml(d), !row.email ? 'ללקוח אין כתובת מייל.' : today ? 'כבר נשלחה לו היום תזכורת במייל.' : '', payWaText(row.customerName, row.due, row.orderRef, row.saleName, row.payUrl));
+      openModal('<h2>תזכורת ל' + esc(o.customerName) + '</h2>' + html + '<div class="row" style="margin-top:14px"><button class="btn" type="button" id="or-x">סגירה</button></div>');
+      $('or-x').onclick = closeModal;
+      Array.prototype.forEach.call($('modal-box').querySelectorAll('[data-k]'), function (b) {
+        b.onclick = function () {
+          var W = b.getAttribute('data-k') === 'W';
+          busy(b, W ? call('admin.weights.remindSend', { saleId: saleId, orderId: id, hash: w.hash }) : call('admin.debts.remind', { orderIds: [id] })).then(function (x) {
+            if (!(W ? x.queued : x.emails)) return toast(((x.skipped || [])[0] || {}).reason || 'המייל לא נשלח', true);
+            b.outerHTML = '<span>' + chip('המייל נכנס לתור השליחה', 'ok') + '</span>'; toast('התזכורת תישלח בדקות הקרובות');
+          }).catch(function () {});
+        };
+      });
+    }).catch(function () {});
+  };
   /** הזמנה חדשה עבור לקוח רשום – גם כשהמכירה סגורה. טיוטה קיימת של הלקוח נטענת לטופס. */
   A.newOrder = function (el) {
     var v = S.ctx.v, orders = {};

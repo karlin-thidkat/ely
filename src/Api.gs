@@ -137,7 +137,7 @@ var Api = (function () {
   route('admin.weights.save', 'admin', true, function (ctx, p) { return Weights.adminSave(ctx.actor, p); });
   route('admin.weights.fix', 'admin', true, function (ctx, p) { return Weights.adminFix(ctx.actor, p); });
   route('admin.weights.report', 'admin', false, function (ctx, p) { return Weights.adminReport(p.saleId); });
-  route('admin.weights.remindPreview', 'admin', false, function (ctx, p) { return Weights.remindPreview(p.saleId); });
+  route('admin.weights.remindPreview', 'admin', false, function (ctx, p) { return Weights.remindPreview(p.saleId, Util.str(p.orderId, 64)); });
   route('admin.weights.remindSend', 'admin', true, function (ctx, p) { return Weights.remindSend(ctx.actor, p); });
   route('admin.weightSheet.list', 'admin', false, function (ctx, p) { return WeightSheet.list(p.saleId); });
   route('admin.weightSheet.match', 'admin', false, function (ctx, p) { return WeightSheet.match(p); });
