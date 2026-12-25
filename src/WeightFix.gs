@@ -148,7 +148,7 @@ var WeightFix = (function () {
       }
       o = Db.get('Orders', o.id);
       var deadline = r.locked ? res.deadline : Weights.defaultChargeAt(sale);
-      var url = o.paymentStatus === 'AWAITING_PAYMENT' ? Payments.payUrl(o) : '';
+      var url = o.paymentStatus === 'AWAITING_PAYMENT' ? Payments.liveUrl(o) : '';
       Notify.weightFix(o, sale, r.cartons, deadline, url, res.hash);
       Audit.log(actor, 'WEIGHT_FIX_ORDER', 'Order', o.id, {
         saleId: sale.id, locked: r.locked, cartons: r.cartons.map(function (c) { return { productName: c.productName, seq: c.seq, fromKg: c.oldKg, toKg: c.newKg }; }),

@@ -112,6 +112,19 @@ test('paid: the link says there is nothing left to pay', () => {
   assert.strictEqual(p.state, 'NONE'); assert.strictEqual(p.payUrl, ''); assert.strictEqual(order('a').paymentStatus, 'CHARGED');
 });
 
+test('the order-confirmation mail: after a payment was recorded its button no longer leads to a second payment', () => {
+  const l = linkOf(lastMail('ORDER_CONFIRMED', 'paid').html);
+  assert.strictEqual(l.orderId, ord.paid.id);
+  const p = ok('pay.page', l);
+  assert.strictEqual(p.state, 'NONE'); assert.strictEqual(p.payUrl, '');
+  assert.strictEqual(ok('pay.page', linkOf(lastMail('ORDER_CONFIRMED', 'b').html)).state, 'PAY', 'an unpaid order can still be paid');
+});
+
+test('no mail links straight to Nedarim', () => {
+  const direct = rows('EmailQueue').filter((r) => /nedar\.im|AmountLock=/.test(r.html)).map((r) => r.type);
+  assert.deepStrictEqual(direct, []);
+});
+
 test('an order that was paid in advance is not affected', () => {
   adminSave('paid', cartons('paid').map((c) => ({ cartonId: c.id, weightKg: 9 })));
   const o = saleOrder('paid');

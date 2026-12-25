@@ -108,7 +108,7 @@ test('after weights are confirmed: awaiting payment, pay link with locked amount
   assert.ok(!rows('Payments').some((p) => p.orderId === o1), 'nothing is charged automatically');
   const m = queued('PAYMENT_REQUEST', 'c1@example.test');
   assert.strictEqual(m.length, 1);
-  assert.ok(m[0].html.indexOf('AmountLock=1') >= 0, 'email has the payment button');
+  assert.ok(m[0].html.includes('page=pay') && !m[0].html.includes('AmountLock=1'), 'email has the payment button');
   g.Util.withLock(() => g.Payments.chargeFinal(o1, g.Actor.system));
   tick();
   assert.strictEqual(queued('PAYMENT_REQUEST', 'c1@example.test').length, 1, 'idempotent – no second email');
@@ -123,7 +123,7 @@ test('installments: customer can split up to the setting (default 3), locked per
   assert.strictEqual(params(l[1].url).PaymentLock, '1');
   assert.strictEqual(params(l[1].url).Amount, params(url).Amount, 'the total is unchanged');
   assert.deepStrictEqual(J(g.Payments.installmentLinks(url.replace(/Amount=[0-9.]+/, 'Amount=25'))).map((x) => x.n), [2]);
-  assert.ok(/Payment=3(&amp;|&)PaymentLock=1/.test(queued('PAYMENT_REQUEST', 'c1@example.test')[0].html), 'email offers 3 payments');
+  assert.ok(/עד 3 תשלומים/.test(queued('PAYMENT_REQUEST', 'c1@example.test')[0].html), 'email offers 3 payments');
   assert.strictEqual(ok('app.boot', {}).maxInstallments, 3);
   fails('admin.settings.save', { settings: { maxInstallments: 0 } }, admin, 'VALIDATION');
   ok('admin.settings.save', { settings: { maxInstallments: 1 } }, admin);

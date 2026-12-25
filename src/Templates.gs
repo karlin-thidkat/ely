@@ -40,12 +40,15 @@ var Templates = (function () {
   function button(href, text) {
     return '<p><a href="' + e(href) + '" style="display:inline-block;background:#b45309;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">' + e(text) + '</a></p>';
   }
-  /** כפתור תשלום בנדרים פלוס, ומתחתיו קישורים לחלוקה לתשלומים (לפי ההגדרה maxInstallments). */
-  function payButton(href, text) {
-    var more = Payments.installmentLinks(href);
-    return button(href, text) + (more.length ? '<p style="font-size:14px;margin:4px 0 12px">אפשר גם לחלק: ' + more.map(function (x) {
-      return '<a href="' + e(x.url) + '">' + x.n + ' תשלומים</a>';
-    }).join(' · ') + '</p>' : '');
+  /**
+   * כפתור תשלום במייל: תמיד לדף התשלום באתר (Payments.liveUrl), ולא ישר לנדרים. קישור ישיר ממשיך לעבוד גם אחרי ששולם,
+   * ומאפשר לשלם פעמיים; הדף באתר מציג את היתרה הנוכחית, או שאין מה לשלם. את מספר התשלומים בוחרים שם.
+   */
+  function payButton(order, text) {
+    var href = order ? Payments.liveUrl(order) : '';
+    if (!href) return '';
+    var more = Payments.installmentLinks(Payments.payUrl(order));
+    return button(href, text) + (more.length ? '<p style="font-size:14px;margin:4px 0 12px">אפשר גם לחלק עד ' + more[more.length - 1].n + ' תשלומים. בוחרים בדף התשלום.</p>' : '');
   }
   function link(page, params) { return Config.appLink(page, params); }
   /** «החלוקה בתחנה X: מועד» – לפי התחנה של ההזמנה. */
@@ -106,7 +109,7 @@ var Templates = (function () {
       '<p style="margin:0 0 6px"><b>יתרות פתוחות נוספות</b></p>' +
       debts.map(function (d) {
         return '<p style="margin:4px 0">' + e(d.saleName || 'מכירה קודמת') + ' (הזמנה ' + e(d.orderRef) + '): <b>' + Util.fmtMoney(d.due) + '</b>' +
-          (d.payUrl ? ' – <a href="' + e(d.payUrl) + '">לתשלום היתרה</a>' : '') + '</p>';
+          (d.payUrl ? ' – <a href="' + e(Payments.liveUrl(Db.get('Orders', d.orderId))) + '">לתשלום היתרה</a>' : '') + '</p>';
       }).join('') +
       (bal < 0 ? '<p style="margin:4px 0">יתרת חוב בחשבון: <b>' + Util.fmtMoney(-bal) + '</b> – תתווסף לתשלום בהזמנה הבאה.</p>' : '') +
       '</div>';
@@ -131,7 +134,7 @@ var Templates = (function () {
       (applied < 0 ? '<br>יתרה לתשלום ממכירה קודמת: <b>+' + Util.fmtMoney(-applied) + '</b>' : '') +
       (due > 0 ? '<br><b>לתשלום עכשיו: ' + Util.fmtMoney(due) + '</b>' : '<br><b>לא נדרש תשלום נוסף.</b>') + '</p>' +
       (due > 0 && Unpaid.hasDeadline(order) && Unpaid.isUnpaid(order) ? '<p><b>יש לשלם עד ' + e(Time.fmtLong(Unpaid.deadlineOf(order, Sales.get(order.saleId)))) + '.</b> הזמנה שלא תשולם עד מועד זה תבוטל.</p>' : '') +
-      (due > 0 ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + payButton(Payments.payUrl(order), 'לתשלום מאובטח') : '');
+      (due > 0 ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + payButton(order, 'לתשלום מאובטח') : '');
   }
 
   return {
@@ -237,7 +240,7 @@ var Templates = (function () {
       (debts || []).forEach(function (d) {
         money += box('#fef2f2', '#fca5a5', '<b>יתרה לתשלום מהמכירה "' + e(d.saleName) + '": ' + Util.fmtMoney(d.due) + '</b> (הזמנה ' + e(d.orderRef) + ').<br>' +
           'אפשר לשלם אותה עכשיו בקישור.' + (card ? '' : ' אם לא תשולם – היא תתווסף לתשלום בהזמנה במכירה זו.') +
-          (d.payUrl ? payButton(d.payUrl, 'לתשלום היתרה עכשיו') : ''));
+          (d.payUrl ? payButton(Db.get('Orders', d.orderId), 'לתשלום היתרה עכשיו') : ''));
       });
       return {
         subject: 'המכירה נפתחה – ' + sale.name,
@@ -339,7 +342,7 @@ var Templates = (function () {
           '<p style="font-size:17px"><b>אם התשלום לא יתקבל עד ' + t + ', ההזמנה תבוטל.</b></p>' +
           (sale.closeAt <= until ? '<p>המכירה ' + (sale.closeAt <= Time.now() ? 'כבר נסגרה' : 'תהיה אז סגורה') + ', ולכן אחרי ביטול לא יהיה אפשר להזמין מחדש.</p>' : '') +
           '<p>לתשלום: <b>' + Util.fmtMoney(due) + '</b>. התשלום בדף המאובטח של נדרים פלוס, והסכום כבר ממולא.</p>' +
-          payButton(Payments.payUrl(order), 'לתשלום מאובטח') +
+          payButton(order, 'לתשלום מאובטח') +
           '<p><b>כבר שילמת?</b> כדי שההזמנה לא תבוטל בטעות, אנא השב/י למייל זה עם מספר האישור או צילום של אישור התשלום.</p>')
       };
     },
@@ -417,7 +420,7 @@ var Templates = (function () {
           (order.orderFee ? '<div>דמי הזמנה: ' + Util.fmtMoney(order.orderFee) + '</div>' : '') +
           (paidAhead > 0 ? '<div>סכום לפי המשקל בפועל: ' + Util.fmtMoney(order.finalAmount) + '</div><div>שולם מראש: ' + Util.fmtMoney(paidAhead) + '</div>' : '') +
           '<p><b>' + (diff ? 'נותר לתשלום (ההפרש): ' : 'סכום לתשלום: ') + Util.fmtMoney(due) + '</b></p>' +
-          (url ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + payButton(url, 'לתשלום מאובטח')
+          (url ? '<p>התשלום מתבצע בדף המאובטח של נדרים פלוס. הסכום כבר ממולא.</p>' + payButton(order, 'לתשלום מאובטח')
             : '<p>קישור לתשלום יישלח בהמשך.</p>') +
           (Payments.prepayMode() ? '<p>אפשר לשלם עכשיו, בלי להמתין למכירה הבאה. אם היתרה לא תשולם, היא תתווסף לתשלום בהזמנה הבאה.</p>' : '') +
           otherDebtsBlock(order.customerId, order.saleId) +
@@ -463,7 +466,7 @@ var Templates = (function () {
           button(link('weights', { order: order.id }), 'לעדכון המשקלים') +
           '<p>אם לא יוזן משקל עד המועד, החיוב יחושב לפי המשקל המעודכן שלמעלה. לאחר העדכון, הסכום יחושב מחדש.</p>' +
           (url ? '<p>אם נדרש תשלום נוסף, אפשר לשלם אותו כאן' + (Payments.dueOf(order) > 0 ? ' (כרגע: <b>' + Util.fmtMoney(Payments.dueOf(order)) + '</b>)' : '') + ':</p>' + button(url, 'לתשלום ההפרש') +
-            '<p class="small">אם תעדכנו משקל, הסכום לתשלום יתעדכן – הקישור המעודכן יופיע בטבלת המשקלים באתר.</p>'
+            '<p class="small">אם תעדכנו משקל, הסכום בקישור יתעדכן מעצמו.</p>'
             : '<p>אם יידרש תשלום נוסף, קישור לתשלום ההפרש יופיע בטבלת המשקלים באתר וגם יישלח אליך.</p>') +
           '<p>מתנצלים על הטעות ועל אי הנוחות.</p><p>בברכה,<br>' + e(biz) + '</p>')
       };

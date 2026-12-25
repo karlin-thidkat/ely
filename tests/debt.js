@@ -114,7 +114,7 @@ test('sale opened: every customer gets one email with the dates, the order link 
   assert.deepStrictEqual(m.map((r) => r.to).sort(), ['a@example.test', 'b@example.test', 'c@example.test', 'd@example.test'], 'all customers, not the admin');
   const x = m.find((r) => r.to === 'a@example.test');
   assert.ok(/המכירה נפתחה – מכירה שנייה/.test(x.subject), x.subject);
-  assert.ok(/מכירה ראשונה/.test(x.html) && /140/.test(x.html) && /nedar\.im/.test(x.html) && /לתשלום היתרה עכשיו/.test(x.html), 'debt with a pay link');
+  assert.ok(/מכירה ראשונה/.test(x.html) && /140/.test(x.html) && /page=pay/.test(x.html) && !/nedar\.im/.test(x.html) && /לתשלום היתרה עכשיו/.test(x.html), 'debt with a pay link');
   const s2 = J(g.Db.get('Sales', sale2));
   assert.ok(x.html.indexOf(g.Time.fmtLong(s2.closeAt)) >= 0 && /להזמנה/.test(x.html), 'close date and order button');
   tick();

@@ -175,7 +175,7 @@ test('locked orders: needs a future deadline; amount, payment and mail with the 
   assert.strictEqual(emails('PAYMENT_REQUEST').length, reqBefore, 'no separate payment-request mail');
   const m = emails('WEIGHT_FIX').filter((x) => x.to === 'none@example.test');
   assert.strictEqual(m.length, 2);
-  assert.ok(/nedar\.im/.test(m[1].html) && /270/.test(m[1].html) && /13 ק"ג/.test(m[1].html) && /11 ק"ג/.test(m[1].html), 'pay link, due and new weights');
+  assert.ok(/page=pay/.test(m[1].html) && !/nedar\.im/.test(m[1].html) && /270/.test(m[1].html) && /13 ק"ג/.test(m[1].html) && /11 ק"ג/.test(m[1].html), 'pay link, due and new weights');
   const log = rows('AuditLog').filter((a) => a.action === 'WEIGHT_FIX_ORDER' && a.entityId === ord.none.id).pop();
   assert.strictEqual(log.details.finalBefore, 1275);
   assert.strictEqual(log.details.finalAfter, 1385);

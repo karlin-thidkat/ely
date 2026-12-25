@@ -76,7 +76,7 @@ test('confirmation: payment due now = max total, pay link with that amount, emai
   assert.strictEqual(m.length, 1);
   assert.ok(m[0].html.includes('אופן התשלום במכירה זו') && m[0].html.includes('ההפרש יירשם לזכותכם') &&
     m[0].html.includes('בלי להמתין למכירה הבאה') && m[0].html.includes('תתווסף לתשלום בהזמנה הבאה'), 'approved wording');
-  assert.ok(m[0].html.includes('Amount=815') && m[0].html.includes('AmountLock=1'), 'pay button with the locked amount');
+  assert.ok(m[0].html.includes('815') && m[0].html.includes('page=pay') && !m[0].html.includes('AmountLock=1'), 'pay button goes to the live page');
 });
 
 test('admin marks paid before weighing → «paid in advance»; adding a carton asks only for the difference', () => {

@@ -120,7 +120,7 @@ test('admin notice: pay until a chosen time; again the same day with a new time;
   assert.strictEqual(r.sent, 1); assert.strictEqual(r.skipped.length, 1, 'the paid order gets nothing');
   assert.strictEqual(N('2026-12-07T18:00').sent, 0, 'same time – not twice');
   assert.strictEqual(mails().length, 1);
-  assert.ok(mails()[0].subject.includes('18:00') && mails()[0].html.includes('ההזמנה תבוטל') && mails()[0].html.includes('Amount=400'));
+  assert.ok(mails()[0].subject.includes('18:00') && mails()[0].html.includes('ההזמנה תבוטל') && mails()[0].html.includes('400') && mails()[0].html.includes('page=pay') && !mails()[0].html.includes('AmountLock='));
   assert.ok(!mails()[0].html.includes('הודעה אחרונה'));
   assert.ok(ok('shop.sale', { saleId: sale }, tok[C[0]]).order.payDeadlineText.includes('18:00'), 'the customer page shows the new deadline');
   setNow(at(2026, 12, 7, 18, 5)); tick();
